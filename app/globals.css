@@ -1,0 +1,478 @@
+@import "tailwindcss";
+@import "@ttdk-design-system/library-react/theme/tokens.css";
+@import "@ttdk-design-system/library-react/web/accordion/accordion.css";
+@import "@ttdk-design-system/library-react/web/alert/alert.css";
+@import "@ttdk-design-system/library-react/web/avatar/avatar.css";
+@import "@ttdk-design-system/library-react/web/badge/badge.css";
+@import "@ttdk-design-system/library-react/web/banner/banner.css";
+@import "@ttdk-design-system/library-react/web/breadcrumb/breadcrumb.css";
+@import "@ttdk-design-system/library-react/web/button/button.css";
+@import "@ttdk-design-system/library-react/web/calendar/calendar.css";
+@import "@ttdk-design-system/library-react/web/card/card.css";
+@import "@ttdk-design-system/library-react/web/checkbox/checkbox.css";
+@import "@ttdk-design-system/library-react/web/chip/chip.css";
+@import "@ttdk-design-system/library-react/web/dropdown/dropdown.css";
+@import "@ttdk-design-system/library-react/web/flex/flex.css";
+@import "@ttdk-design-system/library-react/web/grid/grid.css";
+@import "@ttdk-design-system/library-react/web/input/input.css";
+@import "@ttdk-design-system/library-react/web/input-number/input-number.css";
+@import "@ttdk-design-system/library-react/web/modal/modal.css";
+@import "@ttdk-design-system/library-react/web/pagination/pagination.css";
+@import "@ttdk-design-system/library-react/web/popover/popover.css";
+@import "@ttdk-design-system/library-react/web/radio/radio.css";
+@import "@ttdk-design-system/library-react/web/selectbox/selectbox.css";
+@import "@ttdk-design-system/library-react/web/sonner/sonner.css";
+@import "@ttdk-design-system/library-react/web/table/table.css";
+@import "@ttdk-design-system/library-react/web/tabs/tabs.css";
+@import "@ttdk-design-system/library-react/web/text/text.css";
+@import "@ttdk-design-system/library-react/web/textarea/textarea.css";
+@import "@ttdk-design-system/library-react/web/tooltip/tooltip.css";
+@import "@ttdk-design-system/library-react/webview/bottomsheet/bottomsheet.css";
+
+/* ============================================================================
+   SATUSEHAT Design System Foundations × SKDR Semantic Bridge
+   - Single source of truth for typography (Manrope), spacing, radii, shadows,
+     and semantic palette (--ttdk-* tokens + runtime SettingsProvider channel vars)
+   ============================================================================ */
+
+:root {
+  --ttdk-font-sans: var(--font-manrope), "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-weight-black: 700;
+
+  /* Default Kemenkes / SATUSEHAT teal channels (can be refined via DB theme_palette) */
+  --brand-50: 243 250 250;
+  --brand-100: 225 251 250;
+  --brand-200: 194 242 240;
+  --brand-300: 132 224 220;
+  --brand-400: 56 201 195;
+  --brand-500: 22 179 172;
+  --brand-600: 18 143 138;
+  --brand-700: 13 107 103;
+  --brand-800: 9 79 76;
+  --brand-900: 6 56 53;
+
+  --brand-accent: 210 220 42;
+  --brand-lime: 210 220 42;
+  --src-ebs: 56 153 254;
+  --src-pe: 22 179 172;
+
+  --scale-ebs-0: 224 242 254;
+  --scale-ebs-1: 186 230 253;
+  --scale-ebs-2: 125 211 252;
+  --scale-ebs-3: 56 153 254;
+  --scale-ebs-4: 30 129 232;
+
+  --scale-pe-0: 225 251 250;
+  --scale-pe-1: 180 242 239;
+  --scale-pe-2: 109 224 219;
+  --scale-pe-3: 22 179 172;
+  --scale-pe-4: 13 107 103;
+
+  --scale-all-0: 225 251 250;
+  --scale-all-1: 180 242 239;
+  --scale-all-2: 109 224 219;
+  --scale-all-3: 22 179 172;
+  --scale-all-4: 13 107 103;
+
+  --bg-page: #ffffff;
+  --bg-card: #ffffff;
+  --bg-subtle: #f6f7f8;
+  --ink-main: #141313;
+  --ink-muted: #62686f;
+  --line-hair: #e4e5e7;
+  --line-dash: #cacccf;
+}
+
+@theme inline {
+  --font-sans: var(--ttdk-font-sans);
+
+  --color-primary: rgb(var(--brand-700));
+  --color-primary-dark: rgb(var(--brand-800));
+  --color-primary-light: rgb(var(--brand-500));
+
+  --color-brand-50: rgb(var(--brand-50));
+  --color-brand-100: rgb(var(--brand-100));
+  --color-brand-200: rgb(var(--brand-200));
+  --color-brand-300: rgb(var(--brand-300));
+  --color-brand-400: rgb(var(--brand-400));
+  --color-brand-500: rgb(var(--brand-500));
+  --color-brand-600: rgb(var(--brand-600));
+  --color-brand-700: rgb(var(--brand-700));
+  --color-brand-800: rgb(var(--brand-800));
+  --color-brand-900: rgb(var(--brand-900));
+
+  --color-page: var(--ttdk-bg-base-primary);
+  --color-card: var(--ttdk-bg-card);
+  --color-line: var(--ttdk-stroke-subtle);
+}
+
+@layer base {
+  html {
+    font-family: var(--ttdk-font-sans);
+    color: var(--ttdk-text-icon-primary);
+    background-color: var(--ttdk-bg-base-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    font-family: var(--ttdk-font-sans);
+    font-style: normal;
+    letter-spacing: -0.01em;
+    color: var(--ttdk-text-icon-primary);
+    background-color: var(--ttdk-bg-base-primary);
+    min-height: 100vh;
+  }
+}
+
+.font-black {
+  font-weight: 700;
+}
+
+/* Core SATUSEHAT structural classes used across SKDR views */
+.skdr-page {
+  width: 100%;
+  background-color: var(--ttdk-bg-base-primary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ttdk-spacing-16);
+}
+
+.skdr-card {
+  background-color: var(--ttdk-bg-card);
+  border: 1px solid var(--ttdk-stroke-subtle);
+  border-radius: var(--ttdk-radius-md);
+  box-shadow: 0 1px 2px rgba(20, 19, 19, 0.04);
+}
+
+.skdr-section-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ttdk-stroke-subtle);
+}
+
+.skdr-section-eyebrow {
+  font-size: var(--ttdk-font-size-12);
+  font-weight: var(--ttdk-font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ttdk-brand-strong);
+}
+
+.skdr-section-title {
+  font-family: var(--ttdk-font-sans);
+  font-style: normal;
+  font-size: var(--ttdk-font-size-18, 18px);
+  line-height: 1.3;
+  font-weight: var(--ttdk-font-weight-bold, 700);
+  letter-spacing: -0.015em;
+  color: var(--ttdk-text-icon-primary);
+}
+
+@media (min-width: 640px) {
+  .skdr-section-title {
+    font-size: var(--ttdk-font-size-20, 20px);
+  }
+}
+
+.skdr-section-desc {
+  margin-top: 4px;
+  font-size: var(--ttdk-font-size-14);
+  line-height: 1.5;
+  color: var(--ttdk-text-icon-secondary);
+}
+
+.skdr-rule {
+  border-color: var(--ttdk-stroke-subtle);
+}
+
+.skdr-table-card {
+  background-color: var(--ttdk-bg-card);
+  border: 1px solid var(--ttdk-stroke-subtle);
+  border-radius: var(--ttdk-radius-md);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(20, 19, 19, 0.04);
+}
+
+.skdr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ttdk-font-size-12);
+}
+
+.skdr-table thead tr {
+  background-color: var(--ttdk-bg-base-secondary);
+  border-bottom: 1px solid var(--ttdk-stroke-subtle);
+}
+
+.skdr-table thead th {
+  font-size: 11px;
+  font-weight: var(--ttdk-font-weight-bold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ttdk-text-icon-secondary);
+}
+
+.skdr-table tbody tr {
+  border-bottom: 1px solid var(--ttdk-stroke-subtle);
+  transition: background-color 140ms ease;
+}
+
+.skdr-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.skdr-table tbody tr:hover {
+  background-color: var(--ttdk-brand-50);
+}
+
+.skdr-skeleton {
+  background: linear-gradient(90deg, #f1f3f5 25%, #e6eaee 50%, #f1f3f5 75%);
+  background-size: 200% 100%;
+  animation: skdr-shimmer 1.5s infinite linear;
+}
+
+@keyframes skdr-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* OpenLayers desaturated light tile surface */
+.skdr-map-light .ol-layer:first-child {
+  filter: grayscale(88%) brightness(1.04) contrast(0.95);
+}
+
+.ol-control button {
+  background-color: var(--ttdk-bg-card) !important;
+  color: var(--ttdk-text-icon-primary) !important;
+  border: 1px solid var(--ttdk-stroke-subtle) !important;
+  border-radius: var(--ttdk-radius-xs) !important;
+}
+
+/* SATUSEHAT landing & transition motion helpers */
+.ttdk-motion-fade {
+  animation: ttdkFadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ttdk-motion-scale-in {
+  animation: ttdkScaleIn 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ttdk-motion-delay-1 {
+  animation-delay: 60ms;
+}
+
+.ttdk-motion-delay-2 {
+  animation-delay: 120ms;
+}
+
+.ttdk-motion-delay-3 {
+  animation-delay: 180ms;
+}
+
+@keyframes ttdkFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ttdkScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Rich text Sitrep & Markdown styling */
+.sitrep-prose ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+}
+.sitrep-prose ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+}
+.sitrep-prose p {
+  margin-bottom: 0.4rem;
+}
+
+/* Ensure TTDK Modals & Selectboxes layer crisply over OpenLayers maps and sidebars */
+.ttdk-modal-backdrop,
+.ttdk-modal-overlay {
+  z-index: 60 !important;
+}
+
+@media print {
+  aside,
+  header,
+  footer,
+  nav,
+  [data-no-print="true"] {
+    display: none !important;
+  }
+
+  .skdr-shell-sheet {
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}
+
+/* ============================================================================
+   SATUSEHAT Design System — Public & Landing Foundation Tokens
+   Aligned strictly with design-system-satusehat (Manrope, dot matrix, #04201f)
+   ============================================================================ */
+:root {
+  --ttdk-font-mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Enforce SATUSEHAT standard 8px radius on inputs/selects/buttons & 12px on content cards */
+  --ttdk-radius-input-md: var(--ttdk-radius-sm, 8px);
+  /* Keep square 4px corners on checkboxes (avoid 8px radius turning 16px box into a circle) */
+  --ttdk-checkbox-radius-sm: 4px;
+  --ttdk-checkbox-radius-md: 4px;
+
+  --ssds-green-50: #f2fefe;
+  --ssds-green-100: #e1fbfa;
+  --ssds-green-200: #b2eeec;
+  --ssds-green-300: #80dcd8;
+  --ssds-green-400: #4cc2bd;
+  --ssds-green-500: #16b3ac;
+  --ssds-green-600: #128f8a;
+  --ssds-green-700: #0d6b67;
+  --ssds-green-800: #094946;
+  --ssds-green-900: #062f2d;
+
+  --ssds-bg-page: #ffffff;
+  --ssds-bg-subtle: #f7f8f9;
+  --ssds-bg-muted: #f1f2f3;
+  --ssds-bg-brand-subtle: #e1fbfa;
+  --ssds-text-primary: #141313;
+  --ssds-text-secondary: #62686f;
+  --ssds-text-brand: #0d6b67;
+  --ssds-border-default: #e4e5e7;
+  --ssds-border-strong: #cacccf;
+  --ssds-footer-bg: #04201f;
+  --ssds-dot-color: 18 143 138;
+}
+
+.ssds-wrap {
+  width: 100%;
+  max-width: 1440px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+@media (min-width: 640px) {
+  .ssds-wrap {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .ssds-wrap {
+    padding-left: 64px;
+    padding-right: 64px;
+  }
+}
+
+.ttdk-btn[data-rounded="md"] {
+  border-radius: var(--ttdk-radius-sm, 8px);
+}
+
+.skdr-satusehat-osm canvas {
+  filter: saturate(0.78) contrast(0.96) brightness(1.03);
+}
+
+.ssds-dots {
+  pointer-events: none;
+  background-image: radial-gradient(circle, rgb(var(--ssds-dot-color) / 0.34) 1.3px, transparent 1.8px);
+  background-size: 24px 24px;
+  background-position: 11.5px 0;
+  -webkit-mask-image: radial-gradient(85% 75% at 50% 35%, #000 10%, transparent 72%);
+  mask-image: radial-gradient(85% 75% at 50% 35%, #000 10%, transparent 72%);
+}
+
+.ssds-dots-corner {
+  pointer-events: none;
+  background-image: radial-gradient(circle, rgb(var(--ssds-dot-color) / 0.28) 1.3px, transparent 1.8px);
+  background-size: 24px 24px;
+  background-position: 11.5px 0;
+  -webkit-mask-image: radial-gradient(75% 85% at 88% 22%, #000 0%, transparent 65%);
+  mask-image: radial-gradient(75% 85% at 88% 22%, #000 0%, transparent 65%);
+}
+
+.ssds-dot-rule {
+  width: 100%;
+  height: 4px;
+  background-image: radial-gradient(circle, var(--ssds-border-strong) 1.3px, transparent 1.8px);
+  background-size: 10px 4px;
+  background-repeat: repeat-x;
+}
+
+.ssds-eyebrow {
+  font-family: var(--ttdk-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ssds-text-brand);
+}
+
+.ssds-display {
+  font-family: var(--ttdk-font-sans), Manrope, sans-serif;
+  font-weight: 700;
+  font-style: normal;
+  font-size: clamp(2.25rem, 4.6vw, 4rem);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  color: var(--ssds-text-primary);
+}
+
+.ssds-display-subpage {
+  font-family: var(--ttdk-font-sans), Manrope, sans-serif;
+  font-weight: 700;
+  font-style: normal;
+  font-size: clamp(2rem, 3.6vw, 3.125rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--ssds-text-primary);
+}
+
+.ssds-h2 {
+  font-family: var(--ttdk-font-sans), Manrope, sans-serif;
+  font-weight: 700;
+  font-style: normal;
+  font-size: clamp(1.75rem, 2.8vw, 2.5rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ssds-text-primary);
+}
+
+.ssds-lead {
+  font-family: var(--ttdk-font-sans), Manrope, sans-serif;
+  font-weight: 500;
+  font-style: normal;
+  font-size: clamp(1rem, 1.35vw, 1.25rem);
+  line-height: 1.6;
+  color: var(--ssds-text-secondary);
+}
+
+.ssds-mono {
+  font-family: var(--ttdk-font-mono);
+}
