@@ -7,6 +7,7 @@ import { AlertCircle, ArrowLeft, Compass, LayoutDashboard } from 'lucide-react'
 import { tr } from '@/lib/i18n/LanguageContext'
 import { useSettings } from '@/lib/settings-context'
 import { checkNavigationRoute, type NavRouteInfo } from '@/lib/nav-route-checker'
+import { PUBLIC_BASE_PATH } from '@/lib/public-path'
 import UnderDevelopment from '@/components/UnderDevelopment'
 import { TtdkBadge, TtdkButton, TtdkCard, TtdkText } from '@/components/ui/Satusehat'
 
@@ -19,7 +20,11 @@ export default function NotFound() {
   useEffect(() => {
     let path = rawPathname || ''
     if (!path && typeof window !== 'undefined') path = window.location.pathname
-    if (path.startsWith('/nlp/') || path === '/nlp') path = path.slice(4) || '/'
+    if (PUBLIC_BASE_PATH && (path.startsWith(`${PUBLIC_BASE_PATH}/`) || path === PUBLIC_BASE_PATH)) {
+      path = path.slice(PUBLIC_BASE_PATH.length) || '/'
+    } else if (path.startsWith('/nlp/') || path === '/nlp') {
+      path = path.slice(4) || '/'
+    }
     setNavInfo(checkNavigationRoute(path, settings.navigation_menu))
   }, [rawPathname, settings.navigation_menu])
 

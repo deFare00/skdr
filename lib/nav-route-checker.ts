@@ -31,9 +31,12 @@ export function checkNavigationRoute(
 ): NavRouteInfo {
   if (!pathname) return { isNav: false }
 
-  // Clean pathname: remove query params, trailing slashes, and next basePath '/nlp'
+  // Clean pathname: remove query params, trailing slashes, and optional basePath
   let clean = pathname.split('?')[0].trim()
-  if (clean.startsWith('/nlp/') || clean === '/nlp') {
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '')
+  if (basePath && (clean.startsWith(`${basePath}/`) || clean === basePath)) {
+    clean = clean.slice(basePath.length) || '/'
+  } else if (clean.startsWith('/nlp/') || clean === '/nlp') {
     clean = clean.slice(4) || '/'
   }
   clean = clean.replace(/\/+$/, '') || '/'
@@ -145,7 +148,10 @@ export function checkNavigationRoute(
 function normalizeNavPath(href?: string | null): string {
   if (!href) return ''
   let clean = href.split('?')[0].trim()
-  if (clean.startsWith('/nlp/') || clean === '/nlp') {
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '')
+  if (basePath && (clean.startsWith(`${basePath}/`) || clean === basePath)) {
+    clean = clean.slice(basePath.length) || '/'
+  } else if (clean.startsWith('/nlp/') || clean === '/nlp') {
     clean = clean.slice(4) || '/'
   }
   return clean.replace(/\/+$/, '') || '/'

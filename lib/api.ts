@@ -21,14 +21,18 @@ import type {
   MapHazardsResponse,
 } from "@/types";
 
-// Client-side: proxy via Next.js rewrites /nlp/api/* → backend-rust:8081/api/*
-// Server-side: use internal Docker DNS
+// Client-side: proxy via Next.js route handlers (/api/*) with optional NEXT_PUBLIC_BASE_PATH prefix
+// Server-side: use configured BACKEND_INTERNAL_URL / API_INTERNAL_URL
 function baseURL(): string {
   if (typeof window !== "undefined") {
-    return process.env.NEXT_PUBLIC_BASE_PATH || "/nlp";
+    return (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/$/, "");
   }
 
-  return process.env.API_INTERNAL_URL || "http://backend-rust:8081";
+  return (
+    process.env.API_INTERNAL_URL ||
+    process.env.BACKEND_INTERNAL_URL ||
+    "http://127.0.0.1:8091"
+  ).replace(/\/$/, "");
 }
 
 function authHeaders(): Record<string, string> {

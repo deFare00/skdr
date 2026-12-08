@@ -15,7 +15,7 @@ function LoginInner() {
   const router = useRouter()
   const params = useSearchParams()
   const redirect = safeRedirect(params.get('redirect'))
-  const { user, loading: authLoading, login } = useAuth()
+  const { user, loading: authLoading, previewMode, login } = useAuth()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPw, setShowPw] = useState(false)
@@ -122,6 +122,33 @@ function LoginInner() {
                   : t('skdr.auth.loginSubtitle')}
               </p>
             </div>
+
+            {previewMode && (
+              <div className="mb-4 rounded-xl border border-[#b2eeec] bg-[#f2fefe] p-3.5 text-xs text-[#094946]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">Mode Preview Aktif</p>
+                    <p className="mt-0.5 text-[11px] text-[#0d6b67]">
+                      Akun demo: <code>admin</code> · Kata sandi: <code>Skdr@2026Admin</code>
+                    </p>
+                  </div>
+                  <TtdkButton
+                    type="button"
+                    variant="primary"
+                    appearance="outline"
+                    size="sm"
+                    rounded="md"
+                    onClick={() => {
+                      setUsername('admin')
+                      setPassword('Skdr@2026Admin')
+                      setErr('')
+                    }}
+                  >
+                    Isi Akun Preview
+                  </TtdkButton>
+                </div>
+              </div>
+            )}
 
             {err && (
               <div className="mb-4" data-testid="login-error">

@@ -295,6 +295,9 @@ export function exportPenyakitRowsToCsv(rows: PenyakitParameterRow[]) {
   URL.revokeObjectURL(url)
 }
 
+const PREVIEW_STORAGE_KEY = 'skdr_preview_parameter_penyakit'
+const PREVIEW_FLAG_KEY = 'skdr_preview_mode_active'
+
 export async function loadPenyakitParameterRows(forceResetFromIbs = false): Promise<PenyakitParameterRow[]> {
   const [settingsRes, opsiRes] = await Promise.all([
     fetch(`${PUBLIC_BASE_PATH}/api/v1/console/settings?_t=${Date.now()}`, { cache: 'no-store' }),
@@ -305,14 +308,46 @@ export async function loadPenyakitParameterRows(forceResetFromIbs = false): Prom
   const settingsJson = await settingsRes.json().catch(() => ({}))
   const opsiJson = opsiRes ? await opsiRes.json().catch(() => ({})) : {}
 
+  const isPreview = Boolean(settingsJson?.data?.preview_mode)
+  if (typeof window !== 'undefined') {
+    try {
+      if (isPreview) window.localStorage.setItem(PREVIEW_FLAG_KEY, '1')
+      else window.localStorage.removeItem(PREVIEW_FLAG_KEY)
+    } catch {}
+  }
+
+  if (isPreview && !forceResetFromIbs && typeof window !== 'undefined') {
+    try {
+      const localRaw = window.localStorage.getItem(PREVIEW_STORAGE_KEY)
+      const localParsed = normalizePersistedPenyakitRows(localRaw)
+      if (localParsed) return localParsed
+    } catch {}
+  }
+
   const persisted = !forceResetFromIbs
     ? normalizePersistedPenyakitRows(settingsJson?.data?.config_data?.parameter_umum_penyakit)
     : null
 
-  return persisted ?? buildSeedPenyakitRows(opsiJson?.data?.ibs_penyakit)
+  const result = persisted ?? buildSeedPenyakitRows(opsiJson?.data?.ibs_penyakit)
+
+  if (isPreview && typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(result))
+    } catch {}
+  }
+
+  return result
 }
 
 export async function savePenyakitParameterRows(rows: PenyakitParameterRow[]): Promise<void> {
+  if (typeof window !== 'undefined') {
+    try {
+      if (window.localStorage.getItem(PREVIEW_FLAG_KEY) === '1') {
+        window.localStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(rows))
+      }
+    } catch {}
+  }
+
   const res = await fetch(`${PUBLIC_BASE_PATH}/api/v1/console/settings`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },

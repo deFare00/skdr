@@ -21,5 +21,5 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/', '/((?!_next/|api/v1/|api/auth/|osm-tiles/|boundaries|wilayah-data|wind-data|fonts/|favicon|icon|.*\\.(?:png|jpg|jpeg|webp|svg|ico|json|geojson|woff2?)$).*)'],
+  matcher: ['/', '/((?!_next/|images/|data/|docs/|api/v1/|api/auth/|osm-tiles/|boundaries|wilayah-data|wind-data|fonts/|favicon|icon|.*\\.(?:png|jpg|jpeg|webp|svg|ico|json|geojson|woff2?)$).*)'],
 }

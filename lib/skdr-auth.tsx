@@ -21,6 +21,7 @@ type Ctx = {
   user: SkdrUser | null
   /** true until the first /api/auth/session answer */
   loading: boolean
+  previewMode: boolean
   refresh: () => Promise<SkdrUser | null>
   login: (username: string, password: string) => Promise<SkdrUser>
   logout: () => Promise<void>
@@ -30,6 +31,7 @@ type Ctx = {
 const AuthContext = createContext<Ctx>({
   user: null,
   loading: true,
+  previewMode: false,
   refresh: async () => null,
   login: async () => { throw new Error('AuthProvider missing') },
   logout: async () => {},
@@ -48,14 +50,18 @@ const api = (p: string) => `${PUBLIC_BASE_PATH}${p}`
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SkdrUser | null>(null)
   const [loading, setLoading] = useState(true)
+  const [previewMode, setPreviewMode] = useState(false)
   const lastCheck = useRef(0)
 
   const refresh = useCallback(async () => {
     lastCheck.current = Date.now()
     try {
       const res = await fetch(api('/api/auth/session'), { cache: 'no-store', credentials: 'same-origin' })
+      const j = await res.json().catch(() => null)
+      if (typeof j?.preview_mode === 'boolean') {
+        setPreviewMode(j.preview_mode)
+      }
       if (res.ok) {
-        const j = await res.json()
         const u: SkdrUser | null = j?.data?.user || null
         setUser(u)
         return u
@@ -106,7 +112,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const can = useCallback((perm?: string) => !!user && hasPerm(user.permissions, perm), [user])
 
-  return <AuthContext.Provider value={{ user, loading, refresh, login, logout, can }}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider value={{ user, loading, previewMode, refresh, login, logout, can }}>
+      {children}
+    </AuthContext.Provider>
+  )
 }
 
 export function useAuth() {
