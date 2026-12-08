@@ -193,3 +193,58 @@ export function getPreviewProvinces() {
     kabkota_count: 14,
   }))
 }
+
+export function getPreviewMbgKeracunanPayload() {
+  return {
+    success: true,
+    preview_mode: true,
+    data: {
+      kpis: {
+        total_kejadian: 52,
+        draf: 2,
+        dilaporkan: 44,
+        ditutup: 6,
+        total_kasus: 5259,
+        total_meninggal: 2,
+        total_terpapar: 18420,
+        attack_rate_pct: 28.55,
+        cfr_pct: 0.04,
+        avg_inkubasi_jam: 4.5,
+        rawat_inap: 142,
+        rawat_jalan: 5115,
+        sembuh: 5257,
+        total_sekolah_terdampak: 64,
+        sppg_unik: 28,
+        provinsi_unik: 5,
+        kabkota_unik: 11,
+        lab_belum: 8,
+        lab_dikirim: 14,
+        lab_hasil: 30,
+        slhs_ya: 19,
+        slhs_tidak: 33,
+        ikl_memenuhi: 22,
+        ikl_tidak_memenuhi: 30,
+        date_min: '2026-01-05',
+        date_max: '2026-12-01',
+      },
+      weekly_trend: [],
+      daily_updates: [],
+      by_gejala: [],
+      demografi: { pria: 2610, wanita: 2649, usia: [], balita: 0, ibu_hamil: 0, ibu_menyusui: 0 },
+      lingkungan_sop: {
+        slhs: { ya: 19, tidak: 33, kosong: 0 },
+        ikl: { memenuhi: 22, tidak_memenuhi: 30, kosong: 0 },
+        sumber_air: [],
+        sop_gap: [],
+        faktor_risiko: [],
+        penjamah: { total: 120, tersertifikasi: 84, pct_tersertifikasi: 70 },
+      },
+      lab_sampel: [],
+      sppg_incidents: [],
+      heatmap: { weeks: [], by_province: [] },
+      map: { level: 'prov' as const, parent: null, regions: [], points: [] },
+      recent_incidents: [],
+      filter_options: { provinces: [], kabkota: [], sppg: [] },
+    },
+  }
+}

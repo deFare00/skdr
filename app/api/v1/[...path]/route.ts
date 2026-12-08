@@ -3,6 +3,7 @@ import { FALLBACK_IBS_SEED } from '@/lib/parameter-penyakit'
 import {
   getPreviewDiseases,
   getPreviewKinerjaPayload,
+  getPreviewMbgKeracunanPayload,
   getPreviewProvinces,
   getPreviewSettingsPayload,
 } from '@/lib/preview-data'
@@ -67,6 +68,10 @@ async function handle(
     const tahun = Number(req.nextUrl.searchParams.get('tahun')) || 2026
     const minggu = Number(req.nextUrl.searchParams.get('minggu')) || 48
     return NextResponse.json(getPreviewKinerjaPayload(tahun, minggu))
+  }
+
+  if (subPath === '/dasbor/mbg/keracunan') {
+    return NextResponse.json(getPreviewMbgKeracunanPayload())
   }
 
   if (subPath === '/master/diseases' || subPath === '/admin/master/diseases') {

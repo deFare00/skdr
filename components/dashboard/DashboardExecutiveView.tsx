@@ -5,16 +5,23 @@ import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import {
   AlertOctagon,
+  AlertTriangle,
+  ArrowUpRight,
   Bug,
-  CheckCircle2,
-  Clock,
+  Building2,
+  FileCheck2,
   FileSpreadsheet,
+  HeartPulse,
   MapPin,
   Minus,
+  Navigation,
   Plus,
   Radio,
   RefreshCw,
+  ShieldAlert,
+  Stethoscope,
   TrendingUp,
+  Users,
   Utensils,
 } from 'lucide-react'
 import {
@@ -29,8 +36,9 @@ import {
   YAxis,
 } from 'recharts'
 import PageHeader from '@/components/PageHeader'
-import { ErrorState, SkeletonCards, SkeletonChart } from '@/components/ui/Skeleton'
-import { TtdkButton, TtdkCard, TtdkSelectbox } from '@/components/ui/Satusehat'
+import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
+import { TtdkBadge, TtdkButton, TtdkCard, TtdkSelectbox, TtdkText } from '@/components/ui/Satusehat'
+import { fetchKeracunanDash, type KeracunanDashData } from '@/lib/dasbor-mbg-api'
 import { peFetch } from '@/lib/pe-api'
 import {
   RECHARTS_AXIS_TICK,
@@ -62,6 +70,90 @@ const QUICK_MODULE_NAV = [
   { label: 'Zoonosis', href: '/dasbor/zoonosis-new', icon: Bug, primary: false },
   { label: 'Pemetaan Risiko', href: '/dashboard/spasial', icon: MapPin, primary: true },
 ] as const
+
+type BadgeVariant = 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral'
+
+interface KpiMetricCardProps {
+  label: string
+  value: number | null | undefined
+  unit: string
+  detail: string
+  badgeText: string
+  badgeVariant: BadgeVariant
+  icon: React.ComponentType<{ className?: string }>
+  iconBg: string
+  iconColor: string
+  loading: boolean
+  href?: string
+}
+
+const fmtId = (v: number | null | undefined) =>
+  v === null || v === undefined ? '—' : v.toLocaleString('id-ID')
+
+function KpiMetricCard({
+  label,
+  value,
+  unit,
+  detail,
+  badgeText,
+  badgeVariant,
+  icon: Icon,
+  iconBg,
+  iconColor,
+  loading,
+  href,
+}: KpiMetricCardProps) {
+  const card = (
+    <TtdkCard
+      variant="bordered"
+      rounded="md"
+      size="sm"
+      hoverable={Boolean(href)}
+      clickable={Boolean(href)}
+      loading={loading}
+      headerBorder={false}
+      headerStyle={{ paddingBottom: '2px' }}
+      bodyStyle={{ paddingTop: '4px' }}
+      className="h-full bg-white"
+      title={
+        <span className="truncate text-[13px] font-semibold text-[#141313]">
+          {label}
+        </span>
+      }
+      extra={
+        <span
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+          style={{ backgroundColor: iconBg, color: iconColor }}
+        >
+          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+        </span>
+      }
+    >
+      <div className="flex flex-wrap items-baseline gap-1.5">
+        <span className="text-2xl leading-tight font-bold tracking-tight tabular-nums text-[#141313]">
+          {fmtId(value)}
+        </span>
+        <span className="text-[11.5px] font-medium text-[#62686f]">{unit}</span>
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <p className="min-w-0 flex-1 truncate text-[11.5px] text-[#62686f]" title={detail}>
+          {detail}
+        </p>
+        <TtdkBadge variant={badgeVariant} appearance="soft" size="sm" rounded="full" className="shrink-0">
+          {badgeText}
+        </TtdkBadge>
+      </div>
+    </TtdkCard>
+  )
+
+  return href ? (
+    <Link href={href} className="block h-full focus:outline-none">
+      {card}
+    </Link>
+  ) : (
+    card
+  )
+}
 
 function AlertTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null
@@ -196,6 +288,10 @@ export default function DashboardExecutiveView() {
   const [data, setData] = useState<KinerjaApiResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  const [mbgData, setMbgData] = useState<KeracunanDashData | null>(null)
+  const [mbgLoading, setMbgLoading] = useState(true)
+
   const [selectedYear, setSelectedYear] = useState<number>(2026)
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null)
   const [selectedProv, setSelectedProv] = useState<string | null>(null)
@@ -224,15 +320,33 @@ export default function DashboardExecutiveView() {
     [],
   )
 
+  const fetchMbgSummary = useCallback(async () => {
+    setMbgLoading(true)
+    try {
+      const mbg = await fetchKeracunanDash({})
+      setMbgData(mbg || null)
+    } catch {
+      setMbgData(null)
+    } finally {
+      setMbgLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     fetchKinerja(selectedWeek, selectedYear)
   }, [fetchKinerja, selectedWeek, selectedYear])
+
+  useEffect(() => {
+    fetchMbgSummary()
+  }, [fetchMbgSummary])
 
   const togglePanel = (key: string) =>
     setCollapsedPanels((prev) => ({ ...prev, [key]: !prev[key] }))
 
   const charts = data?.charts
   const meta = data?.meta
+  const kpi = data?.kpi
+  const mbgKpi = mbgData?.kpis
   const activeWeek = selectedWeek ?? meta?.minggu ?? 48
   const activeYear = meta?.tahun ?? selectedYear
 
@@ -248,6 +362,157 @@ export default function DashboardExecutiveView() {
     const list = meta?.daftar_minggu?.length ? meta.daftar_minggu : [activeWeek]
     return list.map((w) => ({ label: `Minggu ${w}`, value: String(w) }))
   }, [meta?.daftar_minggu, activeWeek])
+
+  const skdrCards: KpiMetricCardProps[] = useMemo(() => {
+    const alertTotal = kpi?.alert?.nilai ?? totals.belum + totals.sudah
+    return [
+      {
+        label: 'Provinsi',
+        value: kpi?.provinsi?.nilai,
+        unit: kpi?.provinsi?.satuan || 'provinsi',
+        detail: kpi?.provinsi?.sub || 'Cakupan nasional SKDR',
+        badgeText: 'Nasional',
+        badgeVariant: 'primary',
+        icon: MapPin,
+        iconBg: '#e1fbfa',
+        iconColor: '#0d6b67',
+        loading,
+      },
+      {
+        label: 'Kab/Kota',
+        value: kpi?.kabkota?.nilai,
+        unit: kpi?.kabkota?.satuan || 'kab/kota',
+        detail: kpi?.kabkota?.sub || 'Wilayah administratif aktif',
+        badgeText: 'Wilayah',
+        badgeVariant: 'info',
+        icon: Building2,
+        iconBg: '#ebf3ff',
+        iconColor: '#1e81e8',
+        loading,
+      },
+      {
+        label: 'Kecamatan',
+        value: kpi?.kecamatan?.nilai,
+        unit: kpi?.kecamatan?.satuan || 'kecamatan',
+        detail: kpi?.kecamatan?.sub || 'Area pemantauan aktif',
+        badgeText: 'Surveilans',
+        badgeVariant: 'primary',
+        icon: Navigation,
+        iconBg: '#e1fbfa',
+        iconColor: '#128f8a',
+        loading,
+      },
+      {
+        label: 'Unit Pelapor',
+        value: kpi?.unit_pelapor?.nilai,
+        unit: kpi?.unit_pelapor?.satuan || 'fasyankes',
+        detail: kpi?.unit_pelapor?.sub || 'Puskesmas & RS terdaftar',
+        badgeText: 'Fasyankes',
+        badgeVariant: 'warning',
+        icon: Stethoscope,
+        iconBg: '#fff3e0',
+        iconColor: '#f88000',
+        loading,
+      },
+      {
+        label: 'Alert',
+        value: alertTotal,
+        unit: kpi?.alert?.satuan || 'sinyal',
+        detail:
+          kpi?.alert?.sub ||
+          `${totals.sudah.toLocaleString('id-ID')} terverifikasi · ${totals.belum.toLocaleString('id-ID')} belum`,
+        badgeText: `M-${activeWeek}`,
+        badgeVariant: 'danger',
+        icon: AlertTriangle,
+        iconBg: '#fdecec',
+        iconColor: '#f02d2d',
+        loading,
+      },
+      {
+        label: 'Lap.Minggu',
+        value: kpi?.lap_minggu?.nilai,
+        unit: kpi?.lap_minggu?.satuan || 'laporan',
+        detail: kpi?.lap_minggu?.sub || `Minggu ${activeWeek} · Tahun ${activeYear}`,
+        badgeText: 'Mingguan',
+        badgeVariant: 'success',
+        icon: FileCheck2,
+        iconBg: '#e6f7f0',
+        iconColor: '#047b5d',
+        loading,
+      },
+    ]
+  }, [activeWeek, activeYear, kpi, loading, totals.belum, totals.sudah])
+
+  const mbgCards: KpiMetricCardProps[] = useMemo(() => {
+    const cfrText = mbgKpi?.cfr_pct != null ? `CFR ${mbgKpi.cfr_pct.toFixed(2)}%` : 'CFR 0.0%'
+    return [
+      {
+        label: 'Provinsi',
+        value: mbgKpi?.provinsi_unik,
+        unit: 'provinsi',
+        detail: 'Provinsi terdampak Kerpang MBG',
+        badgeText: 'Wilayah',
+        badgeVariant: 'primary',
+        icon: MapPin,
+        iconBg: '#e1fbfa',
+        iconColor: '#0d6b67',
+        loading: mbgLoading,
+        href: '/dashboard/mbg/keracunan',
+      },
+      {
+        label: 'Kab/Kota',
+        value: mbgKpi?.kabkota_unik,
+        unit: 'kab/kota',
+        detail: `${fmtId(mbgKpi?.sppg_unik)} SPPG terkait kejadian`,
+        badgeText: 'Kab/Kota',
+        badgeVariant: 'info',
+        icon: Building2,
+        iconBg: '#ebf3ff',
+        iconColor: '#1e81e8',
+        loading: mbgLoading,
+        href: '/dashboard/mbg/keracunan',
+      },
+      {
+        label: 'Kejadian',
+        value: mbgKpi?.total_kejadian,
+        unit: 'kejadian',
+        detail: `${fmtId(mbgKpi?.dilaporkan)} dilaporkan · ${fmtId(mbgKpi?.ditutup)} ditutup`,
+        badgeText: 'KLB MBG',
+        badgeVariant: 'warning',
+        icon: ShieldAlert,
+        iconBg: '#fff3e0',
+        iconColor: '#f88000',
+        loading: mbgLoading,
+        href: '/keracunan-mbg',
+      },
+      {
+        label: 'Kasus',
+        value: mbgKpi?.total_kasus,
+        unit: 'orang',
+        detail: `${fmtId(mbgKpi?.rawat_inap)} rawat inap · ${fmtId(mbgKpi?.total_sekolah_terdampak)} sekolah`,
+        badgeText: 'Terdampak',
+        badgeVariant: 'danger',
+        icon: Users,
+        iconBg: '#fdecec',
+        iconColor: '#d93025',
+        loading: mbgLoading,
+        href: '/dashboard/mbg/keracunan',
+      },
+      {
+        label: 'Kematian',
+        value: mbgKpi?.total_meninggal,
+        unit: 'kasus',
+        detail: `${cfrText} · ${fmtId(mbgKpi?.sembuh)} sembuh`,
+        badgeText: 'Fatalitas',
+        badgeVariant: mbgKpi && mbgKpi.total_meninggal > 0 ? 'danger' : 'neutral',
+        icon: HeartPulse,
+        iconBg: '#f1f2f3',
+        iconColor: '#4a4f53',
+        loading: mbgLoading,
+        href: '/dashboard/mbg/keracunan',
+      },
+    ]
+  }, [mbgKpi, mbgLoading])
 
   return (
     <div className="skdr-page px-4 py-6 sm:px-8" data-testid="dashboard-executive">
@@ -327,7 +592,10 @@ export default function DashboardExecutiveView() {
             appearance="outline"
             size="sm"
             rounded="lg"
-            onClick={() => fetchKinerja(selectedWeek, selectedYear)}
+            onClick={() => {
+              fetchKinerja(selectedWeek, selectedYear)
+              fetchMbgSummary()
+            }}
             iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
           >
             Muat Ulang
@@ -335,17 +603,60 @@ export default function DashboardExecutiveView() {
         </div>
       </div>
 
+      {/* Bagian 1: KPI Cards SKDR (Provinsi, Kab/Kota, Kecamatan, Unit Pelapor, Alert, Lap.Minggu) */}
+      <section className="space-y-3" data-testid="skdr-kpi-cards">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+            Indikator Kewaspadaan Dini (SKDR)
+          </TtdkText>
+          <span className="text-xs text-[#62686f]">
+            Cakupan wilayah, unit pelapor, dan peringatan dini minggu ke-{activeWeek}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          {skdrCards.map((item) => (
+            <KpiMetricCard key={item.label} {...item} />
+          ))}
+        </div>
+      </section>
+
+      {/* Bagian 2: KPI Cards Kerpang MBG (Provinsi, Kab/Kota, Kejadian, Kasus, Kematian) */}
+      <section className="space-y-3" data-testid="kerpang-mbg-kpi-cards">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+              Kerpang MBG
+            </TtdkText>
+            <TtdkBadge variant="warning" appearance="soft" size="sm" rounded="full">
+              Keracunan Pangan MBG
+            </TtdkBadge>
+          </div>
+          <Link
+            href="/dashboard/mbg/keracunan"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0d6b67] transition hover:underline"
+          >
+            <span>Lihat Detail Kerpang MBG</span>
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {mbgCards.map((item) => (
+            <KpiMetricCard key={`mbg-${item.label}`} {...item} />
+          ))}
+        </div>
+      </section>
+
+      {/* Bagian 3: Visualisasi 2x2 Peringatan Dini, Peta Verifikasi, Kelengkapan, Ketepatan */}
       {error ? (
         <ErrorState message={error} onRetry={() => fetchKinerja(selectedWeek, selectedYear)} />
       ) : loading && !data ? (
-        <div className="space-y-6">
-          <SkeletonCards count={2} />
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <SkeletonChart height={340} />
-            <SkeletonChart height={340} />
-            <SkeletonChart height={340} />
-            <SkeletonChart height={340} />
-          </div>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <SkeletonChart height={340} />
+          <SkeletonChart height={340} />
+          <SkeletonChart height={340} />
+          <SkeletonChart height={340} />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -440,19 +751,32 @@ export default function DashboardExecutiveView() {
               collapsed={Boolean(collapsedPanels.peta)}
               onToggleCollapse={() => togglePanel('peta')}
               onRefresh={() => fetchKinerja(selectedWeek, selectedYear)}
+              extra={
+                selectedProv && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProv(null)}
+                    className="rounded-full bg-[#e1fbfa] px-2.5 py-1 text-[11px] font-semibold text-[#0d6b67] transition hover:bg-[#b2eeec]"
+                  >
+                    Filter: {selectedProv} ✕
+                  </button>
+                )
+              }
             />
 
             {!collapsedPanels.peta && (
-              <div className="mt-4 space-y-3">
+              <div className="mt-4 space-y-2.5">
                 <AlertVerificationMap
                   points={charts?.peta_verifikasi || []}
                   selectedProv={selectedProv}
                   onSelectProv={setSelectedProv}
                 />
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-[#62686f]">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#62686f]">
                   <span>Klik titik klaster untuk memperbesar sebaran wilayah.</span>
-                  <Link href="/dashboard/spasial" className="font-semibold text-[#0d6b67] hover:underline">
+                  <Link
+                    href="/dashboard/spasial"
+                    className="font-semibold text-[#0d6b67] hover:underline"
+                  >
                     Buka Pemetaan Risiko →
                   </Link>
                 </div>
@@ -464,15 +788,15 @@ export default function DashboardExecutiveView() {
           <TtdkCard
             variant="bordered"
             rounded="md"
-            className="border-t-2 border-t-[#ff8806] p-5"
+            className="border-t-2 border-t-[#f88000] p-5"
             data-testid="panel-kelengkapan"
           >
             <PanelHeader
               title="Kelengkapan"
               subtitle={`Kelengkapan Unit Pelapor Menurut Provinsi Minggu ${activeWeek} Tahun ${activeYear}`}
-              icon={CheckCircle2}
-              accentColor="#ec7303"
-              badgeBg="#fff5eb"
+              icon={AlertTriangle}
+              accentColor="#f88000"
+              badgeBg="#fff3e0"
               collapsed={Boolean(collapsedPanels.kelengkapan)}
               onToggleCollapse={() => togglePanel('kelengkapan')}
               onRefresh={() => fetchKinerja(selectedWeek, selectedYear)}
@@ -495,42 +819,30 @@ export default function DashboardExecutiveView() {
                         interval={0}
                         height={72}
                       />
-                      <YAxis
-                        domain={[0, 100]}
-                        ticks={[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]}
-                        tick={RECHARTS_AXIS_TICK}
-                      />
+                      <YAxis domain={[0, 100]} ticks={[0, 20, 40, 60, 80, 100]} tick={RECHARTS_AXIS_TICK} />
+                      <ReferenceLine y={80} stroke="#0d6b67" strokeDasharray="4 4" strokeWidth={1.2} />
                       <Tooltip content={<ComplianceTooltip mode="kelengkapan" />} />
-                      <ReferenceLine
-                        y={80}
-                        stroke="#128f8a"
-                        strokeDasharray="4 4"
-                        strokeWidth={1.5}
-                      />
                       <Bar dataKey="kelengkapan_pct" name="Kelengkapan (%)" radius={[3, 3, 0, 0]}>
-                        {(charts?.kelengkapan || []).map((entry, idx) => {
-                          const pct = entry.kelengkapan_pct ?? 0
-                          const fill = pct >= 80 ? '#128f8a' : pct >= 60 ? '#ff8806' : '#f02d2d'
-                          return <Cell key={`kel-${idx}`} fill={fill} />
-                        })}
+                        {(charts?.kelengkapan || []).map((entry, idx) => (
+                          <Cell
+                            key={`kel-${entry.kode || idx}`}
+                            fill={(entry.kelengkapan_pct ?? 0) >= 80 ? '#16b3ac' : '#f02d2d'}
+                          />
+                        ))}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-[#62686f]">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#128f8a]" /> ≥80% Tercapai
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#ff8806]" /> 60–79% Perhatian
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#f02d2d]" /> &lt;60% Rendah
-                    </span>
-                  </div>
-                  <span className="ssds-mono text-[11px] font-semibold text-[#0d6b67]">Target ≥ 80%</span>
+                <div className="flex flex-wrap items-center justify-center gap-5 border-t border-slate-100 pt-2.5 text-xs font-medium text-[#62686f]">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-3 w-5 rounded-[3px] bg-[#16b3ac]" />
+                    Memenuhi Target (≥ 80%)
+                  </span>
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-3 w-5 rounded-[3px] bg-[#f02d2d]" />
+                    Di Bawah Target (&lt; 80%)
+                  </span>
                 </div>
               </div>
             )}
@@ -540,15 +852,15 @@ export default function DashboardExecutiveView() {
           <TtdkCard
             variant="bordered"
             rounded="md"
-            className="border-t-2 border-t-[#128f8a] p-5"
+            className="border-t-2 border-t-[#10a868] p-5"
             data-testid="panel-ketepatan"
           >
             <PanelHeader
               title="Ketepatan"
               subtitle={`Ketepatan Unit Pelapor Menurut Provinsi Minggu ${activeWeek} Tahun ${activeYear}`}
-              icon={Clock}
-              accentColor="#128f8a"
-              badgeBg="#e1fbfa"
+              icon={AlertTriangle}
+              accentColor="#10a868"
+              badgeBg="#e6f7f0"
               collapsed={Boolean(collapsedPanels.ketepatan)}
               onToggleCollapse={() => togglePanel('ketepatan')}
               onRefresh={() => fetchKinerja(selectedWeek, selectedYear)}
@@ -571,39 +883,30 @@ export default function DashboardExecutiveView() {
                         interval={0}
                         height={72}
                       />
-                      <YAxis
-                        domain={[0, 100]}
-                        ticks={[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]}
-                        tick={RECHARTS_AXIS_TICK}
-                      />
+                      <YAxis domain={[0, 100]} ticks={[0, 20, 40, 60, 80, 100]} tick={RECHARTS_AXIS_TICK} />
+                      <ReferenceLine y={80} stroke="#0d6b67" strokeDasharray="4 4" strokeWidth={1.2} />
                       <Tooltip content={<ComplianceTooltip mode="ketepatan" />} />
-                      <ReferenceLine
-                        y={80}
-                        stroke="#1e81e8"
-                        strokeDasharray="4 4"
-                        strokeWidth={1.5}
-                      />
                       <Bar dataKey="ketepatan_pct" name="Ketepatan (%)" radius={[3, 3, 0, 0]}>
-                        {(charts?.ketepatan || []).map((entry, idx) => {
-                          const pct = entry.ketepatan_pct ?? 0
-                          const fill = pct >= 80 ? '#1e81e8' : '#f02d2d'
-                          return <Cell key={`ket-${idx}`} fill={fill} />
-                        })}
+                        {(charts?.ketepatan || []).map((entry, idx) => (
+                          <Cell
+                            key={`ket-${entry.kode || idx}`}
+                            fill={(entry.ketepatan_pct ?? 0) >= 80 ? '#1e81e8' : '#f02d2d'}
+                          />
+                        ))}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-[#62686f]">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#1e81e8]" /> ≥80% Tepat Waktu
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#f02d2d]" /> &lt;80% Belum Tercapai
-                    </span>
-                  </div>
-                  <span className="ssds-mono text-[11px] font-semibold text-[#0d6b67]">Target ≥ 80%</span>
+                <div className="flex flex-wrap items-center justify-center gap-5 border-t border-slate-100 pt-2.5 text-xs font-medium text-[#62686f]">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-3 w-5 rounded-[3px] bg-[#1e81e8]" />
+                    Memenuhi Target (≥ 80%)
+                  </span>
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-3 w-5 rounded-[3px] bg-[#f02d2d]" />
+                    Di Bawah Target (&lt; 80%)
+                  </span>
                 </div>
               </div>
             )}
