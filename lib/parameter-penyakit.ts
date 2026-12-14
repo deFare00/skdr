@@ -14,7 +14,7 @@ export const TYPE_ALERT_OPTIONS = [
   { label: 'PropMorbidity', value: 'PropMorbidity' },
 ] as const
 
-export type TypeAlertValue = (typeof TYPE_ALERT_OPTIONS)[number]['value'] | ''
+export type TypeAlertValue = string
 
 export interface PenyakitParameterRow {
   id: string

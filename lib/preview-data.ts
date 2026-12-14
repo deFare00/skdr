@@ -1,5 +1,6 @@
 import { DEFAULT_NAVIGATION_CONFIG } from '@/lib/menu'
 import { getWeeksInYear } from '@/lib/epi-week'
+import { DEFAULT_ALERT_TYPE_SEED } from '@/lib/parameter-alert-type'
 import { buildSeedPenyakitRows, FALLBACK_IBS_SEED } from '@/lib/parameter-penyakit'
 import {
   DKI_KABKOTA_META,
@@ -75,6 +76,7 @@ export function getPreviewSettingsPayload() {
         ticker_text: '',
         navigation_menu: DEFAULT_NAVIGATION_CONFIG,
         parameter_umum_penyakit: JSON.stringify(buildSeedPenyakitRows(FALLBACK_IBS_SEED)),
+        parameter_umum_alert_type: JSON.stringify(DEFAULT_ALERT_TYPE_SEED),
       },
       updated_at: null,
       updated_by: null,

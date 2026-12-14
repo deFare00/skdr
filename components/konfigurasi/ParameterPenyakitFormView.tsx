@@ -18,11 +18,16 @@ import {
 import {
   loadPenyakitParameterRows,
   savePenyakitParameterRows,
-  TYPE_ALERT_OPTIONS,
   type PenyakitParameterRow,
   type TriStateChoice,
   type TypeAlertValue,
 } from '@/lib/parameter-penyakit'
+import {
+  buildSeedAlertTypeRows,
+  loadAlertTypeParameterRows,
+  toTypeAlertSelectOptions,
+  type AlertTypeParameterRow,
+} from '@/lib/parameter-alert-type'
 
 interface FormState {
   code: string
@@ -108,6 +113,9 @@ export default function ParameterPenyakitFormView({ mode }: { mode: 'create' | '
   const editCode = (searchParams.get('code') || '').trim()
 
   const [rows, setRows] = useState<PenyakitParameterRow[]>([])
+  const [alertTypeRows, setAlertTypeRows] = useState<AlertTypeParameterRow[]>(() =>
+    buildSeedAlertTypeRows()
+  )
   const [editingRow, setEditingRow] = useState<PenyakitParameterRow | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
@@ -121,10 +129,14 @@ export default function ParameterPenyakitFormView({ mode }: { mode: 'create' | '
     setLoading(true)
     setLoadError(null)
 
-    loadPenyakitParameterRows(false)
-      .then((loaded) => {
+    Promise.all([
+      loadPenyakitParameterRows(false),
+      loadAlertTypeParameterRows(false).catch(() => buildSeedAlertTypeRows()),
+    ])
+      .then(([loaded, loadedAlertTypes]) => {
         if (!active) return
         setRows(loaded)
+        setAlertTypeRows(loadedAlertTypes)
 
         if (mode === 'edit') {
           const found = loaded.find(
@@ -490,12 +502,14 @@ export default function ParameterPenyakitFormView({ mode }: { mode: 'create' | '
                   <TtdkSelectbox
                     label="Type Alert"
                     optional
+                    searchable
                     size="md"
                     rounded="md"
                     block
                     clearable
                     placeholder="Pilih tipe alert"
-                    options={[...TYPE_ALERT_OPTIONS]}
+                    helperText="Opsi mengacu langsung pada Parameter Alert Type berstatus aktif (Ya)"
+                    options={toTypeAlertSelectOptions(alertTypeRows, form.type_alert)}
                     value={form.type_alert}
                     onChange={(val) =>
                       setForm((f) => ({ ...f, type_alert: (val ? String(val) : '') as TypeAlertValue }))
