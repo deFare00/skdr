@@ -43,6 +43,7 @@ import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
 import { TtdkBadge, TtdkButton, TtdkCard, TtdkSelectbox, TtdkText } from '@/components/ui/Satusehat'
 import { fetchKeracunanDash, type KeracunanDashData } from '@/lib/dasbor-mbg-api'
 import { peFetch } from '@/lib/pe-api'
+import { useAuth } from '@/lib/skdr-auth'
 import {
   RECHARTS_AXIS_TICK,
   RECHARTS_GRID_STROKE,
@@ -288,6 +289,10 @@ function PanelHeader({
 }
 
 export default function DashboardExecutiveView() {
+  const { user, loading: authLoading } = useAuth()
+  const scope = user?.scope || null
+  const scopeKey = scope ? `${scope.level}:${scope.province_id}:${scope.kabkota_id || ''}` : 'nasional'
+
   const searchParams = useSearchParams()
   const activeModul = (searchParams.get('modul') || '').toLowerCase()
   const isIbsModul = activeModul === 'ibs'
@@ -312,6 +317,8 @@ export default function DashboardExecutiveView() {
         const params = new URLSearchParams()
         if (tahun) params.set('tahun', String(tahun))
         if (minggu != null) params.set('minggu', String(minggu))
+        if (scope?.province_id) params.set('prov', String(scope.province_id))
+        if (scope?.kabkota_id) params.set('kab', String(scope.kabkota_id))
         const qs = params.toString() ? `?${params.toString()}` : ''
         const res = await peFetch<KinerjaApiResponse>(`/api/v1/dasbor/skdr/kinerja${qs}`)
         setData(res)
@@ -324,30 +331,38 @@ export default function DashboardExecutiveView() {
         setLoading(false)
       }
     },
-    [],
+    [scope?.province_id, scope?.kabkota_id],
   )
 
   const fetchMbgSummary = useCallback(async () => {
     setMbgLoading(true)
     try {
-      const mbg = await fetchKeracunanDash({})
+      const mbg = await fetchKeracunanDash({
+        province_id: scope?.province_id ? String(scope.province_id) : undefined,
+        kabkota_id: scope?.kabkota_id ? String(scope.kabkota_id) : undefined,
+      })
       setMbgData(mbg || null)
     } catch {
       setMbgData(null)
     } finally {
       setMbgLoading(false)
     }
-  }, [])
+  }, [scope?.province_id, scope?.kabkota_id])
 
   useEffect(() => {
-    if (isIbsModul) return
+    setSelectedWeek(null)
+    setSelectedProv(null)
+  }, [scopeKey])
+
+  useEffect(() => {
+    if (isIbsModul || authLoading) return
     fetchKinerja(selectedWeek, selectedYear)
-  }, [fetchKinerja, isIbsModul, selectedWeek, selectedYear])
+  }, [fetchKinerja, isIbsModul, authLoading, selectedWeek, selectedYear, scopeKey])
 
   useEffect(() => {
-    if (isIbsModul) return
+    if (isIbsModul || authLoading) return
     fetchMbgSummary()
-  }, [fetchMbgSummary, isIbsModul])
+  }, [fetchMbgSummary, isIbsModul, authLoading, scopeKey])
 
   const togglePanel = (key: string) =>
     setCollapsedPanels((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -380,7 +395,7 @@ export default function DashboardExecutiveView() {
         value: kpi?.provinsi?.nilai,
         unit: kpi?.provinsi?.satuan || 'provinsi',
         detail: kpi?.provinsi?.sub || 'Cakupan nasional SKDR',
-        badgeText: 'Nasional',
+        badgeText: scope ? (scope.level === 'provinsi' ? 'Provinsi' : 'Terdaftar') : 'Nasional',
         badgeVariant: 'primary',
         icon: MapPin,
         iconBg: '#e1fbfa',
@@ -523,31 +538,56 @@ export default function DashboardExecutiveView() {
     ]
   }, [mbgKpi, mbgLoading])
 
+  const regionScopeLabel = scope ? scope.label : 'Nasional'
+  const breakdownUnitLabel =
+    scope?.level === 'kabkota'
+      ? `Kecamatan di ${scope.kabkota_name || scope.label}`
+      : scope?.level === 'provinsi'
+      ? `Kab/Kota di ${scope.province_name}`
+      : 'Provinsi'
+
   return (
     <div className="skdr-page px-4 py-6 sm:px-8" data-testid="dashboard-executive">
       <PageHeader
         eyebrow={
           isIbsModul
-            ? 'Dashboard IBS · Indicator-Based Surveillance'
-            : `Ringkasan Kewaspadaan Nasional · Minggu ke-${activeWeek} Tahun ${activeYear}`
+            ? `Dashboard IBS · ${regionScopeLabel}`
+            : `Ringkasan Kewaspadaan ${regionScopeLabel} · Minggu ke-${activeWeek} Tahun ${activeYear}`
         }
-        title={isIbsModul ? 'Dashboard IBS' : 'Dashboard SKDR'}
+        title={
+          isIbsModul
+            ? scope
+              ? `Dashboard IBS · ${scope.label}`
+              : 'Dashboard IBS'
+            : scope
+            ? `Dashboard SKDR · ${scope.label}`
+            : 'Dashboard SKDR'
+        }
         subtitle={
           isIbsModul
             ? 'Analisis tren mingguan penyakit potensial KLB berdasarkan filter penyakit, kelompok, wilayah, serta rentang tahun & minggu.'
+            : scope
+            ? `Pemantauan peringatan dini, verifikasi spasial, kelengkapan, dan ketepatan laporan unit pelapor wilayah ${scope.label}.`
             : 'Pemantauan peringatan dini, verifikasi spasial provinsi, kelengkapan, dan ketepatan laporan unit pelapor mingguan.'
         }
         meta={
-          isIbsModul ? (
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0d6b67] transition hover:underline"
-              data-testid="back-dashboard-overview"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              Kembali ke Ringkasan Dashboard SKDR
-            </Link>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-3">
+            {scope && (
+              <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full" dot data-testid="user-region-scope-badge">
+                Cakupan Akun: {scope.level === 'kabkota' ? `${scope.kabkota_name} (${scope.province_name})` : scope.label}
+              </TtdkBadge>
+            )}
+            {isIbsModul && (
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0d6b67] transition hover:underline"
+                data-testid="back-dashboard-overview"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                Kembali ke Ringkasan Dashboard SKDR
+              </Link>
+            )}
+          </div>
         }
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -706,7 +746,7 @@ export default function DashboardExecutiveView() {
           >
             <PanelHeader
               title="Peringatan Dini"
-              subtitle={`Peringatan Dini Nasional Minggu ${activeWeek}`}
+              subtitle={`Peringatan Dini ${regionScopeLabel} Menurut ${breakdownUnitLabel} Minggu ${activeWeek}`}
               icon={AlertOctagon}
               accentColor="#1e81e8"
               badgeBg="#ebf3ff"
@@ -781,7 +821,11 @@ export default function DashboardExecutiveView() {
           >
             <PanelHeader
               title={`Update Hasil Verifikasi Peringatan Dini pada Minggu ke ${activeWeek} - ${activeYear}`}
-              subtitle="Sebaran klaster alert peringatan dini di seluruh provinsi Indonesia"
+              subtitle={
+                scope
+                  ? `Sebaran klaster alert peringatan dini wilayah ${scope.label}`
+                  : 'Sebaran klaster alert peringatan dini di seluruh provinsi Indonesia'
+              }
               icon={MapPin}
               accentColor="#0d6b67"
               badgeBg="#e1fbfa"
@@ -807,6 +851,9 @@ export default function DashboardExecutiveView() {
                   points={charts?.peta_verifikasi || []}
                   selectedProv={selectedProv}
                   onSelectProv={setSelectedProv}
+                  focusCenter={scope?.mapCenter}
+                  focusZoom={scope?.mapZoom}
+                  entityLabel={scope?.level === 'kabkota' ? 'kecamatan' : scope?.level === 'provinsi' ? 'kab/kota' : 'provinsi'}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#62686f]">
                   <span>Klik titik klaster untuk memperbesar sebaran wilayah.</span>
@@ -830,7 +877,7 @@ export default function DashboardExecutiveView() {
           >
             <PanelHeader
               title="Kelengkapan"
-              subtitle={`Kelengkapan Unit Pelapor Menurut Provinsi Minggu ${activeWeek} Tahun ${activeYear}`}
+              subtitle={`Kelengkapan Unit Pelapor Menurut ${breakdownUnitLabel} Minggu ${activeWeek} Tahun ${activeYear}`}
               icon={AlertTriangle}
               accentColor="#f88000"
               badgeBg="#fff3e0"
@@ -894,7 +941,7 @@ export default function DashboardExecutiveView() {
           >
             <PanelHeader
               title="Ketepatan"
-              subtitle={`Ketepatan Unit Pelapor Menurut Provinsi Minggu ${activeWeek} Tahun ${activeYear}`}
+              subtitle={`Ketepatan Unit Pelapor Menurut ${breakdownUnitLabel} Minggu ${activeWeek} Tahun ${activeYear}`}
               icon={AlertTriangle}
               accentColor="#10a868"
               badgeBg="#e6f7f0"

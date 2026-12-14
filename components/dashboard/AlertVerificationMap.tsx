@@ -38,16 +38,25 @@ export default function AlertVerificationMap({
   points,
   selectedProv,
   onSelectProv,
+  focusCenter,
+  focusZoom,
+  entityLabel,
 }: {
   points: PetaVerifikasiItem[]
   selectedProv: string | null
   onSelectProv: (prov: string | null) => void
+  focusCenter?: [number, number]
+  focusZoom?: number
+  entityLabel?: string
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<OlMap | null>(null)
   const pointsSourceRef = useRef<VectorSource | null>(null)
   const [hovered, setHovered] = useState<PetaVerifikasiItem | null>(null)
   const [mapReady, setMapReady] = useState(false)
+  const baseCenter = focusCenter || INDONESIA_CENTER
+  const baseZoom = focusZoom || DEFAULT_ZOOM
+  const areaWord = entityLabel || 'provinsi'
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -134,10 +143,10 @@ export default function AlertVerificationMap({
       layers: [osmLayer, boundaryLayer, clusterLayer],
       controls: [],
       view: new View({
-        center: fromLonLat([INDONESIA_CENTER[0], INDONESIA_CENTER[1]]),
-        zoom: DEFAULT_ZOOM,
+        center: fromLonLat([baseCenter[0], baseCenter[1]]),
+        zoom: baseZoom,
         minZoom: 3,
-        maxZoom: 12,
+        maxZoom: 15,
       }),
     })
 
@@ -156,7 +165,7 @@ export default function AlertVerificationMap({
           const verif = sub.reduce((a, b) => a + Number(b.get('terverifikasi') || 0), 0)
           const unv = sub.reduce((a, b) => a + Number(b.get('belum_verifikasi') || 0), 0)
           setHovered({
-            provinsi: `${sub.length} Provinsi Terklaster`,
+            provinsi: `${sub.length} Wilayah Terklaster`,
             kode: 'KLUSTER',
             latitude: 0,
             longitude: 0,
@@ -194,7 +203,7 @@ export default function AlertVerificationMap({
         const ys = coords.map((c) => c[1])
         map.getView().fit(
           [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
-          { padding: [48, 48, 48, 48], maxZoom: 6.5, duration: 300 },
+          { padding: [48, 48, 48, 48], maxZoom: Math.max(6.5, baseZoom + 1), duration: 300 },
         )
       }
     })
@@ -229,7 +238,18 @@ export default function AlertVerificationMap({
     src.addFeatures(features)
   }, [points, mapReady])
 
-  // Smoothly pan when province selected from chart
+  // Center smoothly when regional focus changes
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || selectedProv) return
+    map.getView().animate({
+      center: fromLonLat([baseCenter[0], baseCenter[1]]),
+      zoom: baseZoom,
+      duration: 280,
+    })
+  }, [mapReady, baseCenter[0], baseCenter[1], baseZoom, selectedProv])
+
+  // Smoothly pan when province/region selected from chart
   useEffect(() => {
     const map = mapRef.current
     if (!map || !selectedProv) return
@@ -237,24 +257,24 @@ export default function AlertVerificationMap({
     if (target?.longitude && target?.latitude) {
       map.getView().animate({
         center: fromLonLat([target.longitude, target.latitude]),
-        zoom: 6.2,
+        zoom: Math.max(6.2, baseZoom + 0.8),
         duration: 320,
       })
     }
-  }, [selectedProv, points])
+  }, [selectedProv, points, baseZoom])
 
   const zoomBy = (delta: number) => {
     const view = mapRef.current?.getView()
     if (!view) return
-    const cur = view.getZoom() ?? DEFAULT_ZOOM
-    view.animate({ zoom: Math.max(3, Math.min(12, cur + delta)), duration: 200 })
+    const cur = view.getZoom() ?? baseZoom
+    view.animate({ zoom: Math.max(3, Math.min(15, cur + delta)), duration: 200 })
   }
 
   const resetView = () => {
     onSelectProv(null)
     mapRef.current?.getView().animate({
-      center: fromLonLat([INDONESIA_CENTER[0], INDONESIA_CENTER[1]]),
-      zoom: DEFAULT_ZOOM,
+      center: fromLonLat([baseCenter[0], baseCenter[1]]),
+      zoom: baseZoom,
       duration: 260,
     })
   }
@@ -313,7 +333,7 @@ export default function AlertVerificationMap({
           </div>
         ) : (
           <span className="text-[#62686f]">
-            Klik atau arahkan kursor ke lingkaran klaster untuk detail verifikasi provinsi.
+            Klik atau arahkan kursor ke lingkaran klaster untuk detail verifikasi {areaWord}.
           </span>
         )}
 

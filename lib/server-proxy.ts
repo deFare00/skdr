@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { getUserRegionScope, type UserRegionScope } from '@/lib/region-scope'
 
 export const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME || 'skdr_session'
 
@@ -11,6 +12,7 @@ export interface PreviewUser {
   role_name: string
   permissions: string[]
   must_change_password: boolean
+  scope?: UserRegionScope | null
 }
 
 const PREVIEW_ACCOUNTS: Record<string, { password: string; user: PreviewUser }> = {
@@ -48,6 +50,33 @@ const PREVIEW_ACCOUNTS: Record<string, { password: string; user: PreviewUser }> 
       role_name: 'Pengguna Dasbor',
       permissions: ['dashboard_limited'],
       must_change_password: false,
+      scope: null,
+    },
+  },
+  provdki: {
+    password: process.env.SKDR_PREVIEW_PROVDKI_PASSWORD || 'user123',
+    user: {
+      id: '31000000-0000-4000-8000-000000000011',
+      username: 'provdki',
+      full_name: 'Admin Provinsi DKI Jakarta',
+      role: 'pengelola',
+      role_name: 'Pengelola Data',
+      permissions: ['dashboard_limited', 'tatakelola', 'pe_input', 'pe_verify', 'master_data', 'integrasi'],
+      must_change_password: false,
+      scope: getUserRegionScope('provdki'),
+    },
+  },
+  kotajakartabarat: {
+    password: process.env.SKDR_PREVIEW_JAKBAR_PASSWORD || 'user123',
+    user: {
+      id: '31730000-0000-4000-8000-000000000158',
+      username: 'kotajakartabarat',
+      full_name: 'Admin Kota Administrasi Jakarta Barat',
+      role: 'pengelola',
+      role_name: 'Pengelola Data',
+      permissions: ['dashboard_limited', 'tatakelola', 'pe_input', 'pe_verify', 'master_data', 'integrasi'],
+      must_change_password: false,
+      scope: getUserRegionScope('kotajakartabarat'),
     },
   },
 }
@@ -108,15 +137,49 @@ export function getPreviewUserFromRequest(req: NextRequest): PreviewUser | null 
   return verifyPreviewToken(cookieVal)
 }
 
+export async function resolveRequestUserScope(req: NextRequest): Promise<UserRegionScope | null> {
+  const backendUrl = getRealBackendUrl()
+  if (!backendUrl) {
+    const previewUser = getPreviewUserFromRequest(req)
+    return previewUser?.scope ?? getUserRegionScope(previewUser?.username)
+  }
+
+  const cookie = req.headers.get('cookie')
+  const authHeader = req.headers.get('authorization')
+  if (!cookie && !authHeader) return null
+
+  try {
+    const headers = new Headers()
+    if (cookie) headers.set('cookie', cookie)
+    if (authHeader) headers.set('authorization', authHeader)
+    const res = await fetch(`${backendUrl}/api/auth/session`, {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+    })
+    if (!res.ok) return null
+    const j = await res.json().catch(() => null)
+    const username = j?.data?.user?.username
+    return getUserRegionScope(username)
+  } catch {
+    return null
+  }
+}
+
 export function isHttpsRequest(req: NextRequest): boolean {
   const xfProto = req.headers.get('x-forwarded-proto') || ''
   return xfProto.split(',')[0].trim() === 'https' || req.nextUrl.protocol === 'https:'
 }
 
 /** Proxies request transparently to the configured Rust backend, preserving cookies and headers. */
-export async function proxyBackendRequest(req: NextRequest, upstreamPath: string): Promise<NextResponse> {
+export async function proxyBackendRequest(
+  req: NextRequest,
+  upstreamPath: string,
+  overrideSearch?: string
+): Promise<NextResponse> {
   const backendUrl = getRealBackendUrl()
-  const targetUrl = `${backendUrl}${upstreamPath}${req.nextUrl.search}`
+  const search = overrideSearch !== undefined ? overrideSearch : req.nextUrl.search
+  const targetUrl = `${backendUrl}${upstreamPath}${search}`
 
   const headers = new Headers()
   for (const name of ['cookie', 'authorization', 'content-type', 'accept', 'user-agent', 'x-forwarded-for']) {

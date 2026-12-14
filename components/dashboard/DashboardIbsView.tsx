@@ -40,6 +40,7 @@ import {
 import { getMmwrEpiWeek, getWeeksInYear } from '@/lib/epi-week'
 import { FALLBACK_IBS_SEED } from '@/lib/parameter-penyakit'
 import { peFetch } from '@/lib/pe-api'
+import { useAuth } from '@/lib/skdr-auth'
 import {
   RECHARTS_AXIS_TICK,
   RECHARTS_GRID_STROKE,
@@ -208,7 +209,16 @@ function buildWeekSlots(sy: number, sw: number, ey: number, ew: number): { year:
 }
 
 export default function DashboardIbsView() {
-  const [draft, setDraft] = useState<IbsFilterState>(DEFAULT_FILTER)
+  const { user } = useAuth()
+  const scope = user?.scope || null
+  const lockedProvId = scope?.province_id ? String(scope.province_id) : ''
+  const lockedKabId = scope?.kabkota_id ? String(scope.kabkota_id) : ''
+
+  const [draft, setDraft] = useState<IbsFilterState>(() => ({
+    ...DEFAULT_FILTER,
+    provinsi: lockedProvId,
+    kabkota: lockedKabId,
+  }))
   const [applied, setApplied] = useState<IbsFilterState | null>(null)
 
   const [provinces, setProvinces] = useState<SelectOpt[]>([])
@@ -216,6 +226,17 @@ export default function DashboardIbsView() {
   const [kecamatanList, setKecamatanList] = useState<SelectOpt[]>([])
   const [unitList, setUnitList] = useState<SelectOpt[]>([])
   const [extraDiseases, setExtraDiseases] = useState<DiseaseMeta[]>([])
+
+  useEffect(() => {
+    if (!lockedProvId && !lockedKabId) return
+    setDraft((prev) => ({
+      ...prev,
+      provinsi: lockedProvId || prev.provinsi,
+      kabkota: lockedKabId || (lockedProvId && prev.provinsi !== lockedProvId ? '' : prev.kabkota),
+      kecamatan: lockedKabId && prev.kabkota !== lockedKabId ? '' : prev.kecamatan,
+      unit: lockedKabId && prev.kabkota !== lockedKabId ? '' : prev.unit,
+    }))
+  }, [lockedProvId, lockedKabId])
 
   const [geoLoading, setGeoLoading] = useState({ prov: false, kab: false, kec: false, unit: false })
   const [yearStartPopOpen, setYearStartPopOpen] = useState(false)
@@ -586,6 +607,8 @@ export default function DashboardIbsView() {
     setValidationMsg(null)
     const normalized: IbsFilterState = {
       ...draft,
+      provinsi: lockedProvId || draft.provinsi,
+      kabkota: lockedKabId || draft.kabkota,
       sy: Math.min(draft.sy, draft.ey),
       ey: Math.max(draft.sy, draft.ey),
       sw: draft.sy === draft.ey ? Math.min(draft.sw, draft.ew) : draft.sw,
@@ -598,9 +621,13 @@ export default function DashboardIbsView() {
 
   const handleReset = () => {
     setValidationMsg(null)
-    setDraft(DEFAULT_FILTER)
-    setKabkotaList([])
-    setKecamatanList([])
+    setDraft({
+      ...DEFAULT_FILTER,
+      provinsi: lockedProvId,
+      kabkota: lockedKabId,
+    })
+    if (!lockedProvId) setKabkotaList([])
+    if (!lockedKabId) setKecamatanList([])
     setUnitList([])
     setApplied(null)
     setRawPoints([])
@@ -849,17 +876,24 @@ export default function DashboardIbsView() {
             <div>
               <TtdkSelectbox
                 label="Provinsi"
+                helperText={lockedProvId ? `Terkunci pada akun ${scope?.province_name}` : undefined}
                 searchable
-                clearable
+                clearable={!lockedProvId}
+                disabled={Boolean(lockedProvId)}
                 block
                 size="md"
                 rounded="md"
                 loading={geoLoading.prov}
                 placeholder="Semua Provinsi"
                 searchPlaceholder="Cari provinsi..."
-                options={provinces}
+                options={
+                  lockedProvId && !provinces.some((p) => p.value === lockedProvId) && scope?.province_name
+                    ? [{ value: lockedProvId, label: scope.province_name }, ...provinces]
+                    : provinces
+                }
                 value={draft.provinsi}
                 onChange={(val: any) => {
+                  if (lockedProvId) return
                   const nextProv = String(val || '')
                   setDraft((prev) => ({
                     ...prev,
@@ -876,18 +910,24 @@ export default function DashboardIbsView() {
             <div>
               <TtdkSelectbox
                 label="Kab/Kota"
+                helperText={lockedKabId ? `Terkunci pada akun ${scope?.kabkota_name}` : undefined}
                 searchable
-                clearable
+                clearable={!lockedKabId}
                 block
                 size="md"
                 rounded="md"
                 loading={geoLoading.kab}
-                disabled={!draft.provinsi}
+                disabled={!draft.provinsi || Boolean(lockedKabId)}
                 placeholder={draft.provinsi ? 'Semua Kab/Kota' : 'Pilih Provinsi terlebih dahulu'}
                 searchPlaceholder="Cari kab/kota..."
-                options={kabkotaList}
+                options={
+                  lockedKabId && !kabkotaList.some((k) => k.value === lockedKabId) && scope?.kabkota_name
+                    ? [{ value: lockedKabId, label: scope.kabkota_name }, ...kabkotaList]
+                    : kabkotaList
+                }
                 value={draft.kabkota}
                 onChange={(val: any) => {
+                  if (lockedKabId) return
                   const nextKab = String(val || '')
                   setDraft((prev) => ({
                     ...prev,

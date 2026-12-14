@@ -5,6 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { PUBLIC_BASE_PATH } from '@/lib/public-path'
 import { hasPerm } from '@/lib/access'
+import type { UserRegionScope } from '@/lib/region-scope'
 
 export type SkdrUser = {
   id: string
@@ -15,6 +16,7 @@ export type SkdrUser = {
   permissions: string[]
   /** true for the seeded admin / new users / admin-reset passwords until they pick their own password */
   must_change_password?: boolean
+  scope?: UserRegionScope | null
 }
 
 type Ctx = {

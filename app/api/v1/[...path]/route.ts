@@ -16,7 +16,37 @@ import {
   getPreviewUserFromRequest,
   getRealBackendUrl,
   proxyBackendRequest,
+  resolveRequestUserScope,
 } from '@/lib/server-proxy'
+import { getUserRegionScope, type UserRegionScope } from '@/lib/region-scope'
+import { buildScopedKinerjaFromBackend } from '@/lib/scoped-kinerja'
+
+function buildScopedSearchParams(
+  req: NextRequest,
+  subPath: string,
+  scope: UserRegionScope | null
+): URLSearchParams {
+  const params = new URLSearchParams(req.nextUrl.searchParams)
+  if (!scope) return params
+
+  if (
+    subPath.startsWith('/dasbor/mbg/') ||
+    subPath.startsWith('/dasbor/ebs-ibs/') ||
+    subPath === '/filters/units' ||
+    subPath === '/master/kabkota' ||
+    subPath === '/admin/master/kabkota'
+  ) {
+    params.set('province_id', String(scope.province_id))
+    if (scope.kabkota_id) params.set('kabkota_id', String(scope.kabkota_id))
+  }
+
+  if (subPath.startsWith('/analisa/')) {
+    params.set('prov', String(scope.province_id))
+    if (scope.kabkota_id) params.set('kab', String(scope.kabkota_id))
+  }
+
+  return params
+}
 
 async function handle(
   req: NextRequest,
@@ -24,24 +54,75 @@ async function handle(
 ): Promise<NextResponse> {
   const { path } = await context.params
   const subPath = `/${(path || []).join('/')}`
+  const method = req.method.toUpperCase()
+  const backendUrl = getRealBackendUrl()
 
-  if (getRealBackendUrl()) {
-    return proxyBackendRequest(req, `/api/v1${subPath}`)
+  if (backendUrl) {
+    const scope = method === 'GET' ? await resolveRequestUserScope(req) : null
+
+    if (scope && subPath === '/dasbor/skdr/kinerja') {
+      const tRaw = req.nextUrl.searchParams.get('tahun')
+      const mRaw = req.nextUrl.searchParams.get('minggu')
+      const payload = await buildScopedKinerjaFromBackend(
+        req,
+        scope,
+        backendUrl,
+        tRaw ? Number(tRaw) : null,
+        mRaw ? Number(mRaw) : null
+      )
+      return NextResponse.json(payload)
+    }
+
+    const scopedParams = buildScopedSearchParams(req, subPath, scope)
+    const qsStr = scopedParams.toString()
+    const overrideSearch = scope ? (qsStr ? `?${qsStr}` : '') : undefined
+
+    const upstreamRes = await proxyBackendRequest(req, `/api/v1${subPath}`, overrideSearch)
+
+    if (
+      scope &&
+      upstreamRes.status === 200 &&
+      (subPath === '/master/provinces' ||
+        subPath === '/admin/master/provinces' ||
+        ((subPath === '/master/kabkota' || subPath === '/admin/master/kabkota') &&
+          Boolean(scope.kabkota_id)))
+    ) {
+      try {
+        const j = await upstreamRes.clone().json()
+        if (Array.isArray(j?.data)) {
+          if (subPath.endsWith('/provinces')) {
+            j.data = j.data.filter((p: any) => Number(p?.id) === scope.province_id)
+          } else if (scope.kabkota_id) {
+            j.data = j.data.filter((k: any) => Number(k?.id) === scope.kabkota_id)
+          }
+          if (typeof j.total === 'number') j.total = j.data.length
+          const headers = new Headers(upstreamRes.headers)
+          headers.delete('content-length')
+          return NextResponse.json(j, { status: upstreamRes.status, headers })
+        }
+      } catch {
+        // Fallback to raw response
+      }
+    }
+
+    return upstreamRes
   }
 
   // Standalone Vercel Preview Mode (active ONLY when BACKEND_INTERNAL_URL is unset)
-  const method = req.method.toUpperCase()
   const isPublicEndpoint = subPath === '/console/settings' && method === 'GET'
 
+  let previewUser = null
   if (!isPublicEndpoint) {
-    const user = getPreviewUserFromRequest(req)
-    if (!user) {
+    previewUser = getPreviewUserFromRequest(req)
+    if (!previewUser) {
       return NextResponse.json(
         { success: false, preview_mode: true, error: 'Silakan masuk terlebih dahulu', code: 'SESSION_REQUIRED' },
         { status: 401 }
       )
     }
   }
+  const scope = previewUser?.scope ?? getUserRegionScope(previewUser?.username)
+  const scopedParams = buildScopedSearchParams(req, subPath, scope)
 
   if (subPath === '/console/settings') {
     if (method === 'GET') {
@@ -70,13 +151,15 @@ async function handle(
   }
 
   if (subPath === '/dasbor/skdr/kinerja') {
-    const tahun = Number(req.nextUrl.searchParams.get('tahun')) || 2026
-    const minggu = Number(req.nextUrl.searchParams.get('minggu')) || 48
-    return NextResponse.json(getPreviewKinerjaPayload(tahun, minggu))
+    const tRaw = scopedParams.get('tahun')
+    const mRaw = scopedParams.get('minggu')
+    const tahun = tRaw ? Number(tRaw) : 2026
+    const minggu = mRaw ? Number(mRaw) : scope ? 47 : 48
+    return NextResponse.json(getPreviewKinerjaPayload(tahun, minggu, scope))
   }
 
   if (subPath === '/dasbor/mbg/keracunan') {
-    return NextResponse.json(getPreviewMbgKeracunanPayload())
+    return NextResponse.json(getPreviewMbgKeracunanPayload(scope))
   }
 
   if (subPath === '/master/diseases' || subPath === '/admin/master/diseases') {
@@ -91,7 +174,8 @@ async function handle(
   }
 
   if (subPath === '/master/provinces' || subPath === '/admin/master/provinces') {
-    const list = getPreviewProvinces()
+    const allProvs = getPreviewProvinces()
+    const list = scope ? allProvs.filter((p) => p.id === scope.province_id) : allProvs
     return NextResponse.json({
       success: true,
       preview_mode: true,
@@ -102,7 +186,10 @@ async function handle(
   }
 
   if (subPath === '/master/kabkota' || subPath === '/admin/master/kabkota') {
-    const list = getPreviewKabkota(req.nextUrl.searchParams.get('province_id'))
+    const rawList = getPreviewKabkota(scopedParams.get('province_id'))
+    const list = scope?.kabkota_id
+      ? rawList.filter((k) => k.id === scope.kabkota_id)
+      : rawList
     return NextResponse.json({
       success: true,
       preview_mode: true,
@@ -114,9 +201,9 @@ async function handle(
 
   if (subPath === '/filters/units') {
     const list = getPreviewUnits(
-      req.nextUrl.searchParams.get('province_id'),
-      req.nextUrl.searchParams.get('kabkota_id'),
-      req.nextUrl.searchParams.get('kecamatan')
+      scopedParams.get('province_id'),
+      scopedParams.get('kabkota_id'),
+      scopedParams.get('kecamatan')
     )
     return NextResponse.json({
       success: true,
@@ -126,15 +213,15 @@ async function handle(
   }
 
   if (subPath === '/analisa/opsi') {
-    return NextResponse.json(getPreviewAnalisaOpsi(req.nextUrl.searchParams.get('kab')))
+    return NextResponse.json(getPreviewAnalisaOpsi(scopedParams.get('kab')))
   }
 
   if (subPath === '/analisa/pivot') {
-    return NextResponse.json(getPreviewAnalisaPivot(req.nextUrl.searchParams))
+    return NextResponse.json(getPreviewAnalisaPivot(scopedParams))
   }
 
   if (subPath === '/analisa/daftar') {
-    return NextResponse.json(getPreviewAnalisaDaftar(req.nextUrl.searchParams))
+    return NextResponse.json(getPreviewAnalisaDaftar(scopedParams))
   }
 
   if (subPath === '/master/disease-categories') {

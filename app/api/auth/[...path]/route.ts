@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getUserRegionScope } from '@/lib/region-scope'
 import {
   authenticatePreviewUser,
   createPreviewToken,
@@ -17,7 +18,29 @@ async function handle(
   const subPath = `/${(path || []).join('/')}`
 
   if (getRealBackendUrl()) {
-    return proxyBackendRequest(req, `/api/auth${subPath}`)
+    const upstreamRes = await proxyBackendRequest(req, `/api/auth${subPath}`)
+    if (
+      (subPath === '/login' || subPath === '/session') &&
+      upstreamRes.status === 200 &&
+      (upstreamRes.headers.get('content-type') || '').includes('application/json')
+    ) {
+      try {
+        const cloned = await upstreamRes.clone().json()
+        const username = cloned?.data?.user?.username
+        if (username) {
+          cloned.data.user.scope = getUserRegionScope(username)
+          const headers = new Headers(upstreamRes.headers)
+          headers.delete('content-length')
+          return NextResponse.json(cloned, {
+            status: upstreamRes.status,
+            headers,
+          })
+        }
+      } catch {
+        // Fallback to raw proxied response
+      }
+    }
+    return upstreamRes
   }
 
   // Standalone Vercel Preview Auth Mode (active ONLY when BACKEND_INTERNAL_URL is unset)
@@ -59,8 +82,7 @@ async function handle(
         {
           success: false,
           preview_mode: true,
-          error:
-            'Nama pengguna atau kata sandi belum sesuai (Mode Preview: gunakan akun demo admin / Skdr@2026Admin).',
+          error: 'Nama pengguna atau kata sandi belum sesuai.',
         },
         { status: 401 }
       )

@@ -1,6 +1,11 @@
 import { DEFAULT_NAVIGATION_CONFIG } from '@/lib/menu'
 import { getWeeksInYear } from '@/lib/epi-week'
 import { buildSeedPenyakitRows, FALLBACK_IBS_SEED } from '@/lib/parameter-penyakit'
+import {
+  DKI_KABKOTA_META,
+  JAKBAR_KECAMATAN_META,
+  type UserRegionScope,
+} from '@/lib/region-scope'
 
 interface PreviewProvSeed {
   kode: string
@@ -77,7 +82,181 @@ export function getPreviewSettingsPayload() {
   }
 }
 
-export function getPreviewKinerjaPayload(tahun = 2026, minggu = 48) {
+export function getPreviewKinerjaPayload(
+  tahun = 2026,
+  minggu = 48,
+  scope?: UserRegionScope | null
+) {
+  const statusOf = (pct: number): 'BAIK' | 'PERHATIAN' | 'RENDAH' =>
+    pct >= 80 ? 'BAIK' : pct >= 50 ? 'PERHATIAN' : 'RENDAH'
+
+  if (scope?.level === 'provinsi') {
+    const selMinggu = minggu === 48 ? 47 : minggu
+    const dkiRows = [
+      { meta: DKI_KABKOTA_META[0], belum: 0, sudah: 6, kel: 75.0, ket: 75.0, unit: 8 },
+      { meta: DKI_KABKOTA_META[1], belum: 0, sudah: 97, kel: 59.8, ket: 59.8, unit: 97 },
+      { meta: DKI_KABKOTA_META[2], belum: 0, sudah: 58, kel: 61.7, ket: 61.7, unit: 94 },
+      { meta: DKI_KABKOTA_META[3], belum: 24, sudah: 117, kel: 64.9, ket: 62.5, unit: 114 },
+      { meta: DKI_KABKOTA_META[4], belum: 2, sudah: 141, kel: 66.2, ket: 65.4, unit: 112 },
+      { meta: DKI_KABKOTA_META[5], belum: 0, sudah: 78, kel: 63.6, ket: 63.6, unit: 66 },
+    ]
+    const totalBelum = dkiRows.reduce((a, r) => a + r.belum, 0)
+    const totalSudah = dkiRows.reduce((a, r) => a + r.sudah, 0)
+    const totalUnit = dkiRows.reduce((a, r) => a + r.unit, 0)
+    const totalMelapor = dkiRows.reduce((a, r) => a + Math.round((r.kel / 100) * r.unit), 0)
+    return {
+      success: true,
+      preview_mode: true,
+      scope,
+      meta: {
+        tahun,
+        minggu: selMinggu,
+        label_minggu: `Minggu ke-${selMinggu} - ${tahun}`,
+        target_persentase: 80,
+        daftar_minggu: [47, 46, 45, 44, 43, 42, 41, 40, 39, 38],
+      },
+      kpi: {
+        provinsi: { key: 'provinsi', label: 'PROVINSI', nilai: 1, satuan: 'Provinsi', sub: 'DKI Jakarta' },
+        kabkota: { key: 'kabkota', label: 'KAB/KOTA', nilai: 6, satuan: 'Kab/Kota', sub: '6 Kab/Kota di DKI Jakarta' },
+        kecamatan: { key: 'kecamatan', label: 'KECAMATAN', nilai: 44, satuan: 'Kecamatan', sub: '44 Kecamatan DKI Jakarta' },
+        unit_pelapor: { key: 'unit_pelapor', label: 'UNIT PELAPOR', nilai: totalUnit, satuan: 'Fasyankes', sub: `Fasyankes di DKI Jakarta` },
+        alert: {
+          key: 'alert',
+          label: 'ALERT',
+          nilai: totalBelum + totalSudah,
+          satuan: 'Sinyal',
+          sub: `${totalSudah} terverifikasi`,
+          terverifikasi: totalSudah,
+          belum_verifikasi: totalBelum,
+        },
+        lap_minggu: { key: 'lap_minggu', label: 'LAP. MINGGU', nilai: totalMelapor, satuan: 'Laporan', sub: `Minggu ${selMinggu} / ${tahun}` },
+      },
+      charts: {
+        peringatan_dini: dkiRows.map((r) => ({
+          provinsi: r.meta.name,
+          kode: r.meta.code,
+          belum_verifikasi: r.belum,
+          sudah_verifikasi: r.sudah,
+          total: r.belum + r.sudah,
+          verif_pct: Math.round((r.sudah / Math.max(1, r.belum + r.sudah)) * 1000) / 10,
+        })),
+        peta_verifikasi: dkiRows.map((r) => ({
+          provinsi: r.meta.name,
+          kode: r.meta.code,
+          latitude: r.meta.latitude,
+          longitude: r.meta.longitude,
+          total_alert: r.belum + r.sudah,
+          terverifikasi: r.sudah,
+          belum_verifikasi: r.belum,
+          verif_pct: Math.round((r.sudah / Math.max(1, r.belum + r.sudah)) * 1000) / 10,
+        })),
+        kelengkapan: dkiRows.map((r) => ({
+          provinsi: r.meta.name,
+          kode: r.meta.code,
+          kelengkapan_pct: r.kel,
+          unit_melapor: Math.round((r.kel / 100) * r.unit),
+          unit_total: r.unit,
+          target: 80,
+          status: statusOf(r.kel),
+        })),
+        ketepatan: dkiRows.map((r) => ({
+          provinsi: r.meta.name,
+          kode: r.meta.code,
+          ketepatan_pct: r.ket,
+          unit_tepat: Math.round((r.ket / 100) * r.unit),
+          unit_total: r.unit,
+          target: 80,
+          status: statusOf(r.ket),
+        })),
+      },
+    }
+  }
+
+  if (scope?.level === 'kabkota') {
+    const selMinggu = minggu === 48 ? 47 : minggu
+    const kecSeeds = [
+      { idx: 0, belum: 0, sudah: 13, kel: 66.7, ket: 66.7, unit: 12 },
+      { idx: 1, belum: 0, sudah: 10, kel: 69.2, ket: 69.2, unit: 13 },
+      { idx: 2, belum: 0, sudah: 26, kel: 77.8, ket: 77.8, unit: 18 },
+      { idx: 3, belum: 0, sudah: 9, kel: 38.5, ket: 38.5, unit: 13 },
+      { idx: 4, belum: 0, sudah: 9, kel: 70.0, ket: 70.0, unit: 10 },
+      { idx: 5, belum: 0, sudah: 19, kel: 64.3, ket: 64.3, unit: 14 },
+      { idx: 6, belum: 0, sudah: 4, kel: 33.3, ket: 33.3, unit: 6 },
+      { idx: 7, belum: 0, sudah: 7, kel: 36.4, ket: 36.4, unit: 11 },
+    ]
+    const rows = kecSeeds.map((s) => ({ meta: JAKBAR_KECAMATAN_META[s.idx], ...s }))
+    const totalBelum = rows.reduce((a, r) => a + r.belum, 0)
+    const totalSudah = rows.reduce((a, r) => a + r.sudah, 0)
+    const totalUnit = rows.reduce((a, r) => a + r.unit, 0)
+    const totalMelapor = rows.reduce((a, r) => a + Math.round((r.kel / 100) * r.unit), 0)
+    return {
+      success: true,
+      preview_mode: true,
+      scope,
+      meta: {
+        tahun,
+        minggu: selMinggu,
+        label_minggu: `Minggu ke-${selMinggu} - ${tahun}`,
+        target_persentase: 80,
+        daftar_minggu: [47, 46, 45, 44, 43, 42, 41, 40, 39, 38],
+      },
+      kpi: {
+        provinsi: { key: 'provinsi', label: 'PROVINSI', nilai: 1, satuan: 'Provinsi', sub: 'DKI Jakarta' },
+        kabkota: { key: 'kabkota', label: 'KAB/KOTA', nilai: 1, satuan: 'Kota', sub: 'Kota Administrasi Jakarta Barat' },
+        kecamatan: { key: 'kecamatan', label: 'KECAMATAN', nilai: rows.length, satuan: 'Kecamatan', sub: `${rows.length} Kecamatan Jakarta Barat` },
+        unit_pelapor: { key: 'unit_pelapor', label: 'UNIT PELAPOR', nilai: totalUnit, satuan: 'Fasyankes', sub: `Fasyankes Jakarta Barat` },
+        alert: {
+          key: 'alert',
+          label: 'ALERT',
+          nilai: totalBelum + totalSudah,
+          satuan: 'Sinyal',
+          sub: `${totalSudah} terverifikasi`,
+          terverifikasi: totalSudah,
+          belum_verifikasi: totalBelum,
+        },
+        lap_minggu: { key: 'lap_minggu', label: 'LAP. MINGGU', nilai: totalMelapor, satuan: 'Laporan', sub: `Minggu ${selMinggu} / ${tahun}` },
+      },
+      charts: {
+        peringatan_dini: rows.map((r) => ({
+          provinsi: r.meta.name,
+          kode: r.meta.name.slice(0, 6).toUpperCase(),
+          belum_verifikasi: r.belum,
+          sudah_verifikasi: r.sudah,
+          total: r.belum + r.sudah,
+          verif_pct: 100,
+        })),
+        peta_verifikasi: rows.map((r) => ({
+          provinsi: r.meta.name,
+          kode: r.meta.name.slice(0, 6).toUpperCase(),
+          latitude: r.meta.latitude,
+          longitude: r.meta.longitude,
+          total_alert: r.belum + r.sudah,
+          terverifikasi: r.sudah,
+          belum_verifikasi: r.belum,
+          verif_pct: 100,
+        })),
+        kelengkapan: rows.map((r) => ({
+          provinsi: r.meta.name,
+          kode: r.meta.name.slice(0, 6).toUpperCase(),
+          kelengkapan_pct: r.kel,
+          unit_melapor: Math.round((r.kel / 100) * r.unit),
+          unit_total: r.unit,
+          target: 80,
+          status: statusOf(r.kel),
+        })),
+        ketepatan: rows.map((r) => ({
+          provinsi: r.meta.name,
+          kode: r.meta.name.slice(0, 6).toUpperCase(),
+          ketepatan_pct: r.ket,
+          unit_tepat: Math.round((r.ket / 100) * r.unit),
+          unit_total: r.unit,
+          target: 80,
+          status: statusOf(r.ket),
+        })),
+      },
+    }
+  }
+
   const peringatan_dini = PREVIEW_PROVINCES.map((p) => {
     const total = p.belum + p.sudah
     return {
@@ -103,9 +282,6 @@ export function getPreviewKinerjaPayload(tahun = 2026, minggu = 48) {
       verif_pct: total > 0 ? Math.round((p.sudah / total) * 1000) / 10 : 0,
     }
   })
-
-  const statusOf = (pct: number): 'BAIK' | 'PERHATIAN' | 'RENDAH' =>
-    pct >= 80 ? 'BAIK' : pct >= 50 ? 'PERHATIAN' : 'RENDAH'
 
   const kelengkapan = PREVIEW_PROVINCES.map((p) => ({
     provinsi: p.provinsi,
@@ -187,37 +363,44 @@ export function getPreviewProvinces() {
   return PREVIEW_PROVINCES.map((p, idx) => ({
     id: idx + 1,
     code: p.kode,
-    name: p.provinsi,
+    name: idx + 1 === 11 ? 'DKI Jakarta' : p.provinsi,
     latitude: p.latitude,
     longitude: p.longitude,
     is_active: true,
-    kabkota_count: 14,
+    kabkota_count: idx + 1 === 11 ? 6 : 14,
   }))
 }
 
-export function getPreviewMbgKeracunanPayload() {
+export function getPreviewMbgKeracunanPayload(scope?: UserRegionScope | null) {
+  const isKab = scope?.level === 'kabkota'
+  const isProv = scope?.level === 'provinsi'
+  const totalKejadian = isKab ? 1 : isProv ? 3 : 52
+  const totalKasus = isKab ? 42 : isProv ? 148 : 5259
+  const totalMeninggal = isKab || isProv ? 0 : 2
+  const provUnik = isKab || isProv ? 1 : 5
+  const kabUnik = isKab ? 1 : isProv ? 2 : 11
   return {
     success: true,
     preview_mode: true,
     data: {
       kpis: {
-        total_kejadian: 52,
-        draf: 2,
-        dilaporkan: 44,
-        ditutup: 6,
-        total_kasus: 5259,
-        total_meninggal: 2,
-        total_terpapar: 18420,
+        total_kejadian: totalKejadian,
+        draf: isKab || isProv ? 0 : 2,
+        dilaporkan: totalKejadian,
+        ditutup: isKab || isProv ? 0 : 6,
+        total_kasus: totalKasus,
+        total_meninggal: totalMeninggal,
+        total_terpapar: isKab ? 180 : isProv ? 620 : 18420,
         attack_rate_pct: 28.55,
-        cfr_pct: 0.04,
+        cfr_pct: totalMeninggal > 0 ? 0.04 : 0,
         avg_inkubasi_jam: 4.5,
-        rawat_inap: 142,
-        rawat_jalan: 5115,
-        sembuh: 5257,
-        total_sekolah_terdampak: 64,
-        sppg_unik: 28,
-        provinsi_unik: 5,
-        kabkota_unik: 11,
+        rawat_inap: isKab ? 3 : isProv ? 9 : 142,
+        rawat_jalan: totalKasus - (isKab ? 3 : isProv ? 9 : 142),
+        sembuh: totalKasus - totalMeninggal,
+        total_sekolah_terdampak: isKab ? 1 : isProv ? 3 : 64,
+        sppg_unik: isKab ? 1 : isProv ? 3 : 28,
+        provinsi_unik: provUnik,
+        kabkota_unik: kabUnik,
         lab_belum: 8,
         lab_dikirim: 14,
         lab_hasil: 30,
@@ -263,8 +446,12 @@ const PREVIEW_KABKOTA: PreviewKabSeed[] = [
   { id: 280, province_id: 17, name: 'KOTA DENPASAR', kecamatan: ['Denpasar Barat', 'Denpasar Selatan', 'Denpasar Timur', 'Denpasar Utara'] },
   { id: 1, province_id: 1, name: 'KAB. ACEH BESAR', kecamatan: ['Baitussalam', 'Darussalam', 'Ingin Jaya'] },
   { id: 2, province_id: 1, name: 'KOTA BANDA ACEH', kecamatan: ['Baiturrahman', 'Kuta Alam', 'Syiah Kuala'] },
-  { id: 150, province_id: 11, name: 'KOTA JAKARTA PUSAT', kecamatan: ['Gambir', 'Menteng', 'Senen', 'Tanah Abang'] },
-  { id: 151, province_id: 11, name: 'KOTA JAKARTA SELATAN', kecamatan: ['Cilandak', 'Kebayoran Baru', 'Pasar Minggu'] },
+  { id: 155, province_id: 11, name: 'Administrasi Kepulauan Seribu', kecamatan: ['Kepulauan Seribu Selatan', 'Kepulauan Seribu Utara'] },
+  { id: 156, province_id: 11, name: 'Kota Administrasi Jakarta Pusat', kecamatan: ['Cempaka Putih', 'Gambir', 'Johar Baru', 'Kemayoran', 'Menteng', 'Sawah Besar', 'Senen', 'Tanah Abang'] },
+  { id: 157, province_id: 11, name: 'Kota Administrasi Jakarta Utara', kecamatan: ['Cilincing', 'Kelapa Gading', 'Koja', 'Pademangan', 'Penjaringan', 'Tanjung Priok'] },
+  { id: 158, province_id: 11, name: 'Kota Administrasi Jakarta Barat', kecamatan: JAKBAR_KECAMATAN_META.map((k) => k.name) },
+  { id: 159, province_id: 11, name: 'Kota Administrasi Jakarta Selatan', kecamatan: ['Cilandak', 'Jagakarsa', 'Kebayoran Baru', 'Kebayoran Lama', 'Mampang Prapatan', 'Pancoran', 'Pasar Minggu', 'Pesanggrahan', 'Setiabudi', 'Tebet'] },
+  { id: 160, province_id: 11, name: 'Kota Administrasi Jakarta Timur', kecamatan: ['Cakung', 'Cipayung', 'Ciracas', 'Duren Sawit', 'Jatinegara', 'Kramat Jati', 'Makasar', 'Matraman', 'Pasar Rebo', 'Pulo Gadung'] },
   { id: 161, province_id: 12, name: 'KOTA BANDUNG', kecamatan: ['Antapani', 'Buahbatu', 'Coblong', 'Sukajadi'] },
   { id: 162, province_id: 12, name: 'KAB. BANDUNG', kecamatan: ['Baleendah', 'Cileunyi', 'Soreang'] },
   { id: 201, province_id: 13, name: 'KOTA SEMARANG', kecamatan: ['Banyumanik', 'Candisari', 'Tembalang'] },
@@ -316,6 +503,18 @@ function unitNamesForScope(provId?: string | null, kabId?: string | null, kecNam
   if (kecName) {
     const upper = kecName.toUpperCase()
     return [`PKM. ${upper} I`, `PKM. ${upper} II`, `KLINIK ${upper}`]
+  }
+  if (kid === 158) {
+    return [
+      'PKM. KEC. KALIDERES',
+      'PKM. KEC. PALMERAH',
+      'PKM. KEC. CENGKARENG',
+      'PKM. KEC. GROGOL PETAMBURAN',
+      'PKM. KEC. KEBON JERUK',
+      'PKM. KEC. KEMBANGAN',
+      'PKM. KEC. TAMAN SARI',
+      'PKM. KEC. TAMBORA',
+    ]
   }
   if (kid === 279) {
     return ['RS. BANGLI', 'PKM. KINTAMANI I', 'PKM. KINTAMANI II', 'PKM. BANGLI', 'PKM. SUSUT I', 'PKM. TEMBUKU I']
