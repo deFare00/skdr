@@ -25,6 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import IbsDiseaseTrendGrid from '@/components/dashboard/IbsDiseaseTrendGrid'
 import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
 import {
   SatusehatEmpty,
@@ -74,6 +75,8 @@ export interface IbsFilterState {
 interface SelectOpt {
   label: string
   value: string
+  latitude?: number | null
+  longitude?: number | null
 }
 
 interface DiseaseMeta {
@@ -231,6 +234,8 @@ export default function DashboardIbsView() {
     kabkota: lockedKabId,
   }))
   const [applied, setApplied] = useState<IbsFilterState | null>(null)
+  const [penyakitTouched, setPenyakitTouched] = useState(false)
+  const [appliedPenyakitTouched, setAppliedPenyakitTouched] = useState(false)
 
   const [provinces, setProvinces] = useState<SelectOpt[]>([])
   const [kabkotaList, setKabkotaList] = useState<SelectOpt[]>([])
@@ -333,7 +338,12 @@ export default function DashboardIbsView() {
         if (!active) return
         if (provRes.status === 'fulfilled' && Array.isArray(provRes.value?.data)) {
           setProvinces(
-            provRes.value.data.map((p) => ({ value: String(p.id), label: p.name }))
+            provRes.value.data.map((p: { id: number; name: string; latitude?: number | null; longitude?: number | null }) => ({
+              value: String(p.id),
+              label: p.name,
+              latitude: typeof p.latitude === 'number' ? p.latitude : null,
+              longitude: typeof p.longitude === 'number' ? p.longitude : null,
+            }))
           )
         }
         if (opsiRes.status === 'fulfilled' && Array.isArray(opsiRes.value?.penyakit)) {
@@ -384,7 +394,14 @@ export default function DashboardIbsView() {
       .then((res) => {
         if (!active) return
         const rows = Array.isArray(res?.data) ? res.data : []
-        setKabkotaList(rows.map((k) => ({ value: String(k.id), label: k.name })))
+        setKabkotaList(
+          rows.map((k: { id: number; name: string; latitude?: number | null; longitude?: number | null }) => ({
+            value: String(k.id),
+            label: k.name,
+            latitude: typeof k.latitude === 'number' ? k.latitude : null,
+            longitude: typeof k.longitude === 'number' ? k.longitude : null,
+          }))
+        )
       })
       .catch(() => {
         if (active) setKabkotaList([])
@@ -663,6 +680,7 @@ export default function DashboardIbsView() {
     }
     setDraft(normalized)
     setApplied(normalized)
+    setAppliedPenyakitTouched(penyakitTouched)
     executeQuery(normalized)
   }
 
@@ -673,6 +691,8 @@ export default function DashboardIbsView() {
       provinsi: lockedProvId,
       kabkota: lockedKabId,
     })
+    setPenyakitTouched(false)
+    setAppliedPenyakitTouched(false)
     if (!lockedProvId) setKabkotaList([])
     if (!lockedKabId) setKecamatanList([])
     setUnitList([])
@@ -925,6 +945,7 @@ export default function DashboardIbsView() {
                 onChange={(vals: any) => {
                   const arr = Array.isArray(vals) ? vals.map(String) : []
                   setDraft((prev) => ({ ...prev, penyakit: arr }))
+                  setPenyakitTouched(true)
                   if (arr.length > 0) setValidationMsg(null)
                 }}
               />
@@ -1351,24 +1372,51 @@ export default function DashboardIbsView() {
 
       {/* Hasil Visualisasi Tren & Distribusi IBS */}
       {!applied ? (
-        <div data-testid="ibs-before-apply">
-          <SatusehatEmpty
-            icon={<Activity className="h-5 w-5 text-[#0d6b67]" aria-hidden="true" />}
-            title="Siap Menampilkan Grafik Tren & Distribusi IBS"
-            description="Atur filter penyakit (bisa pilih lebih dari satu), kelompok, wilayah, rentang tahun & minggu, serta jenis grafik di atas, lalu tekan tombol Proses untuk menampilkan grafik Tren dan Distribusi."
-            action={
+        <div className="space-y-6" data-testid="ibs-before-apply">
+          <TtdkCard variant="bordered" rounded="md" size="sm" className="bg-[#f8fbfb] border-[#d6eeee]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+                  <Activity className="h-4.5 w-4.5" aria-hidden="true" />
+                </span>
+                <div>
+                  <TtdkText as="h3" size="sm" weight="bold" className="text-[#141313]">
+                    Siap Menampilkan Grafik Perbandingan Tren &amp; Distribusi 3 Besar
+                  </TtdkText>
+                  <p className="text-xs text-[#62686f]">
+                    Atur filter penyakit, kelompok, wilayah, serta rentang tahun &amp; minggu di atas lalu klik <strong>Proses</strong>.
+                  </p>
+                </div>
+              </div>
               <TtdkButton
                 type="button"
                 variant="primary"
                 appearance="solid"
-                size="md"
+                size="sm"
                 rounded="md"
                 onClick={handleApply}
-                iconLeft={<Play className="h-4 w-4" aria-hidden="true" />}
+                iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
               >
                 Proses Filter Sekarang
               </TtdkButton>
-            }
+            </div>
+          </TtdkCard>
+
+          <IbsDiseaseTrendGrid
+            filter={{
+              ...DEFAULT_FILTER,
+              provinsi: lockedProvId,
+              kabkota: lockedKabId,
+            }}
+            filterApplied={false}
+            penyakitTouched={false}
+            scope={scope}
+            provinces={provinces}
+            kabkotaList={kabkotaList}
+            diseaseCatalog={diseaseCatalog}
+            matchDiseaseCode={matchDiseaseCode}
+            parseEpiYearWeek={parseEpiYearWeek}
+            normText={normText}
           />
         </div>
       ) : (
@@ -1745,6 +1793,19 @@ export default function DashboardIbsView() {
             </div>
           )}
         </TtdkCard>
+
+        <IbsDiseaseTrendGrid
+          filter={applied}
+          filterApplied={true}
+          penyakitTouched={appliedPenyakitTouched}
+          scope={scope}
+          provinces={provinces}
+          kabkotaList={kabkotaList}
+          diseaseCatalog={diseaseCatalog}
+          matchDiseaseCode={matchDiseaseCode}
+          parseEpiYearWeek={parseEpiYearWeek}
+          normText={normText}
+        />
         </div>
       )}
     </div>

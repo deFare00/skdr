@@ -471,12 +471,18 @@ export function getPreviewKabkota(provinceId?: string | null) {
       { id: pid * 100 + 2, province_id: pid, province_name: pName, name: `KOTA ${pName} PUSAT` },
     ]
   }
-  return list.map((k) => ({
-    id: k.id,
-    province_id: k.province_id,
-    province_name: PREVIEW_PROVINCES[k.province_id - 1]?.provinsi || '',
-    name: k.name,
-  }))
+  return list.map((k) => {
+    const dki = DKI_KABKOTA_META.find((d) => d.id === k.id)
+    const pGeo = PREVIEW_PROVINCES[k.province_id - 1]
+    return {
+      id: k.id,
+      province_id: k.province_id,
+      province_name: pGeo?.provinsi || '',
+      name: k.name,
+      latitude: dki?.latitude ?? pGeo?.latitude ?? null,
+      longitude: dki?.longitude ?? pGeo?.longitude ?? null,
+    }
+  })
 }
 
 export function getPreviewKecamatan(kabkotaId?: string | null) {
@@ -564,16 +570,39 @@ export function getPreviewAnalisaOpsi(kabId?: string | null) {
   }
 }
 
-function previewWeekSeed(code: string, year: number, week: number, kelompok: string, kec: string): number {
+const PREVIEW_DISEASE_WEIGHTS: Record<string, number> = {
+  ISPA: 4.5,
+  '01AWD': 2.2,
+  '04ARI': 1.15,
+  '21STF': 0.8,
+  '16SDF': 0.95,
+  '08DBT': 0.35,
+  '24ILI': 0.6,
+  '27HFMD': 0.25,
+}
+
+function previewWeekSeed(
+  code: string,
+  year: number,
+  week: number,
+  kelompok: string,
+  kec: string,
+  prov = '',
+  kab = ''
+): number {
   if (code === '12MAL' && kec.toLowerCase().includes('kintamani')) return 0
   let hash = 0
-  const key = `${code}|${kelompok}|${kec}|${year}`
+  const key = `${code}|${kelompok}|${prov}|${kab}|${kec}|${year}`
   for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) % 997
-  const scale = kelompok && kelompok !== '-' ? 0.55 : kec ? 1 : 6
-  const base = 6 + (hash % 11)
-  const wave = Math.round(Math.sin((week + (hash % 7)) * 0.45) * 4 + (week === 42 ? 12 : 0) + (week >= 46 ? 5 : 0))
+  const geoScale = kec ? 0.9 : kab ? 3.5 : prov ? 9.5 : 38
+  const kelScale = kelompok && kelompok !== '-' ? 0.55 : 1
+  const weight = PREVIEW_DISEASE_WEIGHTS[code] ?? 0.5
+  const base = 7 + (hash % 9)
+  const wave = Math.round(
+    Math.sin((week + (hash % 7)) * 0.42) * 3.8 + (week === 42 ? 8 : 0) + (week >= 45 ? 3 : 0)
+  )
   const yrFactor = year === 2024 ? 0.85 : year === 2025 ? 0.94 : 1
-  return Math.max(0, Math.round((base + Math.max(0, wave)) * yrFactor * scale))
+  return Math.max(0, Math.round((base + Math.max(0, wave)) * yrFactor * geoScale * kelScale * weight))
 }
 
 export function getPreviewAnalisaPivot(params: URLSearchParams) {
@@ -603,7 +632,7 @@ export function getPreviewAnalisaPivot(params: URLSearchParams) {
           const wStart = y === sy ? Math.min(maxW, sw) : 1
           const wEnd = y === ey ? Math.min(maxW, ew) : maxW
           for (let w = wStart; w <= wEnd; w += 1) {
-            total += previewWeekSeed(code, y, w, kelompok, seedName)
+            total += previewWeekSeed(code, y, w, kelompok, seedName, prov, kab)
           }
         }
       }
@@ -663,7 +692,10 @@ export function getPreviewAnalisaPivot(params: URLSearchParams) {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-  const selectedCodes = reqPenyakit.length > 0 ? reqPenyakit : ['01AWD', '12MAL']
+  const selectedCodes =
+    reqPenyakit.length > 0
+      ? reqPenyakit
+      : FALLBACK_IBS_SEED.filter((d) => !d.is_total && d.kode).map((d) => String(d.kode))
   const data: (string | number)[][] = []
 
   for (let y = sy; y <= ey; y += 1) {
@@ -676,7 +708,7 @@ export function getPreviewAnalisaPivot(params: URLSearchParams) {
       for (const code of selectedCodes) {
         const meta = FALLBACK_IBS_SEED.find((d) => d.kode === code)
         const pNama = meta?.nama || meta?.nama_asli || code
-        const kasus = previewWeekSeed(code, y, w, kelompok, kec)
+        const kasus = previewWeekSeed(code, y, w, kelompok, kec, prov, kab)
         data.push([label, wsKey, pNama, `k${code}`, 2, kasus, 0, 0, kasus >= 18 ? 1 : 0, 0, 2])
       }
     }

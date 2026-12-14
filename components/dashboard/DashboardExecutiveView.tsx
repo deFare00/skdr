@@ -68,11 +68,11 @@ const AlertVerificationMap = dynamic(
 )
 
 const QUICK_MODULE_NAV = [
-  { key: 'ibs', label: 'IBS', href: '/dashboard?modul=ibs', icon: FileSpreadsheet, primary: false },
-  { key: 'ebs', label: 'EBS', href: '/dasbor/ebs-ibs', icon: Radio, primary: false },
-  { key: 'mbg', label: 'MBG', href: '/dashboard/mbg/ringkasan', icon: Utensils, primary: false },
-  { key: 'zoonosis', label: 'Zoonosis', href: '/dasbor/zoonosis-new', icon: Bug, primary: false },
-  { key: 'spasial', label: 'Pemetaan Risiko', href: '/dashboard/spasial', icon: MapPin, primary: true },
+  { key: 'ibs', label: 'IBS', href: '/dashboard?modul=ibs', icon: FileSpreadsheet },
+  { key: 'ebs', label: 'EBS', href: '/dasbor/ebs-ibs', icon: Radio },
+  { key: 'mbg', label: 'MBG', href: '/dashboard/mbg/ringkasan', icon: Utensils },
+  { key: 'zoonosis', label: 'Zoonosis', href: '/dasbor/zoonosis-new', icon: Bug },
+  { key: 'spasial', label: 'Pemetaan Risiko', href: '/dashboard/spasial', icon: MapPin },
 ] as const
 
 type BadgeVariant = 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral'
@@ -593,7 +593,7 @@ export default function DashboardExecutiveView() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             {QUICK_MODULE_NAV.map((nav) => {
               const Icon = nav.icon
-              const isActive = isIbsModul ? nav.key === 'ibs' : nav.primary
+              const isActive = isIbsModul ? nav.key === 'ibs' : false
               return (
                 <Link key={nav.href} href={nav.href} className="inline-flex">
                   <TtdkButton
