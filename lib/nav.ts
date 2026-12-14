@@ -2,7 +2,7 @@
 // PR 017 / PR 070: DB-driven navigation (app_settings.navigation_menu) supporting up to 3 levels cleanly.
 import { useMemo } from 'react'
 import { usePathname } from 'next/navigation'
-import { convertConfigToSidebarGroups, DEFAULT_NAVIGATION_CONFIG, type SidebarGroup, type SidebarItem } from '@/lib/menu'
+import { convertConfigToSidebarGroups, DEFAULT_NAVIGATION_CONFIG, syncParameterNavigation, type SidebarGroup, type SidebarItem } from '@/lib/menu'
 import { useSettings } from '@/lib/settings-context'
 import { useTranslation } from '@/lib/i18n/LanguageContext'
 
@@ -32,7 +32,7 @@ export function useNavGroups(): SidebarGroup[] {
         ? settings.navigation_menu
         : DEFAULT_NAVIGATION_CONFIG
 
-    const groups = convertConfigToSidebarGroups(rawConfig)
+    const groups = convertConfigToSidebarGroups(syncParameterNavigation(rawConfig))
 
     return groups.map((g) => ({
       ...g,

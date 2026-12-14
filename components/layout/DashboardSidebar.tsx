@@ -212,7 +212,7 @@ export default function DashboardSidebar({
         <Link
           href={href}
           onClick={onClose}
-          title={isMini ? item.label : undefined}
+          title={item.label}
           aria-current={active ? 'page' : undefined}
           className={`group flex w-full items-center rounded-xl transition-all ${paddingCls} ${
             active

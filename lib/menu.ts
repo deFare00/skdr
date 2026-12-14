@@ -70,6 +70,7 @@ import {
   Map,
   PawPrint,
 } from 'lucide-react'
+import { toSidebarSubItems } from '@/lib/parameter-menu'
 
 // Icon registry for serializable navigation configurations
 export const MENU_ICON_MAP: Record<string, any> = {
@@ -326,9 +327,11 @@ export const FORM_PE_SUB_ITEMS: SidebarSubItemConfig[] = [
   { id: 'sub_pe_ai', label: 'Flu Burung', href: '/pe/ai', icon: 'FileText', order: 5, enabled: true },
 ]
 
-export const UMUM_SUB_ITEMS: SidebarSubItemConfig[] = [
-  { id: 'sub_param_umum_penyakit', label: 'Penyakit', href: '/konfigurasi/parameter/umum/penyakit', icon: 'Stethoscope', order: 1, enabled: true },
-]
+export const UMUM_SUB_ITEMS: SidebarSubItemConfig[] = toSidebarSubItems('umum')
+export const IBS_SUB_ITEMS: SidebarSubItemConfig[] = toSidebarSubItems('ibs')
+export const EBS_SUB_ITEMS: SidebarSubItemConfig[] = toSidebarSubItems('ebs')
+export const MBG_SUB_ITEMS: SidebarSubItemConfig[] = toSidebarSubItems('mbg')
+export const ZOONOSIS_SUB_ITEMS: SidebarSubItemConfig[] = toSidebarSubItems('zoonosis')
 
 export const PARAMETER_SUB_ITEMS: SidebarSubItemConfig[] = [
   {
@@ -340,10 +343,42 @@ export const PARAMETER_SUB_ITEMS: SidebarSubItemConfig[] = [
     enabled: true,
     subItems: UMUM_SUB_ITEMS,
   },
-  { id: 'sub_param_ibs', label: 'IBS', href: '/konfigurasi/parameter/ibs', icon: 'FileSpreadsheet', order: 2, enabled: true },
-  { id: 'sub_param_ebs', label: 'EBS', href: '/konfigurasi/parameter/ebs', icon: 'Radio', order: 3, enabled: true },
-  { id: 'sub_param_mbg', label: 'MBG', href: '/konfigurasi/parameter/mbg', icon: 'Utensils', order: 4, enabled: true },
-  { id: 'sub_param_zoonosis', label: 'Zoonosis', href: '/konfigurasi/parameter/zoonosis', icon: 'Bug', order: 5, enabled: true },
+  {
+    id: 'sub_param_ibs',
+    label: 'IBS',
+    href: '/konfigurasi/parameter/ibs',
+    icon: 'FileSpreadsheet',
+    order: 2,
+    enabled: true,
+    subItems: IBS_SUB_ITEMS,
+  },
+  {
+    id: 'sub_param_ebs',
+    label: 'EBS',
+    href: '/konfigurasi/parameter/ebs',
+    icon: 'Radio',
+    order: 3,
+    enabled: true,
+    subItems: EBS_SUB_ITEMS,
+  },
+  {
+    id: 'sub_param_mbg',
+    label: 'MBG',
+    href: '/konfigurasi/parameter/mbg',
+    icon: 'Utensils',
+    order: 4,
+    enabled: true,
+    subItems: MBG_SUB_ITEMS,
+  },
+  {
+    id: 'sub_param_zoonosis',
+    label: 'Zoonosis',
+    href: '/konfigurasi/parameter/zoonosis',
+    icon: 'Bug',
+    order: 5,
+    enabled: true,
+    subItems: ZOONOSIS_SUB_ITEMS,
+  },
 ]
 
 export const KONFIGURASI_SUB_ITEMS: SidebarSubItemConfig[] = [
@@ -506,6 +541,22 @@ export function ensureBorderCountriesMenu(menu: SidebarGroupConfig[]): SidebarGr
 
 export function ensureZoonosisLiteMenu(menu: SidebarGroupConfig[]): SidebarGroupConfig[] {
   return menu
+}
+
+/** Keeps Konfigurasi -> Parameter -> (Umum, IBS, EBS, MBG, Zoonosis) synchronized with PARAMETER_SUB_ITEMS even if DB navigation_menu is older. */
+export function syncParameterNavigation(menu: SidebarGroupConfig[]): SidebarGroupConfig[] {
+  return menu.map((grp) => ({
+    ...grp,
+    items: (grp.items || []).map((item) => {
+      if (item.id !== 'mod_konfigurasi') return item
+      return {
+        ...item,
+        subItems: (item.subItems || []).map((sub) =>
+          sub.id === 'sub_konfig_parameter' ? { ...sub, subItems: PARAMETER_SUB_ITEMS } : sub
+        ),
+      }
+    }),
+  }))
 }
 
 export const sidebarMenu: SidebarGroup[] = convertConfigToSidebarGroups(DEFAULT_NAVIGATION_CONFIG)
