@@ -15,6 +15,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   LabelList,
   Legend,
   Line,
@@ -96,6 +97,16 @@ interface ChartSeriesDef {
   name: string
   color: string
   totalKasus: number
+}
+
+interface DistribusiRow {
+  key: string
+  label: string
+  kasus: number
+  kematian: number
+  laporan: number
+  rank: number
+  isTop3: boolean
 }
 
 const KELOMPOK_OPTIONS: SelectOpt[] = [
@@ -246,6 +257,7 @@ export default function DashboardIbsView() {
   const [error, setError] = useState<string | null>(null)
   const [validationMsg, setValidationMsg] = useState<string | null>(null)
   const [rawPoints, setRawPoints] = useState<RawTrendPoint[]>([])
+  const [rawDistRows, setRawDistRows] = useState<Omit<DistribusiRow, 'rank' | 'isTop3'>[]>([])
 
   const diseaseCatalog = useMemo<DiseaseMeta[]>(() => {
     const base: DiseaseMeta[] = FALLBACK_IBS_SEED.filter((d) => !d.is_total && d.kode).map((d) => {
@@ -531,6 +543,7 @@ export default function DashboardIbsView() {
         if (target.penyakit.length > 0) common.set('penyakit', target.penyakit.join(','))
 
         const parsed: RawTrendPoint[] = []
+        const distParsed: Omit<DistribusiRow, 'rank' | 'isTop3'>[] = []
 
         if (target.unit) {
           common.set('jenis', 'agregat')
@@ -546,30 +559,50 @@ export default function DashboardIbsView() {
             }[]
           }>(`/api/v1/analisa/daftar?${common.toString()}`)
           const targetUnitNorm = normText(target.unit)
+          const perDiseaseMap = new Map<string, { label: string; kasus: number; kematian: number; laporan: number }>()
           for (const row of res?.data || []) {
             if (normText(row.unit) !== targetUnitNorm) continue
             const yw = parseEpiYearWeek(String(row.minggu || ''))
             if (!yw) continue
             const rawName = String(row.penyakit || '').trim()
             const code = matchDiseaseCode(rawName, rawName)
+            const ks = Number(row.kasus || 0)
+            const km = Number(row.kematian || 0)
             parsed.push({
               year: yw.year,
               week: yw.week,
               diseaseKey: code,
               diseaseName: rawName || code,
-              kasus: Number(row.kasus || 0),
-              kematian: Number(row.kematian || 0),
+              kasus: ks,
+              kematian: km,
               laporan: 1,
             })
+            const dName = diseaseCatalog.find((d) => d.code === code)?.name || rawName || code
+            const cur = perDiseaseMap.get(code) || { label: dName, kasus: 0, kematian: 0, laporan: 0 }
+            cur.kasus += ks
+            cur.kematian += km
+            cur.laporan += 1
+            perDiseaseMap.set(code, cur)
+          }
+          for (const [k, v] of perDiseaseMap.entries()) {
+            distParsed.push({ key: k, ...v })
           }
         } else {
-          common.set('baris', 'periode')
-          common.set('kolom', 'penyakit')
-          common.set('periode', 'minggu')
-          const res = await peFetch<{ data?: (string | number)[][] }>(
-            `/api/v1/analisa/pivot?${common.toString()}`
-          )
-          for (const row of res?.data || []) {
+          const trendQs = new URLSearchParams(common)
+          trendQs.set('baris', 'periode')
+          trendQs.set('kolom', 'penyakit')
+          trendQs.set('periode', 'minggu')
+
+          const distQs = new URLSearchParams(common)
+          distQs.set('baris', 'wilayah')
+          distQs.set('kolom', 'none')
+
+          const [trendRes, distRes] = await Promise.all([
+            peFetch<{ data?: (string | number)[][] }>(`/api/v1/analisa/pivot?${trendQs.toString()}`),
+            peFetch<{ data?: (string | number)[][] }>(`/api/v1/analisa/pivot?${distQs.toString()}`),
+          ])
+
+          for (const row of trendRes?.data || []) {
             const label = String(row[0] || '')
             const key = String(row[1] || '')
             const pLabel = String(row[2] || '').trim()
@@ -587,16 +620,30 @@ export default function DashboardIbsView() {
               kematian: Number(row[6] || 0),
             })
           }
+
+          for (const row of distRes?.data || []) {
+            const wLabel = String(row[0] || '').trim()
+            const wKey = String(row[1] || '').trim()
+            if (!wLabel || wLabel === '(Tidak diketahui)' || wLabel === '(Belum diisi)') continue
+            distParsed.push({
+              key: wKey || wLabel,
+              label: wLabel,
+              laporan: Number(row[4] || 0),
+              kasus: Number(row[5] || 0),
+              kematian: Number(row[6] || 0),
+            })
+          }
         }
 
         setRawPoints(parsed)
+        setRawDistRows(distParsed)
       } catch (err: any) {
-        setError(err?.message || 'Gagal memuat tren data IBS.')
+        setError(err?.message || 'Gagal memuat tren dan distribusi data IBS.')
       } finally {
         setLoading(false)
       }
     },
-    [matchDiseaseCode]
+    [matchDiseaseCode, diseaseCatalog]
   )
 
   const handleApply = () => {
@@ -631,6 +678,7 @@ export default function DashboardIbsView() {
     setUnitList([])
     setApplied(null)
     setRawPoints([])
+    setRawDistRows([])
     setError(null)
   }
 
@@ -745,6 +793,27 @@ export default function DashboardIbsView() {
     const diseaseTitle = formatDiseaseTitleList(selectedCodes.map(resolveName))
     const chartTitle = `Tren ${diseaseTitle} di Daerah ${regionTitle} pada Tahun ${sy} s.d ${ey} & minggu ${sw} s.d ${ew}`
 
+    const distSorted: DistribusiRow[] = [...rawDistRows]
+      .sort((a, b) => b.kasus - a.kasus || a.label.localeCompare(b.label, 'id'))
+      .map((item, idx) => ({
+        ...item,
+        rank: idx + 1,
+        isTop3: idx < 3 && item.kasus > 0,
+      }))
+    const distTotalKasus = distSorted.reduce((acc, r) => acc + r.kasus, 0)
+    const distLevelLabel = applied.unit
+      ? `Penyakit pada ${unitName}`
+      : applied.kecamatan
+      ? `Unit Pelapor di ${kecName}`
+      : applied.kabkota
+      ? `Kecamatan di ${kabName}`
+      : applied.provinsi
+      ? `Kab/Kota di ${provName}`
+      : 'Provinsi (Nasional)'
+    const distTitle = `Distribusi 3 Besar kasus ${diseaseTitle}${
+      regionParts.length > 0 ? ` di Daerah ${regionTitle}` : ''
+    } pada Tahun ${sy} Minggu ${sw} - ${sy} s.d Minggu ${ew} - ${ey}`
+
     return {
       chartTitle,
       seriesDefs,
@@ -753,11 +822,17 @@ export default function DashboardIbsView() {
       totalKematianAll,
       totalLaporanAll,
       regionTitle,
+      distTitle,
+      distLevelLabel,
+      distRows: distSorted,
+      distTotalKasus,
+      distTop3: distSorted.filter((r) => r.isTop3),
     }
   }, [
     applied,
     activeModeTahun,
     rawPoints,
+    rawDistRows,
     diseaseCatalog,
     provinces,
     kabkotaList,
@@ -1274,13 +1349,13 @@ export default function DashboardIbsView() {
         </div>
       </TtdkCard>
 
-      {/* Hasil Visualisasi Tren IBS */}
+      {/* Hasil Visualisasi Tren & Distribusi IBS */}
       {!applied ? (
         <div data-testid="ibs-before-apply">
           <SatusehatEmpty
             icon={<Activity className="h-5 w-5 text-[#0d6b67]" aria-hidden="true" />}
-            title="Siap Menampilkan Grafik Tren IBS"
-            description="Atur filter penyakit (bisa pilih lebih dari satu), kelompok, wilayah, rentang tahun & minggu, serta jenis grafik di atas, lalu tekan tombol Proses untuk menampilkan Tren."
+            title="Siap Menampilkan Grafik Tren & Distribusi IBS"
+            description="Atur filter penyakit (bisa pilih lebih dari satu), kelompok, wilayah, rentang tahun & minggu, serta jenis grafik di atas, lalu tekan tombol Proses untuk menampilkan grafik Tren dan Distribusi."
             action={
               <TtdkButton
                 type="button"
@@ -1297,6 +1372,7 @@ export default function DashboardIbsView() {
           />
         </div>
       ) : (
+        <div className="space-y-6">
         <TtdkCard
           variant="bordered"
           rounded="md"
@@ -1537,6 +1613,139 @@ export default function DashboardIbsView() {
             </div>
           )}
         </TtdkCard>
+
+        {/* Chart 2: Distribusi 3 Besar */}
+        <TtdkCard
+          variant="bordered"
+          rounded="md"
+          size="md"
+          className="bg-white"
+          headerBorder
+          data-testid="ibs-distribusi-card"
+          title={
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#f4f8d4] text-[#0d6b67]">
+                <BarChart3 className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <TtdkText as="h3" size="sm" weight="bold" className="text-[#141313]">
+                  {chartModel?.distTitle || 'Distribusi Kasus IBS'}
+                </TtdkText>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#62686f]">
+                  <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                    <CheckCircle2 className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                    Total Distribusi: {(chartModel?.distTotalKasus ?? 0).toLocaleString('id-ID')} kasus
+                  </TtdkBadge>
+                  <TtdkBadge variant="info" appearance="soft" size="sm" rounded="full">
+                    Agregasi: {chartModel?.distLevelLabel}
+                  </TtdkBadge>
+                  {chartModel && chartModel.distTop3.length > 0 && (
+                    <TtdkBadge variant="success" appearance="soft" size="sm" rounded="full">
+                      3 Besar: {chartModel.distTop3.map((r) => r.label).join(', ')}
+                    </TtdkBadge>
+                  )}
+                </div>
+              </div>
+            </div>
+          }
+        >
+          {loading ? (
+            <SkeletonChart />
+          ) : error ? (
+            <ErrorState message={error} onRetry={handleApply} />
+          ) : !chartModel || chartModel.distRows.length === 0 ? (
+            <SatusehatEmpty
+              icon={<BarChart3 className="h-5 w-5 text-[#62686f]" aria-hidden="true" />}
+              title="Belum ada data distribusi pada filter terpilih"
+              description="Sesuaikan kembali pilihan penyakit, wilayah, atau rentang minggu di atas lalu tekan Proses."
+            />
+          ) : (
+            <div className="space-y-4">
+              <div
+                style={{
+                  height: Math.max(280, chartModel.distRows.length * 26 + 56),
+                  width: '100%',
+                }}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={chartModel.distRows}
+                    layout="vertical"
+                    margin={{ top: 10, right: 68, left: 12, bottom: 16 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} />
+                    <XAxis
+                      type="number"
+                      allowDecimals={false}
+                      tick={RECHARTS_AXIS_TICK}
+                      tickFormatter={(v) => Number(v || 0).toLocaleString('id-ID')}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="label"
+                      width={190}
+                      interval={0}
+                      tick={{ fontSize: 10, fill: '#62686f' }}
+                    />
+                    <Tooltip
+                      contentStyle={RECHARTS_TOOLTIP_STYLE}
+                      formatter={(val: unknown) => [
+                        `${Number(val ?? 0).toLocaleString('id-ID')} kasus`,
+                        'Jumlah Kasus',
+                      ]}
+                      labelFormatter={(label) => {
+                        const row = chartModel.distRows.find((r) => r.label === String(label))
+                        return row ? `#${row.rank} · ${row.label}${row.isTop3 ? ' (3 Besar)' : ''}` : String(label)
+                      }}
+                    />
+                    <Bar
+                      dataKey="kasus"
+                      name="Jumlah Kasus"
+                      radius={[0, 4, 4, 0]}
+                      barSize={16}
+                    >
+                      {chartModel.distRows.map((entry) => (
+                        <Cell
+                          key={`dist-${entry.key}`}
+                          fill={entry.isTop3 ? '#cbd81e' : '#c9cbc8'}
+                        />
+                      ))}
+                      {showLabels && (
+                        <LabelList
+                          dataKey="kasus"
+                          position="right"
+                          formatter={(val: unknown) => Number(val ?? 0).toLocaleString('id-ID')}
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            fill: SATUSEHAT_SEMANTIC.textPrimary,
+                          }}
+                        />
+                      )}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e4e5e7] pt-3 text-xs text-[#62686f]">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block h-2.5 w-4 rounded-[3px] bg-[#cbd81e]" />
+                    <span className="font-semibold text-[#141313]">3 Besar Kasus Tertinggi</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block h-2.5 w-4 rounded-[3px] bg-[#c9cbc8]" />
+                    <span>Wilayah Lainnya</span>
+                  </span>
+                </div>
+                <span className="text-[11px] text-[#62686f]">
+                  Menampilkan {chartModel.distRows.length} {chartModel.distLevelLabel.toLowerCase()} · Diurutkan dari kasus tertinggi
+                </span>
+              </div>
+            </div>
+          )}
+        </TtdkCard>
+        </div>
       )}
     </div>
   )

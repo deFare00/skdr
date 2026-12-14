@@ -587,11 +587,73 @@ export function getPreviewAnalisaPivot(params: URLSearchParams) {
   const kelompok = params.get('kelompok') || ''
 
   if (baris === 'wilayah' && kolom === 'none') {
-    const units = unitNamesForScope(prov, kab, kec)
+    const reqPenyakit = (params.get('penyakit') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const selectedCodes = reqPenyakit.length > 0 ? reqPenyakit : ['01AWD']
+
+    const calcWeight = (seedName: string, baseScale: number) => {
+      let total = 0
+      for (const code of selectedCodes) {
+        for (let y = sy; y <= ey; y += 1) {
+          const maxW = getWeeksInYear(y)
+          const wStart = y === sy ? Math.min(maxW, sw) : 1
+          const wEnd = y === ey ? Math.min(maxW, ew) : maxW
+          for (let w = wStart; w <= wEnd; w += 1) {
+            total += previewWeekSeed(code, y, w, kelompok, seedName)
+          }
+        }
+      }
+      return Math.max(0, Math.round(total * baseScale))
+    }
+
+    if (kec) {
+      const units = unitNamesForScope(prov, kab, kec)
+      return {
+        success: true,
+        preview_mode: true,
+        data: units.map((u, idx) => {
+          const ks = calcWeight(u, Math.max(0.4, 1.3 - idx * 0.14))
+          return [u, u, 'Jumlah', '', 10 + idx, ks, 0, 0, Math.min(10, ks), 0, 1]
+        }),
+      }
+    }
+
+    if (kab) {
+      const kecs = getPreviewKecamatan(kab)
+      return {
+        success: true,
+        preview_mode: true,
+        data: kecs.map((k, idx) => {
+          const ks = calcWeight(k.label, Math.max(0.5, 1.8 - idx * 0.12))
+          return [k.label, k.value, 'Jumlah', '', 16 + idx, ks, 0, 0, Math.round(ks * 0.15), 0, 4]
+        }),
+      }
+    }
+
+    if (prov) {
+      const kabs = getPreviewKabkota(prov)
+      return {
+        success: true,
+        preview_mode: true,
+        data: kabs.map((k, idx) => {
+          const ks = calcWeight(k.name, Math.max(0.8, 3.2 - idx * 0.3))
+          return [k.name, String(k.id), 'Jumlah', '', 40 + idx * 5, ks, 0, 0, Math.round(ks * 0.12), 0, 18]
+        }),
+      }
+    }
+
+    const provs = getPreviewProvinces()
     return {
       success: true,
       preview_mode: true,
-      data: units.map((u, idx) => [u, u, 'Jumlah', '', 12 + idx, 35 - idx * 3, 0, 0, 1, 0, 1]),
+      data: provs.map((p) => {
+        const seedProv = PREVIEW_PROVINCES.find((sp) => sp.kode === p.code)
+        const scale = Math.max(0.8, (seedProv?.unitTotal || 180) / 110)
+        const ks = calcWeight(p.name, scale)
+        return [p.name, String(p.id), 'Jumlah', '', Math.round(scale * 45), ks, 0, 0, Math.round(ks * 0.08), 0, seedProv?.unitTotal || 120]
+      }),
     }
   }
 
