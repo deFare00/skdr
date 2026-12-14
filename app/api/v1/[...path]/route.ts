@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { FALLBACK_IBS_SEED } from '@/lib/parameter-penyakit'
 import {
+  getPreviewAnalisaDaftar,
+  getPreviewAnalisaOpsi,
+  getPreviewAnalisaPivot,
   getPreviewDiseases,
+  getPreviewKabkota,
   getPreviewKinerjaPayload,
   getPreviewMbgKeracunanPayload,
   getPreviewProvinces,
   getPreviewSettingsPayload,
+  getPreviewUnits,
 } from '@/lib/preview-data'
 import {
   getPreviewUserFromRequest,
@@ -94,6 +99,42 @@ async function handle(
       total: list.length,
       total_pages: 1,
     })
+  }
+
+  if (subPath === '/master/kabkota' || subPath === '/admin/master/kabkota') {
+    const list = getPreviewKabkota(req.nextUrl.searchParams.get('province_id'))
+    return NextResponse.json({
+      success: true,
+      preview_mode: true,
+      data: list,
+      total: list.length,
+      total_pages: 1,
+    })
+  }
+
+  if (subPath === '/filters/units') {
+    const list = getPreviewUnits(
+      req.nextUrl.searchParams.get('province_id'),
+      req.nextUrl.searchParams.get('kabkota_id'),
+      req.nextUrl.searchParams.get('kecamatan')
+    )
+    return NextResponse.json({
+      success: true,
+      preview_mode: true,
+      data: list,
+    })
+  }
+
+  if (subPath === '/analisa/opsi') {
+    return NextResponse.json(getPreviewAnalisaOpsi(req.nextUrl.searchParams.get('kab')))
+  }
+
+  if (subPath === '/analisa/pivot') {
+    return NextResponse.json(getPreviewAnalisaPivot(req.nextUrl.searchParams))
+  }
+
+  if (subPath === '/analisa/daftar') {
+    return NextResponse.json(getPreviewAnalisaDaftar(req.nextUrl.searchParams))
   }
 
   if (subPath === '/master/disease-categories') {

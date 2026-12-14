@@ -1,4 +1,5 @@
 import { DEFAULT_NAVIGATION_CONFIG } from '@/lib/menu'
+import { getWeeksInYear } from '@/lib/epi-week'
 import { buildSeedPenyakitRows, FALLBACK_IBS_SEED } from '@/lib/parameter-penyakit'
 
 interface PreviewProvSeed {
@@ -246,5 +247,201 @@ export function getPreviewMbgKeracunanPayload() {
       recent_incidents: [],
       filter_options: { provinces: [], kabkota: [], sppg: [] },
     },
+  }
+}
+
+interface PreviewKabSeed {
+  id: number
+  province_id: number
+  name: string
+  kecamatan: string[]
+}
+
+const PREVIEW_KABKOTA: PreviewKabSeed[] = [
+  { id: 279, province_id: 17, name: 'KAB. BANGLI', kecamatan: ['Bangli', 'Kintamani', 'Susut', 'Tembuku'] },
+  { id: 276, province_id: 17, name: 'KAB. BADUNG', kecamatan: ['Abiansemal', 'Kuta', 'Kuta Utara', 'Mengwi'] },
+  { id: 280, province_id: 17, name: 'KOTA DENPASAR', kecamatan: ['Denpasar Barat', 'Denpasar Selatan', 'Denpasar Timur', 'Denpasar Utara'] },
+  { id: 1, province_id: 1, name: 'KAB. ACEH BESAR', kecamatan: ['Baitussalam', 'Darussalam', 'Ingin Jaya'] },
+  { id: 2, province_id: 1, name: 'KOTA BANDA ACEH', kecamatan: ['Baiturrahman', 'Kuta Alam', 'Syiah Kuala'] },
+  { id: 150, province_id: 11, name: 'KOTA JAKARTA PUSAT', kecamatan: ['Gambir', 'Menteng', 'Senen', 'Tanah Abang'] },
+  { id: 151, province_id: 11, name: 'KOTA JAKARTA SELATAN', kecamatan: ['Cilandak', 'Kebayoran Baru', 'Pasar Minggu'] },
+  { id: 161, province_id: 12, name: 'KOTA BANDUNG', kecamatan: ['Antapani', 'Buahbatu', 'Coblong', 'Sukajadi'] },
+  { id: 162, province_id: 12, name: 'KAB. BANDUNG', kecamatan: ['Baleendah', 'Cileunyi', 'Soreang'] },
+  { id: 201, province_id: 13, name: 'KOTA SEMARANG', kecamatan: ['Banyumanik', 'Candisari', 'Tembalang'] },
+  { id: 241, province_id: 15, name: 'KOTA SURABAYA', kecamatan: ['Gubeng', 'Rungkut', 'Tegalsari'] },
+]
+
+export function getPreviewKabkota(provinceId?: string | null) {
+  const pid = Number(provinceId)
+  const list = PREVIEW_KABKOTA.filter((k) => (!pid ? true : k.province_id === pid))
+  if (list.length === 0 && pid) {
+    const prov = PREVIEW_PROVINCES[pid - 1]
+    const pName = prov?.provinsi || `Provinsi ${pid}`
+    return [
+      { id: pid * 100 + 1, province_id: pid, province_name: pName, name: `KAB. ${pName} INDUK` },
+      { id: pid * 100 + 2, province_id: pid, province_name: pName, name: `KOTA ${pName} PUSAT` },
+    ]
+  }
+  return list.map((k) => ({
+    id: k.id,
+    province_id: k.province_id,
+    province_name: PREVIEW_PROVINCES[k.province_id - 1]?.provinsi || '',
+    name: k.name,
+  }))
+}
+
+export function getPreviewKecamatan(kabkotaId?: string | null) {
+  const kid = Number(kabkotaId)
+  const found = PREVIEW_KABKOTA.find((k) => k.id === kid)
+  const kecList = found?.kecamatan || ['Kecamatan Pusat', 'Kecamatan Utara', 'Kecamatan Selatan']
+  return kecList.map((name, i) => ({
+    value: name,
+    label: name,
+    n: 12 - i,
+  }))
+}
+
+function unitNamesForScope(provId?: string | null, kabId?: string | null, kecName?: string | null) {
+  const kid = Number(kabId)
+  if (kecName && kecName.toLowerCase().includes('kintamani')) {
+    return [
+      'PKM. KINTAMANI I',
+      'PKM. KINTAMANI II',
+      'PKM. KINTAMANI III',
+      'PKM. KINTAMANI IV',
+      'PKM. KINTAMANI V',
+      'PKM. KINTAMANI VI',
+    ]
+  }
+  if (kecName) {
+    const upper = kecName.toUpperCase()
+    return [`PKM. ${upper} I`, `PKM. ${upper} II`, `KLINIK ${upper}`]
+  }
+  if (kid === 279) {
+    return ['RS. BANGLI', 'PKM. KINTAMANI I', 'PKM. KINTAMANI II', 'PKM. BANGLI', 'PKM. SUSUT I', 'PKM. TEMBUKU I']
+  }
+  if (provId) {
+    const prov = PREVIEW_PROVINCES[Number(provId) - 1]?.provinsi || `PROV ${provId}`
+    return [`PKM. ${prov} I`, `PKM. ${prov} II`, `RSUD ${prov}`]
+  }
+  return ['PKM. KINTAMANI I', 'PKM. KINTAMANI II', 'RS. BANGLI', 'PKM. GAMBIR']
+}
+
+export function getPreviewUnits(provinceId?: string | null, kabkotaId?: string | null, kecName?: string | null) {
+  return unitNamesForScope(provinceId, kabkotaId, kecName).map((label) => ({
+    value: label,
+    label,
+    kind: label.startsWith('RS') ? 'Rumah Sakit' : label.startsWith('KLINIK') ? 'Klinik' : 'Puskesmas',
+    ebs: 0,
+    pe: 8,
+    kabkota: PREVIEW_KABKOTA.find((k) => k.id === Number(kabkotaId))?.name || null,
+    in_master: true,
+  }))
+}
+
+export function getPreviewAnalisaOpsi(kabId?: string | null) {
+  const penyakit = FALLBACK_IBS_SEED.filter((d) => !d.is_total).map((d, idx) => ({
+    value: d.kode || `P${idx}`,
+    label: d.nama || d.nama_asli || '',
+    kasus: Math.max(0, 240 - idx * 8),
+    baris: Math.max(1, 30 - idx),
+  }))
+  const kecamatan = kabId ? getPreviewKecamatan(kabId) : []
+  return {
+    success: true,
+    preview_mode: true,
+    penyakit,
+    kecamatan,
+    opsi: {
+      kelompok: [
+        { value: 'Pemerintah', label: 'Pemerintah' },
+        { value: 'TNI', label: 'TNI' },
+        { value: 'Polri', label: 'Polri' },
+        { value: 'Swasta', label: 'Swasta' },
+      ],
+    },
+  }
+}
+
+function previewWeekSeed(code: string, year: number, week: number, kelompok: string, kec: string): number {
+  if (code === '12MAL' && kec.toLowerCase().includes('kintamani')) return 0
+  let hash = 0
+  const key = `${code}|${kelompok}|${kec}|${year}`
+  for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) % 997
+  const scale = kelompok && kelompok !== '-' ? 0.55 : kec ? 1 : 6
+  const base = 6 + (hash % 11)
+  const wave = Math.round(Math.sin((week + (hash % 7)) * 0.45) * 4 + (week === 42 ? 12 : 0) + (week >= 46 ? 5 : 0))
+  const yrFactor = year === 2024 ? 0.85 : year === 2025 ? 0.94 : 1
+  return Math.max(0, Math.round((base + Math.max(0, wave)) * yrFactor * scale))
+}
+
+export function getPreviewAnalisaPivot(params: URLSearchParams) {
+  const baris = params.get('baris') || 'periode'
+  const kolom = params.get('kolom') || 'penyakit'
+  const sy = Math.min(2030, Math.max(2015, Number(params.get('sy')) || 2026))
+  const ey = Math.min(2030, Math.max(sy, Number(params.get('ey')) || sy))
+  const sw = Math.min(53, Math.max(1, Number(params.get('sw')) || 1))
+  const ew = Math.min(53, Math.max(1, Number(params.get('ew')) || 48))
+  const prov = params.get('prov') || ''
+  const kab = params.get('kab') || ''
+  const kec = params.get('kec') || ''
+  const kelompok = params.get('kelompok') || ''
+
+  if (baris === 'wilayah' && kolom === 'none') {
+    const units = unitNamesForScope(prov, kab, kec)
+    return {
+      success: true,
+      preview_mode: true,
+      data: units.map((u, idx) => [u, u, 'Jumlah', '', 12 + idx, 35 - idx * 3, 0, 0, 1, 0, 1]),
+    }
+  }
+
+  const reqPenyakit = (params.get('penyakit') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const selectedCodes = reqPenyakit.length > 0 ? reqPenyakit : ['01AWD', '12MAL']
+  const data: (string | number)[][] = []
+
+  for (let y = sy; y <= ey; y += 1) {
+    const maxW = getWeeksInYear(y)
+    const wStart = y === sy ? Math.min(maxW, sw) : 1
+    const wEnd = y === ey ? Math.min(maxW, ew) : maxW
+    for (let w = wStart; w <= wEnd; w += 1) {
+      const label = `${y}-M${w}`
+      const wsKey = `${y}-${String(w).padStart(2, '0')}-01`
+      for (const code of selectedCodes) {
+        const meta = FALLBACK_IBS_SEED.find((d) => d.kode === code)
+        const pNama = meta?.nama || meta?.nama_asli || code
+        const kasus = previewWeekSeed(code, y, w, kelompok, kec)
+        data.push([label, wsKey, pNama, `k${code}`, 2, kasus, 0, 0, kasus >= 18 ? 1 : 0, 0, 2])
+      }
+    }
+  }
+
+  return {
+    success: true,
+    preview_mode: true,
+    data,
+  }
+}
+
+export function getPreviewAnalisaDaftar(params: URLSearchParams) {
+  const unit = (params.get('q') || '').trim()
+  const pivot = getPreviewAnalisaPivot(params)
+  const rows = pivot.data.map((r, idx) => ({
+    no: `IBS-2026-${String(idx + 1).padStart(6, '0')}`,
+    minggu: String(r[0]),
+    unit: unit || 'PKM. KINTAMANI I',
+    penyakit: String(r[2]),
+    kasus: Number(r[5] || 0),
+    kematian: 0,
+    kelompok: params.get('kelompok') || 'Pemerintah',
+  }))
+  return {
+    success: true,
+    preview_mode: true,
+    total: rows.length,
+    data: rows,
   }
 }

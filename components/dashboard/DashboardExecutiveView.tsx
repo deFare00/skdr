@@ -3,9 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import {
   AlertOctagon,
   AlertTriangle,
+  ArrowLeft,
   ArrowUpRight,
   Bug,
   Building2,
@@ -36,6 +38,7 @@ import {
   YAxis,
 } from 'recharts'
 import PageHeader from '@/components/PageHeader'
+import DashboardIbsView from '@/components/dashboard/DashboardIbsView'
 import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
 import { TtdkBadge, TtdkButton, TtdkCard, TtdkSelectbox, TtdkText } from '@/components/ui/Satusehat'
 import { fetchKeracunanDash, type KeracunanDashData } from '@/lib/dasbor-mbg-api'
@@ -64,11 +67,11 @@ const AlertVerificationMap = dynamic(
 )
 
 const QUICK_MODULE_NAV = [
-  { label: 'IBS', href: '/dashboard/skdr/tren', icon: FileSpreadsheet, primary: false },
-  { label: 'EBS', href: '/dasbor/ebs-ibs', icon: Radio, primary: false },
-  { label: 'MBG', href: '/dashboard/mbg/ringkasan', icon: Utensils, primary: false },
-  { label: 'Zoonosis', href: '/dasbor/zoonosis-new', icon: Bug, primary: false },
-  { label: 'Pemetaan Risiko', href: '/dashboard/spasial', icon: MapPin, primary: true },
+  { key: 'ibs', label: 'IBS', href: '/dashboard?modul=ibs', icon: FileSpreadsheet, primary: false },
+  { key: 'ebs', label: 'EBS', href: '/dasbor/ebs-ibs', icon: Radio, primary: false },
+  { key: 'mbg', label: 'MBG', href: '/dashboard/mbg/ringkasan', icon: Utensils, primary: false },
+  { key: 'zoonosis', label: 'Zoonosis', href: '/dasbor/zoonosis-new', icon: Bug, primary: false },
+  { key: 'spasial', label: 'Pemetaan Risiko', href: '/dashboard/spasial', icon: MapPin, primary: true },
 ] as const
 
 type BadgeVariant = 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral'
@@ -285,6 +288,10 @@ function PanelHeader({
 }
 
 export default function DashboardExecutiveView() {
+  const searchParams = useSearchParams()
+  const activeModul = (searchParams.get('modul') || '').toLowerCase()
+  const isIbsModul = activeModul === 'ibs'
+
   const [data, setData] = useState<KinerjaApiResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -333,12 +340,14 @@ export default function DashboardExecutiveView() {
   }, [])
 
   useEffect(() => {
+    if (isIbsModul) return
     fetchKinerja(selectedWeek, selectedYear)
-  }, [fetchKinerja, selectedWeek, selectedYear])
+  }, [fetchKinerja, isIbsModul, selectedWeek, selectedYear])
 
   useEffect(() => {
+    if (isIbsModul) return
     fetchMbgSummary()
-  }, [fetchMbgSummary])
+  }, [fetchMbgSummary, isIbsModul])
 
   const togglePanel = (key: string) =>
     setCollapsedPanels((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -517,21 +526,44 @@ export default function DashboardExecutiveView() {
   return (
     <div className="skdr-page px-4 py-6 sm:px-8" data-testid="dashboard-executive">
       <PageHeader
-        eyebrow={`Ringkasan Kewaspadaan Nasional · Minggu ke-${activeWeek} Tahun ${activeYear}`}
-        title="Dashboard SKDR"
-        subtitle="Pemantauan peringatan dini, verifikasi spasial provinsi, kelengkapan, dan ketepatan laporan unit pelapor mingguan."
+        eyebrow={
+          isIbsModul
+            ? 'Dashboard IBS · Indicator-Based Surveillance'
+            : `Ringkasan Kewaspadaan Nasional · Minggu ke-${activeWeek} Tahun ${activeYear}`
+        }
+        title={isIbsModul ? 'Dashboard IBS' : 'Dashboard SKDR'}
+        subtitle={
+          isIbsModul
+            ? 'Analisis tren mingguan penyakit potensial KLB berdasarkan filter penyakit, kelompok, wilayah, serta rentang tahun & minggu.'
+            : 'Pemantauan peringatan dini, verifikasi spasial provinsi, kelengkapan, dan ketepatan laporan unit pelapor mingguan.'
+        }
+        meta={
+          isIbsModul ? (
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0d6b67] transition hover:underline"
+              data-testid="back-dashboard-overview"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Kembali ke Ringkasan Dashboard SKDR
+            </Link>
+          ) : undefined
+        }
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             {QUICK_MODULE_NAV.map((nav) => {
               const Icon = nav.icon
+              const isActive = isIbsModul ? nav.key === 'ibs' : nav.primary
               return (
                 <Link key={nav.href} href={nav.href} className="inline-flex">
                   <TtdkButton
                     type="button"
-                    variant={nav.primary ? 'primary' : 'neutral'}
-                    appearance={nav.primary ? 'solid' : 'outline'}
+                    variant={isActive ? 'primary' : 'neutral'}
+                    appearance={isActive ? 'solid' : 'outline'}
                     size="sm"
                     rounded="lg"
+                    aria-pressed={isIbsModul && nav.key === 'ibs' ? true : undefined}
+                    data-testid={`module-btn-${nav.key}`}
                     iconLeft={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}
                   >
                     {nav.label}
@@ -542,6 +574,11 @@ export default function DashboardExecutiveView() {
           </div>
         }
       />
+
+      {isIbsModul ? (
+        <DashboardIbsView />
+      ) : (
+        <>
 
       {/* Filter Periode Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e4e5e7] bg-[#f7f8f9] px-4 py-3">
@@ -912,6 +949,8 @@ export default function DashboardExecutiveView() {
             )}
           </TtdkCard>
         </div>
+      )}
+        </>
       )}
     </div>
   )
