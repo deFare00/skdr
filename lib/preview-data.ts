@@ -1884,3 +1884,139 @@ export function getPreviewIbsDashPayload(params: URLSearchParams, scope?: UserRe
     },
   }
 }
+
+export function getPreviewAnalisaSpasial(
+  params: URLSearchParams,
+  scope?: UserRegionScope | null,
+) {
+  const sumber = (params.get('sumber') || 'semua').toLowerCase()
+  const sy = Number(params.get('sy') || 2026) || 2026
+  const ey = Number(params.get('ey') || sy) || sy
+  const sw = Number(params.get('sw') || 1) || 1
+  const ew = Number(params.get('ew') || 48) || 48
+  const rawProv = params.get('prov') || (scope?.province_id ? String(scope.province_id) : '')
+  const rawKab = params.get('kab') || (scope?.kabkota_id ? String(scope.kabkota_id) : '')
+
+  const srcScale = sumber === 'ebs' ? 0.14 : sumber === 'ibs' ? 0.86 : 1
+  const provs = getPreviewProvinces()
+  const matchedProv = scope?.province_id
+    ? provs.find((p) => p.id === scope.province_id)
+    : rawProv
+    ? provs.find((p) => String(p.id) === rawProv) ||
+      provs.find((p) => String(p.code) === rawProv.padStart(2, '0'))
+    : null
+
+  const wilayah = matchedProv
+    ? getPreviewKabkota(String(matchedProv.id)).map((k, idx) => {
+        const dki = DKI_KABKOTA_META.find((d) => d.id === k.id)
+        const kabCode = dki?.code || `${matchedProv.code}${String(idx + 1).padStart(2, '0')}`
+        const baseKasus = Math.round((3400 + ((k.id * 97) % 5800)) * srcScale)
+        const kematian = Math.max(0, Math.round(baseKasus * 0.0025))
+        const alert = Math.max(4, Math.round(baseKasus * 0.018))
+        const klb = Math.max(0, Math.round(alert * 0.08))
+        return {
+          id: k.id,
+          code: kabCode,
+          nama: k.name,
+          lat: k.latitude ?? matchedProv.latitude,
+          lon: k.longitude ?? matchedProv.longitude,
+          kasus: baseKasus,
+          kematian,
+          laporan: Math.max(12, Math.round(baseKasus * 0.06)),
+          alert,
+          klb,
+          unit: Math.max(8, 24 + (idx % 5) * 14),
+          cfr: baseKasus > 0 ? Number(((kematian / baseKasus) * 100).toFixed(2)) : 0,
+          porsi: null,
+          kasus_prev: Math.round(baseKasus * 0.94),
+          chg_periode: 6.4,
+          minggu_ini: Math.round(baseKasus / 48),
+          minggu_lalu: Math.round((baseKasus / 48) * 0.96),
+          chg_minggu: 4.2,
+          seri: null,
+          dipilih: rawKab ? String(k.id) === rawKab || kabCode === rawKab : false,
+        }
+      })
+    : PREVIEW_PROVINCES.map((p, idx) => {
+        const baseKasus = Math.round((p.unitTotal * 48 + (p.belum + p.sudah) * 19) * srcScale)
+        const kematian = Math.max(0, Math.round(baseKasus * 0.0018))
+        const alert = Math.round((p.belum + p.sudah) * (sumber === 'ebs' ? 0.35 : 1))
+        const klb = Math.max(0, Math.round(alert * 0.07))
+        return {
+          id: idx + 1,
+          code: p.kode,
+          nama: idx + 1 === 11 ? 'DKI Jakarta' : p.provinsi,
+          lat: p.latitude,
+          lon: p.longitude,
+          kasus: baseKasus,
+          kematian,
+          laporan: Math.round(p.unitTotal * 14 * srcScale),
+          alert,
+          klb,
+          unit: p.unitTotal,
+          cfr: baseKasus > 0 ? Number(((kematian / baseKasus) * 100).toFixed(2)) : 0,
+          porsi: null,
+          kasus_prev: Math.round(baseKasus * 0.95),
+          chg_periode: 5.3,
+          minggu_ini: Math.round(baseKasus / 48),
+          minggu_lalu: Math.round((baseKasus / 48) * 0.97),
+          chg_minggu: 3.1,
+          seri: null,
+          dipilih: false,
+        }
+      })
+
+  const filteredWilayah =
+    matchedProv && rawKab
+      ? wilayah.filter((w) => String(w.id) === rawKab || w.code === rawKab)
+      : wilayah
+  const activeList = filteredWilayah.length > 0 ? filteredWilayah : wilayah
+
+  const totKasus = activeList.reduce((a, w) => a + w.kasus, 0)
+  const totMgl = activeList.reduce((a, w) => a + w.kematian, 0)
+  const totLap = activeList.reduce((a, w) => a + w.laporan, 0)
+  const totAlert = activeList.reduce((a, w) => a + w.alert, 0)
+  const totKlb = activeList.reduce((a, w) => a + w.klb, 0)
+  const totUnit = activeList.reduce((a, w) => a + w.unit, 0)
+
+  return {
+    success: true,
+    preview_mode: true,
+    meta: {
+      periode_label: `M${sw}/${sy} – M${ew}/${ey}`,
+      sumber,
+      prov_name: matchedProv?.name || null,
+    },
+    level: matchedProv ? ('kabkota' as const) : ('provinsi' as const),
+    prov: matchedProv?.id ?? null,
+    kab: rawKab ? [Number(rawKab) || 0] : [],
+    kec: null,
+    minggu: [],
+    seri: false,
+    minggu_ini: `M${ew}/${ey}`,
+    minggu_lalu: `M${Math.max(1, ew - 1)}/${ey}`,
+    ringkasan: {
+      kasus: totKasus,
+      kematian: totMgl,
+      cfr: totKasus > 0 ? Number(((totMgl / totKasus) * 100).toFixed(2)) : 0,
+      laporan: totLap,
+      alert: totAlert,
+      klb: totKlb,
+      unit: totUnit,
+      unit_persis: Math.round(totUnit * 0.84),
+      unit_perkiraan: Math.max(0, totUnit - Math.round(totUnit * 0.84)),
+    },
+    wilayah,
+    titik: [],
+    titik_kolom: [],
+    titik_terpotong: false,
+    lokasi_label: {},
+    kab_nama: {},
+    interpretasi: [
+      matchedProv
+        ? `Menampilkan pemetaan spasial tingkat Kab/Kota untuk ${matchedProv.name} (${wilayah.length} kab/kota) pada periode M${sw}/${sy}–M${ew}/${ey}.`
+        : `Menampilkan pemetaan spasial nasional (${wilayah.length} provinsi) pada periode M${sw}/${sy}–M${ew}/${ey}.`,
+    ],
+    ms: 12,
+  }
+}

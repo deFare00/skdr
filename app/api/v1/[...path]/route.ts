@@ -4,6 +4,7 @@ import {
   getPreviewAnalisaDaftar,
   getPreviewAnalisaOpsi,
   getPreviewAnalisaPivot,
+  getPreviewAnalisaSpasial,
   getPreviewDiseases,
   getPreviewEbsDashPayload,
   getPreviewIbsDashPayload,
@@ -242,6 +243,10 @@ async function handle(
 
   if (subPath === '/analisa/daftar') {
     return NextResponse.json(getPreviewAnalisaDaftar(scopedParams))
+  }
+
+  if (subPath === '/analisa/spasial') {
+    return NextResponse.json(getPreviewAnalisaSpasial(scopedParams, scope))
   }
 
   if (subPath === '/master/disease-categories') {

@@ -1,0 +1,1817 @@
+'use client'
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
+import {
+  Activity,
+  AlertOctagon,
+  AlertTriangle,
+  BarChart3,
+  Building2,
+  CheckCircle2,
+  Compass,
+  Download,
+  FileSpreadsheet,
+  Filter,
+  Layers,
+  MapPin,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  X,
+} from 'lucide-react'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import type {
+  MapFeatureDatum,
+  MapLegendItem,
+} from '@/components/dashboard/PemetaanRisikoMap'
+import { SkeletonChart, SkeletonMap } from '@/components/ui/Skeleton'
+import {
+  SatusehatEmpty,
+  TtdkAlert,
+  TtdkBadge,
+  TtdkButton,
+  TtdkCard,
+  TtdkInput,
+  TtdkRadio,
+  TtdkSelectbox,
+  TtdkTable,
+  TtdkTableBody,
+  TtdkTableCell,
+  TtdkTableHead,
+  TtdkTableHeader,
+  TtdkTableRow,
+  TtdkText,
+} from '@/components/ui/Satusehat'
+import { peFetch } from '@/lib/pe-api'
+import { PUBLIC_BASE_PATH } from '@/lib/public-path'
+import {
+  PIE_DISEASES,
+  PIE_YEARS,
+  type PieApiPayload,
+  type PieDiseaseOption,
+  type PieRecord,
+} from '@/lib/risiko-pie'
+import {
+  RECHARTS_AXIS_TICK,
+  RECHARTS_GRID_STROKE,
+  SATUSEHAT_SEMANTIC,
+} from '@/lib/satusehat-theme'
+import { useAuth } from '@/lib/skdr-auth'
+import type { Area, SpasialResp } from '@/lib/spasial-api'
+import { downloadXlsx, type Sheet } from '@/lib/xlsx-lite'
+
+const PemetaanRisikoMap = dynamic(
+  () => import('@/components/dashboard/PemetaanRisikoMap'),
+  {
+    ssr: false,
+    loading: () => <SkeletonMap height={510} />,
+  },
+)
+
+type RiskDashboardMode = 'pie' | 'skdr'
+type PieRiskFilter = '' | 'Tinggi' | 'Sedang' | 'Rendah'
+type SkdrSourceFilter = 'semua' | 'ibs' | 'ebs'
+type SkdrIndicator = 'kasus' | 'alert' | 'klb' | 'kematian' | 'cfr'
+
+interface GeoProvOption {
+  code: string // 2-digit Kemendagri code ('31')
+  name: string
+  masterId?: number | null
+}
+
+interface GeoKabOption {
+  code: string // 4-digit Kemendagri code ('3173')
+  provCode: string
+  name: string
+}
+
+interface PieRegionRow {
+  code: string
+  name: string
+  highestLabel: 'Tinggi' | 'Sedang' | 'Rendah' | 'Belum Ada Data'
+  highestScore: number
+  tinggiCount: number
+  sedangCount: number
+  rendahCount: number
+  kabCount: number
+  recordCount: number
+  byDisease: Record<string, 'Tinggi' | 'Sedang' | 'Rendah'>
+}
+
+const RISK_HEX = {
+  Tinggi: '#d93025',
+  Sedang: '#f3a11e',
+  Rendah: '#16b3ac',
+  'Belum Ada Data': '#cbd5e1',
+} as const
+
+const RISK_BADGE_VARIANT: Record<string, 'danger' | 'warning' | 'primary' | 'neutral'> = {
+  Tinggi: 'danger',
+  Sedang: 'warning',
+  Rendah: 'primary',
+  'Belum Ada Data': 'neutral',
+}
+
+const PIE_DISEASE_COLUMNS = [
+  { key: 'POLIO', label: 'Polio' },
+  { key: 'MERS', label: 'MERS' },
+  { key: 'MENINGITIS MENINGOKOKUS', label: 'Meningitis' },
+  { key: 'AVIAN INFLUENZA', label: 'Flu Burung' },
+  { key: 'COVID-19', label: 'COVID-19' },
+] as const
+
+const SKDR_SCALE = ['#e1fbfa', '#5cdbd4', '#16b3ac', '#f3a11e', '#d93025'] as const
+
+const fmtId = (v: number | null | undefined) =>
+  v === null || v === undefined ? '—' : Number(v).toLocaleString('id-ID')
+
+function normName(s: string): string {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/^(provinsi|dki|kota administrasi|kota|kabupaten|kab\.?|adm\.?)\s+/gi, '')
+    .replace(/[^a-z0-9]/g, '')
+}
+
+function downloadCsvFile(filename: string, rows: Array<Array<string | number | null | undefined>>) {
+  const esc = (v: unknown) => {
+    const s = v == null ? '' : String(v)
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  const csv = '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+function RiskKpiCard({
+  label,
+  value,
+  unit,
+  detail,
+  badgeText,
+  badgeVariant,
+  icon: Icon,
+  iconBg,
+  iconColor,
+  loading,
+}: {
+  label: string
+  value: string | number
+  unit: string
+  detail: string
+  badgeText: string
+  badgeVariant: 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral'
+  icon: React.ComponentType<{ className?: string }>
+  iconBg: string
+  iconColor: string
+  loading: boolean
+}) {
+  return (
+    <TtdkCard
+      variant="bordered"
+      rounded="md"
+      size="sm"
+      loading={loading}
+      headerBorder={false}
+      headerStyle={{ paddingBottom: '2px' }}
+      bodyStyle={{ paddingTop: '4px' }}
+      className="h-full bg-white"
+      title={<span className="truncate text-[13px] font-semibold text-[#141313]">{label}</span>}
+      extra={
+        <span
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+          style={{ backgroundColor: iconBg, color: iconColor }}
+        >
+          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+        </span>
+      }
+    >
+      <div className="flex flex-wrap items-baseline gap-1.5">
+        <span className="text-2xl font-bold tracking-tight tabular-nums text-[#141313]">
+          {typeof value === 'number' ? fmtId(value) : value}
+        </span>
+        <span className="text-[11.5px] font-medium text-[#62686f]">{unit}</span>
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <p className="min-w-0 flex-1 truncate text-[11.5px] text-[#62686f]" title={detail}>
+          {detail}
+        </p>
+        <TtdkBadge variant={badgeVariant} appearance="soft" size="sm" rounded="full" className="shrink-0">
+          {badgeText}
+        </TtdkBadge>
+      </div>
+    </TtdkCard>
+  )
+}
+
+export default function DashboardPemetaanRisikoView() {
+  const { user, loading: authLoading } = useAuth()
+  const scope = user?.scope || null
+  const scopeKey = scope
+    ? `${scope.level}:${scope.province_id}:${scope.kabkota_id || ''}`
+    : 'nasional'
+  const lockedKabCode = scope?.kemendagri_code
+    ? scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0')
+    : ''
+
+  // Geo catalogues loaded from public GeoJSON + master provinces
+  const [provinces, setProvinces] = useState<GeoProvOption[]>([])
+  const [allKabs, setAllKabs] = useState<GeoKabOption[]>([])
+  const [geoLoaded, setGeoLoaded] = useState(false)
+
+  // Dynamic filter state (updates map, KPIs, charts, and tables immediately!)
+  const [mode, setMode] = useState<RiskDashboardMode>('pie')
+  const [selectedProvCode, setSelectedProvCode] = useState<string>('')
+  const [selectedKabCode, setSelectedKabCode] = useState<string>('')
+  const [pieDisease, setPieDisease] = useState<PieDiseaseOption>('all')
+  const [pieRiskLevel, setPieRiskLevel] = useState<PieRiskFilter>('')
+  const [year, setYear] = useState<number>(2026)
+
+  // SKDR spatial filters
+  const [skdrSource, setSkdrSource] = useState<SkdrSourceFilter>('semua')
+  const [skdrIndicator, setSkdrIndicator] = useState<SkdrIndicator>('kasus')
+
+  // Table search & sorting
+  const [searchQuery, setSearchQuery] = useState('')
+  const [sortBy, setSortBy] = useState<'risiko' | 'nama'>('risiko')
+
+  // Data states
+  const [pieData, setPieData] = useState<PieApiPayload | null>(null)
+  const [pieLoading, setPieLoading] = useState(true)
+  const [pieErr, setPieErr] = useState('')
+
+  const [spasialData, setSpasialData] = useState<SpasialResp | null>(null)
+  const [spasialLoading, setSpasialLoading] = useState(false)
+  const [spasialErr, setSpasialErr] = useState('')
+
+  // 1. Load 38 Provinces & 514 Kab/Kota catalogues + master province ID mapping
+  useEffect(() => {
+    let active = true
+    Promise.allSettled([
+      fetch(`${PUBLIC_BASE_PATH}/data/indonesia-38-provinces.geojson`).then((r) => r.json()),
+      fetch(`${PUBLIC_BASE_PATH}/data/indonesia-kabupaten.geojson`).then((r) => r.json()),
+      peFetch<{ data?: any[] }>('/api/v1/master/provinces?limit=100'),
+    ]).then(([provGeoRes, kabGeoRes, masterProvRes]) => {
+      if (!active) return
+      const masterList =
+        masterProvRes.status === 'fulfilled' && Array.isArray(masterProvRes.value?.data)
+          ? masterProvRes.value.data
+          : []
+
+      if (provGeoRes.status === 'fulfilled' && Array.isArray(provGeoRes.value?.features)) {
+        const provMap = new Map<string, GeoProvOption>()
+        for (const f of provGeoRes.value.features) {
+          const code = String(f?.properties?.id_provinsi || '').padStart(2, '0')
+          const name = String(f?.properties?.provinsi || '').trim()
+          if (!code || !name || provMap.has(code)) continue
+          const matchedMaster = masterList.find(
+            (m: any) =>
+              String(m?.code || '').padStart(2, '0') === code ||
+              normName(m?.name) === normName(name),
+          )
+          provMap.set(code, {
+            code,
+            name,
+            masterId: matchedMaster?.id ? Number(matchedMaster.id) : null,
+          })
+        }
+        setProvinces(
+          Array.from(provMap.values()).sort((a, b) => a.name.localeCompare(b.name, 'id')),
+        )
+      }
+
+      if (kabGeoRes.status === 'fulfilled' && Array.isArray(kabGeoRes.value?.features)) {
+        const kabMap = new Map<string, GeoKabOption>()
+        for (const f of kabGeoRes.value.features) {
+          const code = String(f?.properties?.kode_kab || '').padStart(4, '0')
+          const provCode = String(f?.properties?.kode_prov || code.slice(0, 2)).padStart(2, '0')
+          const name = String(f?.properties?.nama_kab || '').trim()
+          if (!code || !name || kabMap.has(code)) continue
+          kabMap.set(code, { code, provCode, name })
+        }
+        setAllKabs(
+          Array.from(kabMap.values()).sort((a, b) => a.name.localeCompare(b.name, 'id')),
+        )
+      }
+
+      setGeoLoaded(true)
+    })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // 2. Sync initial province/kabkota lock when user account has region scope
+  useEffect(() => {
+    if (authLoading || !geoLoaded) return
+    if (scope?.province_code) {
+      const pCode = String(scope.province_code).padStart(2, '0')
+      setSelectedProvCode(pCode)
+      if (lockedKabCode) {
+        setSelectedKabCode(lockedKabCode)
+      } else {
+        setSelectedKabCode('')
+      }
+    } else if (!scope) {
+      // Keep current interactive selection unless scope switched
+    }
+  }, [authLoading, geoLoaded, scopeKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 3. Load Peta Risiko PIE data by year
+  const loadPieData = useCallback(async (yr: number) => {
+    setPieLoading(true)
+    setPieErr('')
+    try {
+      const res = await fetch(`${PUBLIC_BASE_PATH}/api/risiko-pie?year=${yr}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const json = (await res.json()) as PieApiPayload
+      if (json && Array.isArray(json.records)) {
+        setPieData(json)
+      } else {
+        setPieData(null)
+        setPieErr('Data Peta Risiko PIE kosong atau belum tersedia.')
+      }
+    } catch (e: any) {
+      setPieData(null)
+      setPieErr(e?.message || 'Gagal memuat data Peta Risiko PIE.')
+    } finally {
+      setPieLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (authLoading) return
+    void loadPieData(year)
+  }, [authLoading, year, loadPieData])
+
+  // 4. Load SKDR Spasial data when Mode = 'skdr' (or when province/year/source changes)
+  const selectedProvMeta = useMemo(
+    () => provinces.find((p) => p.code === selectedProvCode) || null,
+    [provinces, selectedProvCode],
+  )
+
+  const loadSpasialData = useCallback(async () => {
+    if (mode !== 'skdr') return
+    setSpasialLoading(true)
+    setSpasialErr('')
+    try {
+      const sp = new URLSearchParams()
+      sp.set('sumber', skdrSource)
+      sp.set('sy', String(year))
+      sp.set('ey', String(year))
+      sp.set('sw', '1')
+      sp.set('ew', '48')
+      if (selectedProvCode) {
+        sp.set('prov', selectedProvMeta?.masterId ? String(selectedProvMeta.masterId) : selectedProvCode)
+      }
+      const res = await peFetch<SpasialResp>(`/api/v1/analisa/spasial?${sp.toString()}`)
+      if (res && typeof res === 'object' && Array.isArray(res.wilayah)) {
+        setSpasialData(res)
+      } else {
+        setSpasialData(null)
+      }
+    } catch (e: any) {
+      setSpasialData(null)
+      setSpasialErr(e?.message || 'Gagal memuat data spasial surveilans SKDR.')
+    } finally {
+      setSpasialLoading(false)
+    }
+  }, [mode, skdrSource, year, selectedProvCode, selectedProvMeta?.masterId])
+
+  useEffect(() => {
+    if (authLoading || mode !== 'skdr') return
+    void loadSpasialData()
+  }, [authLoading, mode, loadSpasialData])
+
+  // Cascading Kab/Kota options for selected province
+  const kabOptionsForProv = useMemo(() => {
+    if (!selectedProvCode) return []
+    const pCode = selectedProvCode.padStart(2, '0')
+    return allKabs
+      .filter((k) => k.provCode === pCode)
+      .filter((k) => (lockedKabCode ? k.code === lockedKabCode : true))
+  }, [allKabs, selectedProvCode, lockedKabCode])
+
+  const provinceSelectOptions = useMemo(() => {
+    const filtered = scope?.province_code
+      ? provinces.filter((p) => p.code === String(scope.province_code).padStart(2, '0'))
+      : provinces
+    return filtered.map((p) => ({ value: p.code, label: p.name }))
+  }, [provinces, scope?.province_code])
+
+  const kabSelectOptions = useMemo(
+    () => kabOptionsForProv.map((k) => ({ value: k.code, label: k.name })),
+    [kabOptionsForProv],
+  )
+
+  // --- PIE FILTERED RECORDS & AGGREGATION ---
+  const filteredPieRecords = useMemo<PieRecord[]>(() => {
+    const raw = pieData?.records || []
+    const disObj = PIE_DISEASES.find((d) => d.id === pieDisease)
+    const disKey = disObj?.keyInApi
+
+    return raw.filter((r) => {
+      if (selectedProvCode && String(r.kd_prop).padStart(2, '0') !== selectedProvCode) return false
+      if (selectedKabCode && String(r.kode_kemendagri).padStart(4, '0') !== selectedKabCode) return false
+      if (disKey && r.penyakit_nama.toUpperCase() !== disKey) return false
+      if (pieRiskLevel && r.status_label !== pieRiskLevel) return false
+      return true
+    })
+  }, [pieData?.records, selectedProvCode, selectedKabCode, pieDisease, pieRiskLevel])
+
+  // Aggregate PIE rows either by Province (when Nasional) or by Kab/Kota (when Province is selected!)
+  const pieRegionRows = useMemo<PieRegionRow[]>(() => {
+    const isKabLevel = Boolean(selectedProvCode)
+    const groupRecords = new Map<string, PieRecord[]>()
+
+    for (const r of filteredPieRecords) {
+      const code = isKabLevel
+        ? String(r.kode_kemendagri || r.kode_kako).padStart(4, '0')
+        : String(r.kd_prop).padStart(2, '0')
+      const arr = groupRecords.get(code)
+      if (arr) arr.push(r)
+      else groupRecords.set(code, [r])
+    }
+
+    const baseEntities = isKabLevel
+      ? (selectedKabCode
+          ? kabOptionsForProv.filter((k) => k.code === selectedKabCode)
+          : kabOptionsForProv
+        ).map((k) => ({ code: k.code, name: k.name }))
+      : provinces.map((p) => ({ code: p.code, name: p.name }))
+
+    // Also include any codes present in records even if not in GeoJSON
+    const seen = new Set(baseEntities.map((e) => e.code))
+    for (const [code, recs] of groupRecords.entries()) {
+      if (!seen.has(code)) {
+        baseEntities.push({ code, name: recs[0]?.nama_kako || `Wilayah ${code}` })
+      }
+    }
+
+    const rows: PieRegionRow[] = baseEntities.map((ent) => {
+      const recs = groupRecords.get(ent.code) || []
+      const byDis: Record<string, 'Tinggi' | 'Sedang' | 'Rendah'> = {}
+      const kabHighest = new Map<string, number>()
+
+      for (const r of recs) {
+        const dKey = r.penyakit_nama.toUpperCase()
+        const prev = byDis[dKey]
+        const prevScore = prev === 'Tinggi' ? 3 : prev === 'Sedang' ? 2 : prev === 'Rendah' ? 1 : 0
+        if (r.status_score > prevScore) byDis[dKey] = r.status_label
+
+        const kCode = String(r.kode_kemendagri || r.kode_kako).padStart(4, '0')
+        const prevKab = kabHighest.get(kCode) || 0
+        if (r.status_score > prevKab) kabHighest.set(kCode, r.status_score)
+      }
+
+      const kabScores = Array.from(kabHighest.values())
+      const tinggiCount = kabScores.filter((s) => s === 3).length
+      const sedangCount = kabScores.filter((s) => s === 2).length
+      const rendahCount = kabScores.filter((s) => s === 1).length
+      const highestScore = kabScores.length > 0 ? Math.max(...kabScores) : 0
+      const highestLabel: PieRegionRow['highestLabel'] =
+        highestScore === 3
+          ? 'Tinggi'
+          : highestScore === 2
+          ? 'Sedang'
+          : highestScore === 1
+          ? 'Rendah'
+          : 'Belum Ada Data'
+
+      return {
+        code: ent.code,
+        name: ent.name,
+        highestLabel,
+        highestScore,
+        tinggiCount,
+        sedangCount,
+        rendahCount,
+        kabCount: kabScores.length,
+        recordCount: recs.length,
+        byDisease: byDis,
+      }
+    })
+
+    // If user explicitly filtered by Tingkat Risiko, hide regions with 0 matching records
+    const visible = pieRiskLevel ? rows.filter((r) => r.recordCount > 0) : rows
+
+    return visible.sort((a, b) => {
+      if (sortBy === 'nama') return a.name.localeCompare(b.name, 'id')
+      if (b.highestScore !== a.highestScore) return b.highestScore - a.highestScore
+      if (b.tinggiCount !== a.tinggiCount) return b.tinggiCount - a.tinggiCount
+      if (b.sedangCount !== a.sedangCount) return b.sedangCount - a.sedangCount
+      return b.recordCount - a.recordCount || a.name.localeCompare(b.name, 'id')
+    })
+  }, [filteredPieRecords, selectedProvCode, selectedKabCode, kabOptionsForProv, provinces, pieRiskLevel, sortBy])
+
+  // PIE KPI stats (always counted at Kab/Kota unique unit level for clinical accuracy!)
+  const pieKpis = useMemo(() => {
+    const kabMax = new Map<string, number>()
+    const provSet = new Set<string>()
+    for (const r of filteredPieRecords) {
+      provSet.add(String(r.kd_prop).padStart(2, '0'))
+      const kCode = String(r.kode_kemendagri || r.kode_kako).padStart(4, '0')
+      const prev = kabMax.get(kCode) || 0
+      if (r.status_score > prev) kabMax.set(kCode, r.status_score)
+    }
+    const scores = Array.from(kabMax.values())
+    const totalKab = scores.length
+    const tinggi = scores.filter((s) => s === 3).length
+    const sedang = scores.filter((s) => s === 2).length
+    const rendah = scores.filter((s) => s === 1).length
+    return {
+      provCount: provSet.size,
+      totalKab,
+      tinggi,
+      sedang,
+      rendah,
+      totalRecords: filteredPieRecords.length,
+    }
+  }, [filteredPieRecords])
+
+  // PIE Chart 1: Breakdown by Disease (Tinggi / Sedang / Rendah)
+  const pieByDiseaseChart = useMemo(() => {
+    return PIE_DISEASE_COLUMNS.map((d) => {
+      const recs = filteredPieRecords.filter((r) => r.penyakit_nama.toUpperCase() === d.key)
+      return {
+        penyakit: d.label,
+        Tinggi: recs.filter((r) => r.status_label === 'Tinggi').length,
+        Sedang: recs.filter((r) => r.status_label === 'Sedang').length,
+        Rendah: recs.filter((r) => r.status_label === 'Rendah').length,
+        total: recs.length,
+      }
+    })
+  }, [filteredPieRecords])
+
+  // PIE Chart 2: Top 12 Provinces (or Kab/Kota when Province selected)
+  const pieTopRegionsChart = useMemo(() => {
+    if (selectedProvCode) {
+      return pieRegionRows
+        .filter((r) => r.recordCount > 0)
+        .slice(0, 12)
+        .map((r) => {
+          const recs = filteredPieRecords.filter(
+            (rec) => String(rec.kode_kemendagri || rec.kode_kako).padStart(4, '0') === r.code,
+          )
+          return {
+            name: r.name.replace(/^(KAB\.?|KOTA)\s+/i, ''),
+            fullName: r.name,
+            Tinggi: recs.filter((x) => x.status_label === 'Tinggi').length,
+            Sedang: recs.filter((x) => x.status_label === 'Sedang').length,
+            Rendah: recs.filter((x) => x.status_label === 'Rendah').length,
+          }
+        })
+    }
+    return pieRegionRows
+      .filter((r) => r.kabCount > 0)
+      .slice(0, 12)
+      .map((r) => ({
+        name: r.name,
+        fullName: r.name,
+        Tinggi: r.tinggiCount,
+        Sedang: r.sedangCount,
+        Rendah: r.rendahCount,
+      }))
+  }, [pieRegionRows, selectedProvCode, filteredPieRecords])
+
+  // --- SKDR SPASIAL DERIVED DATA ---
+  const skdrWilayahRows = useMemo<Area[]>(() => {
+    const list = Array.isArray(spasialData?.wilayah) ? spasialData!.wilayah : []
+    const filtered = selectedKabCode
+      ? list.filter((w) => String(w.code || '').replace(/\D/g, '').padStart(4, '0') === selectedKabCode)
+      : list
+    const base = filtered.length > 0 ? filtered : list
+    return [...base].sort((a, b) => {
+      if (sortBy === 'nama') return (a.nama || '').localeCompare(b.nama || '', 'id')
+      const va = Number((a as any)[skdrIndicator] || 0)
+      const vb = Number((b as any)[skdrIndicator] || 0)
+      return vb - va || (a.nama || '').localeCompare(b.nama || '', 'id')
+    })
+  }, [spasialData?.wilayah, selectedKabCode, skdrIndicator, sortBy])
+
+  // --- MAP COLOR DATA & LEGEND ---
+  const { mapDataByCode, mapLegend } = useMemo<{
+    mapDataByCode: Record<string, MapFeatureDatum>
+    mapLegend: MapLegendItem[]
+  }>(() => {
+    const out: Record<string, MapFeatureDatum> = {}
+
+    if (mode === 'pie') {
+      const counts = { Tinggi: 0, Sedang: 0, Rendah: 0, 'Belum Ada Data': 0 }
+      for (const row of pieRegionRows) {
+        counts[row.highestLabel] = (counts[row.highestLabel] || 0) + 1
+        const color = RISK_HEX[row.highestLabel]
+        const details: Array<{ label: string; value: string }> = selectedProvCode
+          ? PIE_DISEASE_COLUMNS.filter((d) => row.byDisease[d.key]).map((d) => ({
+              label: d.label,
+              value: row.byDisease[d.key],
+            }))
+          : [
+              { label: 'Kab/Kota Risiko Tinggi', value: `${row.tinggiCount} kab/kota` },
+              { label: 'Kab/Kota Risiko Sedang', value: `${row.sedangCount} kab/kota` },
+              { label: 'Kab/Kota Risiko Rendah', value: `${row.rendahCount} kab/kota` },
+              { label: 'Total Penilaian PIE', value: `${fmtId(row.recordCount)} data` },
+            ]
+
+        out[row.code] = {
+          code: row.code,
+          name: row.name,
+          color,
+          badgeText: row.highestLabel.toUpperCase(),
+          badgeColor: color,
+          primaryStat: selectedProvCode
+            ? `Status Risiko: ${row.highestLabel} (${row.recordCount} penilaian)`
+            : `${row.kabCount} Kab/Kota terdata · Tertinggi: ${row.highestLabel}`,
+          details,
+        }
+      }
+
+      const legend: MapLegendItem[] = [
+        { label: 'Tinggi', color: RISK_HEX.Tinggi, count: counts.Tinggi },
+        { label: 'Sedang', color: RISK_HEX.Sedang, count: counts.Sedang },
+        { label: 'Rendah', color: RISK_HEX.Rendah, count: counts.Rendah },
+        { label: 'Belum Ada Data', color: RISK_HEX['Belum Ada Data'], count: counts['Belum Ada Data'] },
+      ]
+      return { mapDataByCode: out, mapLegend: legend }
+    }
+
+    // SKDR Mode
+    const vals = skdrWilayahRows.map((w) => Number((w as any)[skdrIndicator] || 0))
+    const maxV = Math.max(1, ...vals)
+    const indLabel =
+      skdrIndicator === 'kasus'
+        ? 'Kasus'
+        : skdrIndicator === 'alert'
+        ? 'Alert'
+        : skdrIndicator === 'klb'
+        ? 'KLB'
+        : skdrIndicator === 'kematian'
+        ? 'Kematian'
+        : 'CFR (%)'
+
+    const tierCounts = [0, 0, 0, 0, 0]
+    for (const w of skdrWilayahRows) {
+      const cleanCode = String(w.code || '').replace(/\D/g, '')
+      const code = selectedProvCode
+        ? cleanCode.padStart(4, '0')
+        : cleanCode.padStart(2, '0')
+      const val = Number((w as any)[skdrIndicator] || 0)
+      const ratio = val <= 0 ? 0 : val / maxV
+      const tier =
+        val <= 0 ? 0 : ratio < 0.25 ? 1 : ratio < 0.5 ? 2 : ratio < 0.78 ? 3 : 4
+      tierCounts[tier] += 1
+      const color = SKDR_SCALE[tier]
+
+      out[code] = {
+        code,
+        name: w.nama,
+        color,
+        badgeText: skdrIndicator === 'cfr' ? `${val.toFixed(1)}%` : fmtId(val),
+        badgeColor: tier >= 3 ? color : '#0d6b67',
+        primaryStat: `${indLabel}: ${skdrIndicator === 'cfr' ? `${val.toFixed(2)}%` : fmtId(val)}`,
+        details: [
+          { label: 'Kasus', value: fmtId(w.kasus) },
+          { label: 'Alert / Sinyal', value: fmtId(w.alert) },
+          { label: 'KLB', value: fmtId(w.klb) },
+          { label: 'Kematian', value: fmtId(w.kematian) },
+          { label: 'Unit Pelapor', value: fmtId(w.unit) },
+        ],
+      }
+    }
+
+    const legend: MapLegendItem[] = [
+      { label: '0', color: SKDR_SCALE[0], count: tierCounts[0] },
+      { label: 'Rendah', color: SKDR_SCALE[1], count: tierCounts[1] },
+      { label: 'Menengah', color: SKDR_SCALE[2], count: tierCounts[2] },
+      { label: 'Tinggi', color: SKDR_SCALE[3], count: tierCounts[3] },
+      { label: 'Sangat Tinggi', color: SKDR_SCALE[4], count: tierCounts[4] },
+    ]
+    return { mapDataByCode: out, mapLegend: legend }
+  }, [mode, pieRegionRows, skdrWilayahRows, skdrIndicator, selectedProvCode])
+
+  // Search-filtered table rows
+  const filteredPieTableRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return pieRegionRows
+    return pieRegionRows.filter((r) => r.name.toLowerCase().includes(q) || r.code.includes(q))
+  }, [pieRegionRows, searchQuery])
+
+  const filteredSkdrTableRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return skdrWilayahRows
+    return skdrWilayahRows.filter((w) => (w.nama || '').toLowerCase().includes(q))
+  }, [skdrWilayahRows, searchQuery])
+
+  // Selected region detail panel object
+  const activeDetailRegion = useMemo(() => {
+    if (mode === 'pie') {
+      if (selectedKabCode) {
+        return pieRegionRows.find((r) => r.code === selectedKabCode) || null
+      }
+      if (selectedProvCode) {
+        const recs = filteredPieRecords
+        const byDis: Record<string, 'Tinggi' | 'Sedang' | 'Rendah'> = {}
+        for (const r of recs) {
+          const k = r.penyakit_nama.toUpperCase()
+          const cur = byDis[k]
+          const curScore = cur === 'Tinggi' ? 3 : cur === 'Sedang' ? 2 : cur === 'Rendah' ? 1 : 0
+          if (r.status_score > curScore) byDis[k] = r.status_label
+        }
+        return {
+          code: selectedProvCode,
+          name: selectedProvMeta?.name || `Provinsi ${selectedProvCode}`,
+          highestLabel:
+            pieKpis.tinggi > 0
+              ? 'Tinggi'
+              : pieKpis.sedang > 0
+              ? 'Sedang'
+              : pieKpis.rendah > 0
+              ? 'Rendah'
+              : 'Belum Ada Data',
+          highestScore: pieKpis.tinggi > 0 ? 3 : pieKpis.sedang > 0 ? 2 : pieKpis.rendah > 0 ? 1 : 0,
+          tinggiCount: pieKpis.tinggi,
+          sedangCount: pieKpis.sedang,
+          rendahCount: pieKpis.rendah,
+          kabCount: pieKpis.totalKab,
+          recordCount: pieKpis.totalRecords,
+          byDisease: byDis,
+        } as PieRegionRow
+      }
+      return null
+    }
+    return null
+  }, [mode, selectedKabCode, selectedProvCode, pieRegionRows, filteredPieRecords, selectedProvMeta, pieKpis])
+
+  const handleSelectProvince = (provCode: string) => {
+    if (scope?.province_code) return
+    setSelectedProvCode(provCode)
+    setSelectedKabCode('')
+  }
+
+  const handleSelectKabkota = (kabCode: string) => {
+    if (lockedKabCode) return
+    setSelectedKabCode(kabCode)
+  }
+
+  const handleResetFilters = () => {
+    if (!scope?.province_code) setSelectedProvCode('')
+    if (!lockedKabCode) setSelectedKabCode('')
+    setPieDisease('all')
+    setPieRiskLevel('')
+    setYear(2026)
+    setSkdrSource('semua')
+    setSkdrIndicator('kasus')
+    setSearchQuery('')
+  }
+
+  const handleExportCsv = () => {
+    const scopeSlug = selectedProvMeta ? normName(selectedProvMeta.name) : 'nasional'
+    if (mode === 'pie') {
+      downloadCsvFile(`pemetaan-risiko-pie-${scopeSlug}-${year}.csv`, [
+        ['Kode', selectedProvCode ? 'Kab/Kota' : 'Provinsi', 'Status Tertinggi', 'Polio', 'MERS', 'Meningitis', 'Flu Burung', 'COVID-19', 'Total Penilaian'],
+        ...filteredPieTableRows.map((r) => [
+          r.code,
+          r.name,
+          r.highestLabel,
+          r.byDisease['POLIO'] || '-',
+          r.byDisease['MERS'] || '-',
+          r.byDisease['MENINGITIS MENINGOKOKUS'] || '-',
+          r.byDisease['AVIAN INFLUENZA'] || '-',
+          r.byDisease['COVID-19'] || '-',
+          r.recordCount,
+        ]),
+      ])
+    } else {
+      downloadCsvFile(`pemetaan-risiko-skdr-${scopeSlug}-${year}.csv`, [
+        ['Wilayah', 'Kasus', 'Kematian', 'CFR (%)', 'Laporan', 'Alert', 'KLB', 'Unit Pelapor'],
+        ...filteredSkdrTableRows.map((w) => [
+          w.nama,
+          w.kasus,
+          w.kematian,
+          w.cfr ?? 0,
+          w.laporan,
+          w.alert,
+          w.klb,
+          w.unit,
+        ]),
+      ])
+    }
+  }
+
+  const handleExportXls = () => {
+    const scopeSlug = selectedProvMeta ? normName(selectedProvMeta.name) : 'nasional'
+    const sheets: Sheet[] =
+      mode === 'pie'
+        ? [
+            {
+              name: 'Pemetaan Risiko PIE',
+              rows: [
+                ['Kode', selectedProvCode ? 'Kab/Kota' : 'Provinsi', 'Status Tertinggi', 'Polio', 'MERS', 'Meningitis', 'Flu Burung', 'COVID-19', 'Total Penilaian'],
+                ...filteredPieTableRows.map((r) => [
+                  r.code,
+                  r.name,
+                  r.highestLabel,
+                  r.byDisease['POLIO'] || '-',
+                  r.byDisease['MERS'] || '-',
+                  r.byDisease['MENINGITIS MENINGOKOKUS'] || '-',
+                  r.byDisease['AVIAN INFLUENZA'] || '-',
+                  r.byDisease['COVID-19'] || '-',
+                  r.recordCount,
+                ]),
+              ],
+            },
+          ]
+        : [
+            {
+              name: 'Spasial SKDR',
+              rows: [
+                ['Wilayah', 'Kasus', 'Kematian', 'CFR (%)', 'Laporan', 'Alert', 'KLB', 'Unit Pelapor'],
+                ...filteredSkdrTableRows.map((w) => [
+                  w.nama,
+                  w.kasus,
+                  w.kematian,
+                  w.cfr ?? 0,
+                  w.laporan,
+                  w.alert,
+                  w.klb,
+                  w.unit,
+                ]),
+              ],
+            },
+          ]
+    downloadXlsx(`pemetaan-risiko-${scopeSlug}-${year}.xlsx`, sheets)
+  }
+
+  const isLoading = mode === 'pie' ? pieLoading : spasialLoading
+  const activeErr = mode === 'pie' ? pieErr : spasialErr
+
+  const activeScopeLabel = selectedKabCode
+    ? `${kabOptionsForProv.find((k) => k.code === selectedKabCode)?.name || selectedKabCode} · ${selectedProvMeta?.name || ''}`
+    : selectedProvMeta
+    ? `Provinsi ${selectedProvMeta.name}`
+    : 'Seluruh Indonesia (38 Provinsi)'
+
+  return (
+    <div className="space-y-5" data-testid="dashboard-pemetaan-risiko-view">
+      {/* 1. Filter Dinamis Pemetaan Risiko — SATUSEHAT Design System */}
+      <TtdkCard
+        variant="bordered"
+        rounded="md"
+        size="sm"
+        className="bg-white"
+        bodyStyle={{ padding: '16px 20px' }}
+        data-testid="risiko-filter-card"
+      >
+        <div className="space-y-4">
+          {/* Mode Switcher + Toolbar Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e5e7] pb-3.5">
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+                  <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <span className="text-[13px] font-bold text-[#141313]">Lapisan Pemetaan:</span>
+              </div>
+              <div role="radiogroup" aria-label="Mode Pemetaan Risiko" className="flex flex-wrap items-center gap-4">
+                <TtdkRadio
+                  name="risiko-mode"
+                  size="sm"
+                  label="Risiko PIE (Kemenkes)"
+                  checked={mode === 'pie'}
+                  onChange={(c: boolean) => {
+                    if (c) setMode('pie')
+                  }}
+                />
+                <TtdkRadio
+                  name="risiko-mode"
+                  size="sm"
+                  label="Surveilans Spasial SKDR (IBS & EBS)"
+                  checked={mode === 'skdr'}
+                  onChange={(c: boolean) => {
+                    if (c) setMode('skdr')
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <TtdkButton
+                type="button"
+                variant="neutral"
+                appearance="outline"
+                size="sm"
+                rounded="md"
+                onClick={handleResetFilters}
+                data-testid="risiko-reset-btn"
+                iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+              >
+                Reset
+              </TtdkButton>
+              <TtdkButton
+                type="button"
+                variant="neutral"
+                appearance="outline"
+                size="sm"
+                rounded="md"
+                loading={isLoading}
+                onClick={() => (mode === 'pie' ? loadPieData(year) : loadSpasialData())}
+                iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+              >
+                Muat Ulang
+              </TtdkButton>
+              <TtdkButton
+                type="button"
+                variant="primary"
+                appearance="soft"
+                size="sm"
+                rounded="md"
+                onClick={handleExportCsv}
+                iconLeft={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
+              >
+                CSV
+              </TtdkButton>
+              <TtdkButton
+                type="button"
+                variant="primary"
+                appearance="soft"
+                size="sm"
+                rounded="md"
+                onClick={handleExportXls}
+                iconLeft={<FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />}
+              >
+                XLS
+              </TtdkButton>
+            </div>
+          </div>
+
+          {/* Dynamic Filter Dropdowns */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {/* Provinsi (Dynamic!) */}
+            <div className="space-y-1">
+              <label className="block text-[12px] font-semibold text-[#141313]">
+                Provinsi
+              </label>
+              <TtdkSelectbox
+                searchable
+                clearable={!scope?.province_code}
+                disabled={Boolean(scope?.province_code)}
+                size="sm"
+                rounded="md"
+                block
+                placeholder="Semua Provinsi (Nasional)"
+                searchPlaceholder="Cari provinsi..."
+                aria-label="Pilih Provinsi"
+                options={provinceSelectOptions}
+                value={selectedProvCode}
+                onChange={(v: any) => handleSelectProvince(String(v || ''))}
+              />
+            </div>
+
+            {/* Kab/Kota (Cascading from Provinsi!) */}
+            <div className="space-y-1">
+              <label className="block text-[12px] font-semibold text-[#141313]">
+                Kab/Kota
+              </label>
+              <TtdkSelectbox
+                searchable
+                clearable={!lockedKabCode}
+                disabled={Boolean(lockedKabCode) || !selectedProvCode}
+                size="sm"
+                rounded="md"
+                block
+                placeholder={selectedProvCode ? 'Semua Kab/Kota' : 'Pilih Provinsi dahulu'}
+                searchPlaceholder="Cari kab/kota..."
+                aria-label="Pilih Kab/Kota"
+                options={kabSelectOptions}
+                value={selectedKabCode}
+                onChange={(v: any) => handleSelectKabkota(String(v || ''))}
+              />
+            </div>
+
+            {mode === 'pie' ? (
+              <>
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">
+                    Penyakit Emerging (PIE)
+                  </label>
+                  <TtdkSelectbox
+                    size="sm"
+                    rounded="md"
+                    block
+                    aria-label="Penyakit PIE"
+                    options={PIE_DISEASES.map((d) => ({ value: d.id, label: d.label }))}
+                    value={pieDisease}
+                    onChange={(v: any) => setPieDisease((v as PieDiseaseOption) || 'all')}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">
+                    Tingkat Risiko
+                  </label>
+                  <TtdkSelectbox
+                    size="sm"
+                    rounded="md"
+                    block
+                    aria-label="Tingkat Risiko"
+                    options={[
+                      { value: '', label: 'Semua Tingkat Risiko' },
+                      { value: 'Tinggi', label: 'Risiko Tinggi' },
+                      { value: 'Sedang', label: 'Risiko Sedang' },
+                      { value: 'Rendah', label: 'Risiko Rendah' },
+                    ]}
+                    value={pieRiskLevel}
+                    onChange={(v: any) => setPieRiskLevel((v as PieRiskFilter) || '')}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">
+                    Sumber Data SKDR
+                  </label>
+                  <TtdkSelectbox
+                    size="sm"
+                    rounded="md"
+                    block
+                    aria-label="Sumber Data SKDR"
+                    options={[
+                      { value: 'semua', label: 'Semua (IBS + EBS)' },
+                      { value: 'ibs', label: 'IBS (Agregat)' },
+                      { value: 'ebs', label: 'EBS (Kejadian)' },
+                    ]}
+                    value={skdrSource}
+                    onChange={(v: any) => setSkdrSource((v as SkdrSourceFilter) || 'semua')}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">
+                    Indikator Peta
+                  </label>
+                  <TtdkSelectbox
+                    size="sm"
+                    rounded="md"
+                    block
+                    aria-label="Indikator Peta SKDR"
+                    options={[
+                      { value: 'kasus', label: 'Jumlah Kasus' },
+                      { value: 'alert', label: 'Alert / Sinyal' },
+                      { value: 'klb', label: 'KLB' },
+                      { value: 'kematian', label: 'Kematian' },
+                      { value: 'cfr', label: 'CFR (%)' },
+                    ]}
+                    value={skdrIndicator}
+                    onChange={(v: any) => setSkdrIndicator((v as SkdrIndicator) || 'kasus')}
+                  />
+                </div>
+              </>
+            )}
+
+            {/* Tahun */}
+            <div className="space-y-1">
+              <label className="block text-[12px] font-semibold text-[#141313]">
+                Tahun
+              </label>
+              <TtdkSelectbox
+                size="sm"
+                rounded="md"
+                block
+                aria-label="Tahun Pemetaan"
+                options={PIE_YEARS.map((y) => ({ value: String(y), label: String(y) }))}
+                value={String(year)}
+                onChange={(v: any) => setYear(Number(v) || 2026)}
+              />
+            </div>
+          </div>
+
+          {/* Active Scope Pills */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full" dot>
+              Cakupan Peta: {activeScopeLabel}
+            </TtdkBadge>
+            <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+              Tahun {year}
+            </TtdkBadge>
+            {selectedProvCode && !scope?.province_code && (
+              <button
+                type="button"
+                onClick={() => handleSelectProvince('')}
+                className="inline-flex items-center gap-1 rounded-full border border-[#d6eeee] bg-[#f4fbfa] px-2.5 py-0.5 text-[11px] font-semibold text-[#0d6b67] transition hover:bg-[#e1fbfa]"
+              >
+                Provinsi: {selectedProvMeta?.name}
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+            {selectedKabCode && !lockedKabCode && (
+              <button
+                type="button"
+                onClick={() => handleSelectKabkota('')}
+                className="inline-flex items-center gap-1 rounded-full border border-[#e4e5e7] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#141313] transition hover:bg-[#f7f8f9]"
+              >
+                Kab/Kota: {kabOptionsForProv.find((k) => k.code === selectedKabCode)?.name}
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+      </TtdkCard>
+
+      {activeErr && (
+        <TtdkAlert variant="danger" appearance="soft" title="Kendala memuat data Pemetaan Risiko">
+          {activeErr}
+        </TtdkAlert>
+      )}
+
+      {/* 2. KPI Cards Row (5 cards dynamically scoped to active Province/Kab-Kota) */}
+      <section aria-label="Ringkasan KPI Pemetaan Risiko" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5" data-testid="risiko-kpi-cards">
+        {mode === 'pie' ? (
+          <>
+            <RiskKpiCard
+              label="Cakupan Wilayah"
+              value={selectedProvCode ? pieKpis.totalKab : pieKpis.provCount}
+              unit={selectedProvCode ? 'kab/kota' : 'provinsi'}
+              detail={selectedProvCode ? `Terdata di ${selectedProvMeta?.name || 'Provinsi'}` : `${fmtId(pieKpis.totalKab)} kab/kota terdata`}
+              badgeText={selectedProvCode ? 'Kab/Kota' : 'Nasional'}
+              badgeVariant="primary"
+              icon={MapPin}
+              iconBg="#e1fbfa"
+              iconColor="#0d6b67"
+              loading={pieLoading}
+            />
+            <RiskKpiCard
+              label="Risiko Tinggi"
+              value={pieKpis.tinggi}
+              unit="kab/kota"
+              detail={
+                pieKpis.totalKab > 0
+                  ? `${((pieKpis.tinggi / pieKpis.totalKab) * 100).toFixed(1)}% dari wilayah terdata`
+                  : '0% wilayah terdata'
+              }
+              badgeText="Prioritas"
+              badgeVariant="danger"
+              icon={AlertOctagon}
+              iconBg="#fdecec"
+              iconColor="#d93025"
+              loading={pieLoading}
+            />
+            <RiskKpiCard
+              label="Risiko Sedang"
+              value={pieKpis.sedang}
+              unit="kab/kota"
+              detail={
+                pieKpis.totalKab > 0
+                  ? `${((pieKpis.sedang / pieKpis.totalKab) * 100).toFixed(1)}% memerlukan kewaspadaan`
+                  : '0% wilayah terdata'
+              }
+              badgeText="Waspada"
+              badgeVariant="warning"
+              icon={AlertTriangle}
+              iconBg="#fff3e0"
+              iconColor="#d97706"
+              loading={pieLoading}
+            />
+            <RiskKpiCard
+              label="Risiko Rendah"
+              value={pieKpis.rendah}
+              unit="kab/kota"
+              detail={
+                pieKpis.totalKab > 0
+                  ? `${((pieKpis.rendah / pieKpis.totalKab) * 100).toFixed(1)}% terkendali`
+                  : '0% wilayah terdata'
+              }
+              badgeText="Terkendali"
+              badgeVariant="success"
+              icon={ShieldCheck}
+              iconBg="#e6f7f0"
+              iconColor="#047b5d"
+              loading={pieLoading}
+            />
+            <RiskKpiCard
+              label="Total Penilaian PIE"
+              value={pieKpis.totalRecords}
+              unit="penilaian"
+              detail={`5 penyakit PIE · Tahun ${year}`}
+              badgeText="Kemenkes"
+              badgeVariant="info"
+              icon={Layers}
+              iconBg="#ebf3ff"
+              iconColor="#1e81e8"
+              loading={pieLoading}
+            />
+          </>
+        ) : (
+          <>
+            <RiskKpiCard
+              label="Wilayah Terpantau"
+              value={skdrWilayahRows.length}
+              unit={selectedProvCode ? 'kab/kota' : 'provinsi'}
+              detail={`${fmtId(spasialData?.ringkasan?.unit)} unit pelapor aktif`}
+              badgeText={selectedProvCode ? 'Kab/Kota' : 'Provinsi'}
+              badgeVariant="primary"
+              icon={Building2}
+              iconBg="#e1fbfa"
+              iconColor="#0d6b67"
+              loading={spasialLoading}
+            />
+            <RiskKpiCard
+              label="Total Kasus"
+              value={spasialData?.ringkasan?.kasus ?? 0}
+              unit="kasus"
+              detail={`${fmtId(spasialData?.ringkasan?.laporan)} laporan terkirim`}
+              badgeText={skdrSource.toUpperCase()}
+              badgeVariant="info"
+              icon={Activity}
+              iconBg="#ebf3ff"
+              iconColor="#1e81e8"
+              loading={spasialLoading}
+            />
+            <RiskKpiCard
+              label="Alert / Sinyal"
+              value={spasialData?.ringkasan?.alert ?? 0}
+              unit="sinyal"
+              detail="Peringatan dini melampaui ambang"
+              badgeText="Alert"
+              badgeVariant="warning"
+              icon={AlertTriangle}
+              iconBg="#fff3e0"
+              iconColor="#d97706"
+              loading={spasialLoading}
+            />
+            <RiskKpiCard
+              label="KLB"
+              value={spasialData?.ringkasan?.klb ?? 0}
+              unit="kejadian"
+              detail="Alert berstatus KLB pada rentang"
+              badgeText="KLB"
+              badgeVariant="danger"
+              icon={ShieldAlert}
+              iconBg="#fdecec"
+              iconColor="#d93025"
+              loading={spasialLoading}
+            />
+            <RiskKpiCard
+              label="Kematian & CFR"
+              value={spasialData?.ringkasan?.kematian ?? 0}
+              unit="kasus"
+              detail={`CFR ${Number(spasialData?.ringkasan?.cfr ?? 0).toFixed(2)}%`}
+              badgeText="Fatalitas"
+              badgeVariant="neutral"
+              icon={CheckCircle2}
+              iconBg="#f1f2f3"
+              iconColor="#4a4f53"
+              loading={spasialLoading}
+            />
+          </>
+        )}
+      </section>
+
+      {/* 3. Interactive Map (8 cols) + Dynamic Region Risk Detail Panel (4 cols) */}
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-12" data-testid="risiko-map-section">
+        <div className="xl:col-span-8">
+          <TtdkCard
+            variant="bordered"
+            rounded="md"
+            size="md"
+            className="h-full bg-white"
+            headerBorder
+            title={
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+                  <Compass className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-bold text-[#141313]">
+                    {mode === 'pie'
+                      ? `Peta Risiko Penyakit Infeksi Emerging (${year})`
+                      : `Peta Surveilans Spasial SKDR (${year})`}
+                  </h2>
+                  <p className="text-xs font-normal text-[#62686f]">
+                    {selectedProvCode
+                      ? `Menampilkan batas Kab/Kota di ${selectedProvMeta?.name || 'Provinsi terpilih'}`
+                      : 'Menampilkan 38 Provinsi Indonesia — pilih Provinsi di filter atau klik peta untuk drilldown Kab/Kota'}
+                  </p>
+                </div>
+              </div>
+            }
+          >
+            <PemetaanRisikoMap
+              selectedProvCode={selectedProvCode}
+              selectedKabCode={selectedKabCode}
+              lockedProv={Boolean(scope?.province_code)}
+              dataByCode={mapDataByCode}
+              legend={mapLegend}
+              height={510}
+              onSelectProvince={handleSelectProvince}
+              onSelectKabkota={handleSelectKabkota}
+              onResetNational={() => handleSelectProvince('')}
+            />
+          </TtdkCard>
+        </div>
+
+        {/* Right Side Panel: Selected Region Profile + Top Priority List */}
+        <div className="xl:col-span-4">
+          <TtdkCard
+            variant="bordered"
+            rounded="md"
+            size="md"
+            className="h-full bg-white"
+            headerBorder
+            title={
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-[#141313]">
+                  {selectedProvCode ? 'Profil Risiko Wilayah Terpilih' : 'Wilayah Prioritas Nasional'}
+                </span>
+              </div>
+            }
+          >
+            <div className="space-y-4">
+              {mode === 'pie' && activeDetailRegion && (
+                <div className="space-y-3 rounded-xl border border-[#d6eeee] bg-[#f4fbfa] p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#0d6b67]">
+                        {selectedKabCode ? 'Profil Kab/Kota' : 'Profil Provinsi'}
+                      </p>
+                      <h3 className="text-sm font-bold text-[#141313]">{activeDetailRegion.name}</h3>
+                    </div>
+                    <TtdkBadge
+                      variant={RISK_BADGE_VARIANT[activeDetailRegion.highestLabel] || 'neutral'}
+                      appearance="solid"
+                      size="sm"
+                      rounded="full"
+                    >
+                      {activeDetailRegion.highestLabel}
+                    </TtdkBadge>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="rounded-lg bg-white p-2 ring-1 ring-[#e4e5e7]">
+                      <div className="text-[10px] font-semibold text-[#62686f]">Tinggi</div>
+                      <div className="font-bold tabular-nums text-[#d93025]">{activeDetailRegion.tinggiCount}</div>
+                    </div>
+                    <div className="rounded-lg bg-white p-2 ring-1 ring-[#e4e5e7]">
+                      <div className="text-[10px] font-semibold text-[#62686f]">Sedang</div>
+                      <div className="font-bold tabular-nums text-[#b45309]">{activeDetailRegion.sedangCount}</div>
+                    </div>
+                    <div className="rounded-lg bg-white p-2 ring-1 ring-[#e4e5e7]">
+                      <div className="text-[10px] font-semibold text-[#62686f]">Rendah</div>
+                      <div className="font-bold tabular-nums text-[#047b5d]">{activeDetailRegion.rendahCount}</div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 border-t border-[#d6eeee] pt-2.5 text-xs">
+                    <p className="text-[11px] font-semibold text-[#62686f]">Status per Penyakit PIE:</p>
+                    {PIE_DISEASE_COLUMNS.map((d) => {
+                      const st = activeDetailRegion.byDisease[d.key]
+                      return (
+                        <div key={d.key} className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[#141313]">{d.label}</span>
+                          <TtdkBadge
+                            variant={st ? RISK_BADGE_VARIANT[st] : 'neutral'}
+                            appearance="soft"
+                            size="sm"
+                            rounded="full"
+                          >
+                            {st || 'Belum Ada Data'}
+                          </TtdkBadge>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Priority Ranked List */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-[#141313]">
+                    {selectedProvCode ? 'Daftar Kab/Kota Prioritas' : 'Top 10 Provinsi Prioritas'}
+                  </span>
+                  <span className="text-[11px] text-[#62686f]">Klik untuk fokus</span>
+                </div>
+
+                <div className="max-h-[300px] space-y-1.5 overflow-y-auto pr-1">
+                  {mode === 'pie' ? (
+                    pieRegionRows.slice(0, 12).map((row) => {
+                      const isSel = selectedProvCode ? row.code === selectedKabCode : row.code === selectedProvCode
+                      return (
+                        <button
+                          key={row.code}
+                          type="button"
+                          onClick={() =>
+                            selectedProvCode
+                              ? handleSelectKabkota(row.code === selectedKabCode ? '' : row.code)
+                              : handleSelectProvince(row.code)
+                          }
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
+                            isSel
+                              ? 'border-[#16b3ac] bg-[#e1fbfa]/60'
+                              : 'border-[#e4e5e7] bg-white hover:bg-[#f7f8f9]'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-semibold text-[#141313]">{row.name}</div>
+                            <div className="text-[10.5px] text-[#62686f]">
+                              {selectedProvCode
+                                ? `${row.recordCount} penilaian PIE`
+                                : `${row.tinggiCount} tinggi · ${row.sedangCount} sedang · ${row.rendahCount} rendah`}
+                            </div>
+                          </div>
+                          <TtdkBadge
+                            variant={RISK_BADGE_VARIANT[row.highestLabel] || 'neutral'}
+                            appearance="soft"
+                            size="sm"
+                            rounded="full"
+                          >
+                            {row.highestLabel}
+                          </TtdkBadge>
+                        </button>
+                      )
+                    })
+                  ) : (
+                    skdrWilayahRows.slice(0, 12).map((w) => {
+                      const cleanCode = String(w.code || '').replace(/\D/g, '')
+                      const code = selectedProvCode
+                        ? cleanCode.padStart(4, '0')
+                        : cleanCode.padStart(2, '0')
+                      return (
+                        <button
+                          key={`${w.id}-${code}`}
+                          type="button"
+                          onClick={() =>
+                            selectedProvCode
+                              ? handleSelectKabkota(code === selectedKabCode ? '' : code)
+                              : handleSelectProvince(code)
+                          }
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#e4e5e7] bg-white px-3 py-2 text-left text-xs transition hover:bg-[#f7f8f9]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-semibold text-[#141313]">{w.nama}</div>
+                            <div className="text-[10.5px] text-[#62686f]">
+                              Alert: {fmtId(w.alert)} · KLB: {fmtId(w.klb)}
+                            </div>
+                          </div>
+                          <span className="font-bold tabular-nums text-[#0d6b67]">
+                            {skdrIndicator === 'cfr'
+                              ? `${Number(w.cfr ?? 0).toFixed(1)}%`
+                              : fmtId(Number((w as any)[skdrIndicator] || 0))}
+                          </span>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          </TtdkCard>
+        </div>
+      </section>
+
+      {/* 4. Analytics Charts Row (2-column Recharts) */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-2" data-testid="risiko-charts-section">
+        <TtdkCard
+          variant="bordered"
+          rounded="md"
+          size="md"
+          className="bg-white"
+          headerBorder
+          title={
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+                <BarChart3 className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-[#141313]">
+                  {mode === 'pie'
+                    ? 'Distribusi Tingkat Risiko per Penyakit PIE'
+                    : 'Top 12 Wilayah menurut Indikator Aktif'}
+                </h2>
+                <p className="text-xs font-normal text-[#62686f]">
+                  Cakupan: {activeScopeLabel}
+                </p>
+              </div>
+            </div>
+          }
+        >
+          {isLoading ? (
+            <SkeletonChart />
+          ) : mode === 'pie' ? (
+            <div className="h-[290px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={pieByDiseaseChart} layout="vertical" margin={{ top: 8, right: 20, left: 16, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} horizontal={false} />
+                  <XAxis type="number" allowDecimals={false} tick={RECHARTS_AXIS_TICK} tickLine={false} />
+                  <YAxis type="category" dataKey="penyakit" width={92} tick={RECHARTS_AXIS_TICK} tickLine={false} axisLine={false} />
+                  <Tooltip contentStyle={{ backgroundColor: '#ffffff', borderColor: '#e4e5e7', borderRadius: '8px', fontSize: '12px' }} />
+                  <Legend wrapperStyle={{ fontSize: '11.5px' }} />
+                  <Bar dataKey="Tinggi" stackId="a" fill={RISK_HEX.Tinggi} barSize={20} />
+                  <Bar dataKey="Sedang" stackId="a" fill={RISK_HEX.Sedang} barSize={20} />
+                  <Bar dataKey="Rendah" stackId="a" fill={RISK_HEX.Rendah} radius={[0, 4, 4, 0]} barSize={20} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="h-[290px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={skdrWilayahRows.slice(0, 12).map((w) => ({
+                    name: w.nama,
+                    val: Number((w as any)[skdrIndicator] || 0),
+                  }))}
+                  layout="vertical"
+                  margin={{ top: 8, right: 20, left: 20, bottom: 4 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} horizontal={false} />
+                  <XAxis type="number" tick={RECHARTS_AXIS_TICK} tickLine={false} />
+                  <YAxis type="category" dataKey="name" width={130} tick={{ ...RECHARTS_AXIS_TICK, fontSize: 10.5 }} tickLine={false} axisLine={false} />
+                  <Tooltip contentStyle={{ backgroundColor: '#ffffff', borderColor: '#e4e5e7', borderRadius: '8px', fontSize: '12px' }} />
+                  <Bar dataKey="val" name={skdrIndicator.toUpperCase()} fill={SATUSEHAT_SEMANTIC.brand} radius={[0, 4, 4, 0]} barSize={16} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </TtdkCard>
+
+        <TtdkCard
+          variant="bordered"
+          rounded="md"
+          size="md"
+          className="bg-white"
+          headerBorder
+          title={
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#fff3e0] text-[#b45309]">
+                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-[#141313]">
+                  {selectedProvCode
+                    ? `Profil Risiko Kab/Kota di ${selectedProvMeta?.name || 'Provinsi'}`
+                    : 'Top 12 Provinsi dengan Beban Risiko Tertinggi'}
+                </h2>
+                <p className="text-xs font-normal text-[#62686f]">
+                  Perbandingan jumlah kategori Tinggi, Sedang, dan Rendah secara dinamis.
+                </p>
+              </div>
+            </div>
+          }
+        >
+          {isLoading ? (
+            <SkeletonChart />
+          ) : mode === 'pie' ? (
+            pieTopRegionsChart.length === 0 ? (
+              <SatusehatEmpty icon={<BarChart3 className="h-5 w-5" />} title="Belum ada data pada filter ini" />
+            ) : (
+              <div className="h-[290px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={pieTopRegionsChart} margin={{ top: 8, right: 12, left: 0, bottom: 42 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} vertical={false} />
+                    <XAxis
+                      dataKey="name"
+                      interval={0}
+                      angle={-35}
+                      textAnchor="end"
+                      height={60}
+                      tick={{ ...RECHARTS_AXIS_TICK, fontSize: 10 }}
+                      tickLine={false}
+                    />
+                    <YAxis allowDecimals={false} tick={RECHARTS_AXIS_TICK} tickLine={false} axisLine={false} width={38} />
+                    <Tooltip contentStyle={{ backgroundColor: '#ffffff', borderColor: '#e4e5e7', borderRadius: '8px', fontSize: '12px' }} />
+                    <Legend wrapperStyle={{ fontSize: '11.5px' }} />
+                    <Bar dataKey="Tinggi" stackId="r" fill={RISK_HEX.Tinggi} maxBarSize={26} />
+                    <Bar dataKey="Sedang" stackId="r" fill={RISK_HEX.Sedang} maxBarSize={26} />
+                    <Bar dataKey="Rendah" stackId="r" fill={RISK_HEX.Rendah} radius={[3, 3, 0, 0]} maxBarSize={26} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )
+          ) : (
+            <div className="h-[290px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={skdrWilayahRows.slice(0, 10).map((w) => ({
+                    name: w.nama.replace(/^(KAB\.?|KOTA)\s+/i, ''),
+                    Alert: w.alert,
+                    KLB: w.klb,
+                  }))}
+                  margin={{ top: 8, right: 12, left: 0, bottom: 42 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} vertical={false} />
+                  <XAxis dataKey="name" interval={0} angle={-35} textAnchor="end" height={60} tick={{ ...RECHARTS_AXIS_TICK, fontSize: 10 }} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={RECHARTS_AXIS_TICK} tickLine={false} axisLine={false} width={38} />
+                  <Tooltip contentStyle={{ backgroundColor: '#ffffff', borderColor: '#e4e5e7', borderRadius: '8px', fontSize: '12px' }} />
+                  <Legend wrapperStyle={{ fontSize: '11.5px' }} />
+                  <Bar dataKey="Alert" fill="#f3a11e" radius={[3, 3, 0, 0]} maxBarSize={22} />
+                  <Bar dataKey="KLB" fill="#d93025" radius={[3, 3, 0, 0]} maxBarSize={22} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </TtdkCard>
+      </section>
+
+      {/* 5. Matriks Risiko Wilayah (Searchable Table) */}
+      <section data-testid="risiko-table-section">
+        <TtdkCard
+          variant="bordered"
+          rounded="md"
+          size="md"
+          className="bg-white"
+          headerBorder
+          title={
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+                <Layers className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-[#141313]">
+                  {selectedProvCode
+                    ? `Matriks Pemetaan Risiko Kab/Kota — ${selectedProvMeta?.name || ''}`
+                    : 'Matriks Pemetaan Risiko Provinsi Nasional'}
+                </h2>
+                <p className="text-xs font-normal text-[#62686f]">
+                  Klik tombol <strong>Fokus Peta</strong> atau pilih baris untuk menyaring wilayah secara dinamis.
+                </p>
+              </div>
+            </div>
+          }
+          extra={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-56">
+                <TtdkInput
+                  size="sm"
+                  rounded="md"
+                  placeholder="Cari nama wilayah..."
+                  value={searchQuery}
+                  onChange={(e: any) => setSearchQuery(e?.target?.value ?? '')}
+                  iconLeft={<Search className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />}
+                />
+              </div>
+              <div className="w-40">
+                <TtdkSelectbox
+                  size="sm"
+                  rounded="md"
+                  block
+                  aria-label="Urutkan Tabel"
+                  options={[
+                    { value: 'risiko', label: 'Urut: Risiko Tertinggi' },
+                    { value: 'nama', label: 'Urut: Nama Wilayah' },
+                  ]}
+                  value={sortBy}
+                  onChange={(v: any) => setSortBy((v as 'risiko' | 'nama') || 'risiko')}
+                />
+              </div>
+            </div>
+          }
+        >
+          {mode === 'pie' ? (
+            filteredPieTableRows.length === 0 ? (
+              <SatusehatEmpty
+                icon={<MapPin className="h-5 w-5" />}
+                title="Tidak ada wilayah yang cocok dengan filter"
+                action={
+                  <TtdkButton type="button" variant="primary" appearance="outline" size="sm" onClick={handleResetFilters}>
+                    Reset Filter
+                  </TtdkButton>
+                }
+              />
+            ) : (
+              <div className="max-h-[460px] overflow-auto">
+                <TtdkTable>
+                  <TtdkTableHeader>
+                    <TtdkTableRow>
+                      <TtdkTableHead>{selectedProvCode ? 'Kab/Kota' : 'Provinsi'}</TtdkTableHead>
+                      <TtdkTableHead>Status Tertinggi</TtdkTableHead>
+                      {PIE_DISEASE_COLUMNS.map((d) => (
+                        <TtdkTableHead key={d.key} className="text-center">
+                          {d.label}
+                        </TtdkTableHead>
+                      ))}
+                      <TtdkTableHead className="text-right">Penilaian</TtdkTableHead>
+                      <TtdkTableHead className="text-right">Aksi</TtdkTableHead>
+                    </TtdkTableRow>
+                  </TtdkTableHeader>
+                  <TtdkTableBody>
+                    {filteredPieTableRows.map((row) => (
+                      <TtdkTableRow key={row.code}>
+                        <TtdkTableCell>
+                          <div className="font-semibold text-[#141313]">{row.name}</div>
+                          <div className="font-mono text-[10.5px] text-[#62686f]">Kode {row.code}</div>
+                        </TtdkTableCell>
+                        <TtdkTableCell>
+                          <TtdkBadge
+                            variant={RISK_BADGE_VARIANT[row.highestLabel] || 'neutral'}
+                            appearance="solid"
+                            size="sm"
+                            rounded="full"
+                          >
+                            {row.highestLabel}
+                          </TtdkBadge>
+                        </TtdkTableCell>
+                        {PIE_DISEASE_COLUMNS.map((d) => {
+                          const st = row.byDisease[d.key]
+                          return (
+                            <TtdkTableCell key={d.key} className="text-center">
+                              {st ? (
+                                <TtdkBadge
+                                  variant={RISK_BADGE_VARIANT[st] || 'neutral'}
+                                  appearance="soft"
+                                  size="sm"
+                                  rounded="full"
+                                >
+                                  {st}
+                                </TtdkBadge>
+                              ) : (
+                                <span className="text-xs text-[#9698a2]">—</span>
+                              )}
+                            </TtdkTableCell>
+                          )
+                        })}
+                        <TtdkTableCell className="text-right font-semibold tabular-nums text-[#141313]">
+                          {fmtId(row.recordCount)}
+                        </TtdkTableCell>
+                        <TtdkTableCell className="text-right">
+                          <TtdkButton
+                            type="button"
+                            variant="primary"
+                            appearance="soft"
+                            size="sm"
+                            rounded="md"
+                            onClick={() =>
+                              selectedProvCode
+                                ? handleSelectKabkota(row.code)
+                                : handleSelectProvince(row.code)
+                            }
+                            iconLeft={<MapPin className="h-3.5 w-3.5" aria-hidden="true" />}
+                          >
+                            {selectedProvCode ? 'Fokus' : 'Drilldown'}
+                          </TtdkButton>
+                        </TtdkTableCell>
+                      </TtdkTableRow>
+                    ))}
+                  </TtdkTableBody>
+                </TtdkTable>
+              </div>
+            )
+          ) : (
+            <div className="max-h-[460px] overflow-auto">
+              <TtdkTable>
+                <TtdkTableHeader>
+                  <TtdkTableRow>
+                    <TtdkTableHead>{selectedProvCode ? 'Kab/Kota' : 'Provinsi'}</TtdkTableHead>
+                    <TtdkTableHead className="text-right">Kasus</TtdkTableHead>
+                    <TtdkTableHead className="text-right">Kematian</TtdkTableHead>
+                    <TtdkTableHead className="text-right">CFR (%)</TtdkTableHead>
+                    <TtdkTableHead className="text-right">Laporan</TtdkTableHead>
+                    <TtdkTableHead className="text-right">Alert</TtdkTableHead>
+                    <TtdkTableHead className="text-right">KLB</TtdkTableHead>
+                    <TtdkTableHead className="text-right">Unit</TtdkTableHead>
+                  </TtdkTableRow>
+                </TtdkTableHeader>
+                <TtdkTableBody>
+                  {filteredSkdrTableRows.map((w) => (
+                    <TtdkTableRow key={`${w.id}-${w.code}`}>
+                      <TtdkTableCell className="font-semibold text-[#141313]">{w.nama}</TtdkTableCell>
+                      <TtdkTableCell className="text-right font-semibold tabular-nums text-[#141313]">{fmtId(w.kasus)}</TtdkTableCell>
+                      <TtdkTableCell className="text-right tabular-nums text-[#d93025]">{fmtId(w.kematian)}</TtdkTableCell>
+                      <TtdkTableCell className="text-right tabular-nums text-[#62686f]">{Number(w.cfr ?? 0).toFixed(2)}%</TtdkTableCell>
+                      <TtdkTableCell className="text-right tabular-nums text-[#62686f]">{fmtId(w.laporan)}</TtdkTableCell>
+                      <TtdkTableCell className="text-right font-semibold tabular-nums text-[#b45309]">{fmtId(w.alert)}</TtdkTableCell>
+                      <TtdkTableCell className="text-right font-semibold tabular-nums text-[#d93025]">{fmtId(w.klb)}</TtdkTableCell>
+                      <TtdkTableCell className="text-right tabular-nums text-[#62686f]">{fmtId(w.unit)}</TtdkTableCell>
+                    </TtdkTableRow>
+                  ))}
+                </TtdkTableBody>
+              </TtdkTable>
+            </div>
+          )}
+        </TtdkCard>
+      </section>
+    </div>
+  )
+}
