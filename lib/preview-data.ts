@@ -373,53 +373,380 @@ export function getPreviewProvinces() {
   }))
 }
 
-export function getPreviewMbgKeracunanPayload(scope?: UserRegionScope | null) {
-  const isKab = scope?.level === 'kabkota'
-  const isProv = scope?.level === 'provinsi'
-  const totalKejadian = isKab ? 1 : isProv ? 3 : 52
-  const totalKasus = isKab ? 42 : isProv ? 148 : 5259
-  const totalMeninggal = isKab || isProv ? 0 : 2
-  const provUnik = isKab || isProv ? 1 : 5
-  const kabUnik = isKab ? 1 : isProv ? 2 : 11
+const PREVIEW_MBG_PROV_SEED: {
+  id: number
+  code: string
+  name: string
+  kejadian: number
+  kasus: number
+  meninggal: number
+  kabkota: number
+  slhsPemeriksaan: number
+  slhsBaik: number
+}[] = [
+  { id: 1, code: '11', name: 'ACEH', kejadian: 8, kasus: 612, meninggal: 0, kabkota: 6, slhsPemeriksaan: 215, slhsBaik: 118 },
+  { id: 17, code: '51', name: 'BALI', kejadian: 3, kasus: 245, meninggal: 0, kabkota: 3, slhsPemeriksaan: 184, slhsBaik: 122 },
+  { id: 9, code: '19', name: 'BANGKA BELITUNG', kejadian: 2, kasus: 138, meninggal: 0, kabkota: 2, slhsPemeriksaan: 96, slhsBaik: 58 },
+  { id: 16, code: '36', name: 'BANTEN', kejadian: 10, kasus: 1124, meninggal: 0, kabkota: 6, slhsPemeriksaan: 342, slhsBaik: 194 },
+  { id: 7, code: '17', name: 'BENGKULU', kejadian: 2, kasus: 152, meninggal: 0, kabkota: 2, slhsPemeriksaan: 112, slhsBaik: 61 },
+  { id: 14, code: '34', name: 'DI YOGYAKARTA', kejadian: 24, kasus: 2380, meninggal: 0, kabkota: 5, slhsPemeriksaan: 318, slhsBaik: 206 },
+  { id: 29, code: '75', name: 'GORONTALO', kejadian: 7, kasus: 520, meninggal: 0, kabkota: 4, slhsPemeriksaan: 118, slhsBaik: 64 },
+  { id: 11, code: '31', name: 'DKI JAKARTA', kejadian: 11, kasus: 1190, meninggal: 0, kabkota: 6, slhsPemeriksaan: 428, slhsBaik: 268 },
+  { id: 5, code: '15', name: 'JAMBI', kejadian: 4, kasus: 318, meninggal: 0, kabkota: 3, slhsPemeriksaan: 165, slhsBaik: 89 },
+  { id: 12, code: '32', name: 'JAWA BARAT', kejadian: 59, kasus: 6420, meninggal: 1, kabkota: 24, slhsPemeriksaan: 1140, slhsBaik: 625 },
+  { id: 13, code: '33', name: 'JAWA TENGAH', kejadian: 93, kasus: 9840, meninggal: 1, kabkota: 31, slhsPemeriksaan: 1285, slhsBaik: 712 },
+  { id: 15, code: '35', name: 'JAWA TIMUR', kejadian: 70, kasus: 7510, meninggal: 0, kabkota: 29, slhsPemeriksaan: 1120, slhsBaik: 604 },
+  { id: 20, code: '61', name: 'KALIMANTAN BARAT', kejadian: 7, kasus: 584, meninggal: 0, kabkota: 5, slhsPemeriksaan: 210, slhsBaik: 114 },
+  { id: 22, code: '63', name: 'KALIMANTAN SELATAN', kejadian: 1, kasus: 82, meninggal: 0, kabkota: 1, slhsPemeriksaan: 164, slhsBaik: 92 },
+  { id: 21, code: '62', name: 'KALIMANTAN TENGAH', kejadian: 2, kasus: 164, meninggal: 0, kabkota: 2, slhsPemeriksaan: 142, slhsBaik: 76 },
+  { id: 23, code: '64', name: 'KALIMANTAN TIMUR', kejadian: 11, kasus: 980, meninggal: 0, kabkota: 6, slhsPemeriksaan: 245, slhsBaik: 136 },
+  { id: 24, code: '65', name: 'KALIMANTAN UTARA', kejadian: 2, kasus: 144, meninggal: 0, kabkota: 2, slhsPemeriksaan: 74, slhsBaik: 42 },
+  { id: 10, code: '21', name: 'KEPULAUAN RIAU', kejadian: 5, kasus: 425, meninggal: 0, kabkota: 4, slhsPemeriksaan: 132, slhsBaik: 75 },
+  { id: 8, code: '18', name: 'LAMPUNG', kejadian: 17, kasus: 1685, meninggal: 0, kabkota: 9, slhsPemeriksaan: 298, slhsBaik: 162 },
+  { id: 31, code: '81', name: 'MALUKU', kejadian: 1, kasus: 74, meninggal: 0, kabkota: 1, slhsPemeriksaan: 88, slhsBaik: 46 },
+  { id: 32, code: '82', name: 'MALUKU UTARA', kejadian: 2, kasus: 162, meninggal: 0, kabkota: 2, slhsPemeriksaan: 92, slhsBaik: 49 },
+  { id: 18, code: '52', name: 'NUSA TENGGARA BARAT', kejadian: 10, kasus: 895, meninggal: 0, kabkota: 6, slhsPemeriksaan: 224, slhsBaik: 121 },
+  { id: 19, code: '53', name: 'NUSA TENGGARA TIMUR', kejadian: 9, kasus: 790, meninggal: 0, kabkota: 7, slhsPemeriksaan: 218, slhsBaik: 112 },
+  { id: 33, code: '91', name: 'PAPUA', kejadian: 2, kasus: 156, meninggal: 0, kabkota: 2, slhsPemeriksaan: 84, slhsBaik: 44 },
+  { id: 34, code: '92', name: 'PAPUA BARAT', kejadian: 1, kasus: 68, meninggal: 0, kabkota: 1, slhsPemeriksaan: 58, slhsBaik: 30 },
+  { id: 38, code: '96', name: 'PAPUA BARAT DAYA', kejadian: 1, kasus: 72, meninggal: 0, kabkota: 1, slhsPemeriksaan: 62, slhsBaik: 32 },
+  { id: 4, code: '14', name: 'RIAU', kejadian: 10, kasus: 912, meninggal: 0, kabkota: 6, slhsPemeriksaan: 248, slhsBaik: 134 },
+  { id: 30, code: '76', name: 'SULAWESI BARAT', kejadian: 3, kasus: 230, meninggal: 0, kabkota: 3, slhsPemeriksaan: 104, slhsBaik: 56 },
+  { id: 27, code: '73', name: 'SULAWESI SELATAN', kejadian: 11, kasus: 1020, meninggal: 0, kabkota: 8, slhsPemeriksaan: 336, slhsBaik: 185 },
+  { id: 26, code: '72', name: 'SULAWESI TENGAH', kejadian: 14, kasus: 1245, meninggal: 0, kabkota: 7, slhsPemeriksaan: 194, slhsBaik: 102 },
+  { id: 28, code: '74', name: 'SULAWESI TENGGARA', kejadian: 8, kasus: 690, meninggal: 0, kabkota: 5, slhsPemeriksaan: 178, slhsBaik: 95 },
+  { id: 25, code: '71', name: 'SULAWESI UTARA', kejadian: 2, kasus: 168, meninggal: 0, kabkota: 2, slhsPemeriksaan: 148, slhsBaik: 82 },
+  { id: 3, code: '13', name: 'SUMATERA BARAT', kejadian: 5, kasus: 438, meninggal: 0, kabkota: 4, slhsPemeriksaan: 214, slhsBaik: 120 },
+  { id: 6, code: '16', name: 'SUMATERA SELATAN', kejadian: 13, kasus: 1180, meninggal: 0, kabkota: 8, slhsPemeriksaan: 286, slhsBaik: 158 },
+  { id: 2, code: '12', name: 'SUMATERA UTARA', kejadian: 17, kasus: 1560, meninggal: 0, kabkota: 11, slhsPemeriksaan: 396, slhsBaik: 214 },
+]
+
+function parseIsoDateRangeFactor(fromStr?: string | null, toStr?: string | null): {
+  from: string
+  to: string
+  ratio: number
+} {
+  const from = fromStr && /^\d{4}-\d{2}-\d{2}$/.test(fromStr) ? fromStr : '2026-01-01'
+  const to = toStr && /^\d{4}-\d{2}-\d{2}$/.test(toStr) ? toStr : '2026-12-31'
+  const d0 = new Date(`${from}T00:00:00Z`).getTime()
+  const d1 = new Date(`${to}T00:00:00Z`).getTime()
+  if (Number.isNaN(d0) || Number.isNaN(d1) || d1 < d0) {
+    return { from: '2026-01-01', to: '2026-12-31', ratio: 1 }
+  }
+  const days = Math.max(1, Math.round((d1 - d0) / 86400000) + 1)
+  return { from, to, ratio: Math.min(1, Math.max(0.08, days / 365)) }
+}
+
+function buildMbgDailyAndWeekly(
+  totalKej: number,
+  totalKas: number,
+  totalMen: number,
+  fromIso: string,
+  toIso: string,
+) {
+  const year = Number(fromIso.slice(0, 4)) || 2026
+  const startMonth = Math.max(1, Number(fromIso.slice(5, 7)) || 1)
+  const endMonth = Math.min(12, Math.max(startMonth, Number(toIso.slice(5, 7)) || 12))
+  const daily_series: {
+    tanggal: string
+    kejadian: number
+    kasus: number
+    meninggal: number
+    terpapar: number
+    rawat_inap: number
+  }[] = []
+
+  const anchorDates: string[] = []
+  for (let m = startMonth; m <= endMonth; m += 1) {
+    for (const day of [4, 12, 20, 27]) {
+      const iso = `${year}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+      if (iso >= fromIso && iso <= toIso) {
+        anchorDates.push(iso)
+      }
+    }
+  }
+  if (anchorDates.length === 0) anchorDates.push(fromIso)
+
+  const weights = anchorDates.map((_, i) => 0.65 + ((i * 5 + 3) % 7) * 0.14)
+  const wSum = weights.reduce((a, b) => a + b, 0) || 1
+  let remKej = totalKej
+  let remKas = totalKas
+  let remMen = totalMen
+
+  anchorDates.forEach((iso, idx) => {
+    const isLast = idx === anchorDates.length - 1
+    const frac = weights[idx] / wSum
+    const kej = isLast ? Math.max(0, remKej) : Math.min(remKej, Math.round(totalKej * frac))
+    const kas = isLast ? Math.max(0, remKas) : Math.min(remKas, Math.round(totalKas * frac))
+    const men = isLast ? Math.max(0, remMen) : remMen > 0 && idx === Math.floor(anchorDates.length / 2) ? 1 : 0
+    remKej = Math.max(0, remKej - kej)
+    remKas = Math.max(0, remKas - kas)
+    remMen = Math.max(0, remMen - men)
+    if (kej > 0 || kas > 0 || anchorDates.length <= 12) {
+      daily_series.push({
+        tanggal: iso,
+        kejadian: kej,
+        kasus: kas,
+        meninggal: men,
+        terpapar: Math.round(kas * 3.2),
+        rawat_inap: Math.max(0, Math.round(kas * 0.04)),
+      })
+    }
+  })
+
+  const weekMap = new Map<
+    string,
+    { year: number; week: number; week_start: string; label: string; kejadian: number; kasus: number; meninggal: number; terpapar: number }
+  >()
+  for (const d of daily_series) {
+    const dt = new Date(`${d.tanggal}T00:00:00Z`)
+    const jan1 = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1))
+    const dayOfYear = Math.floor((dt.getTime() - jan1.getTime()) / 86400000) + 1
+    const week = Math.min(52, Math.max(1, Math.ceil(dayOfYear / 7)))
+    const yr = dt.getUTCFullYear()
+    const key = `${yr}-W${String(week).padStart(2, '0')}`
+    const cur = weekMap.get(key)
+    if (cur) {
+      cur.kejadian += d.kejadian
+      cur.kasus += d.kasus
+      cur.meninggal += d.meninggal
+      cur.terpapar += d.terpapar
+    } else {
+      weekMap.set(key, {
+        year: yr,
+        week,
+        week_start: d.tanggal,
+        label: key,
+        kejadian: d.kejadian,
+        kasus: d.kasus,
+        meninggal: d.meninggal,
+        terpapar: d.terpapar,
+      })
+    }
+  }
+  const weekly_trend = Array.from(weekMap.values()).sort((a, b) =>
+    a.year === b.year ? a.week - b.week : a.year - b.year,
+  )
+
+  return { daily_series, weekly_trend }
+}
+
+export function getPreviewMbgKeracunanPayload(
+  scope?: UserRegionScope | null,
+  params?: URLSearchParams,
+) {
+  const reqProvId = Number(params?.get('province_id') || scope?.province_id || 0) || null
+  const reqKabId = Number(params?.get('kabkota_id') || scope?.kabkota_id || 0) || null
+  const reqKec = (params?.get('kecamatan') || '').trim()
+  const { from, to, ratio } = parseIsoDateRangeFactor(params?.get('from'), params?.get('to'))
+
+  const provSeedFiltered = reqProvId
+    ? PREVIEW_MBG_PROV_SEED.filter((p) => p.id === reqProvId)
+    : PREVIEW_MBG_PROV_SEED
+
+  const provRows = provSeedFiltered.map((p) => {
+    const kej = Math.max(1, Math.round(p.kejadian * ratio))
+    const kas = Math.max(kej * 12, Math.round(p.kasus * ratio))
+    const men = ratio >= 0.4 ? p.meninggal : 0
+    const terpapar = Math.round(kas * 3.1)
+    return {
+      id: p.id,
+      name: p.name,
+      parent: null as string | null,
+      kejadian: kej,
+      kasus: kas,
+      meninggal: men,
+      terpapar,
+      rawat_inap: Math.max(0, Math.round(kas * 0.035)),
+      cfr_pct: kas > 0 ? Number(((men / kas) * 100).toFixed(2)) : 0,
+      ar_pct: terpapar > 0 ? Number(((kas / terpapar) * 100).toFixed(1)) : 0,
+    }
+  })
+
+  const activeProv = reqProvId
+    ? PREVIEW_MBG_PROV_SEED.find((p) => p.id === reqProvId) || {
+        id: reqProvId,
+        code: String(reqProvId),
+        name: getPreviewProvinces().find((x) => x.id === reqProvId)?.name || `Provinsi ${reqProvId}`,
+        kejadian: 6,
+        kasus: 480,
+        meninggal: 0,
+        kabkota: 3,
+        slhsPemeriksaan: 140,
+        slhsBaik: 78,
+      }
+    : null
+
+  const kabBaseList = reqProvId
+    ? getPreviewKabkota(String(reqProvId))
+    : PREVIEW_KABKOTA.map((k) => ({
+        id: k.id,
+        province_id: k.province_id,
+        province_name: PREVIEW_MBG_PROV_SEED.find((p) => p.id === k.province_id)?.name || '',
+        name: k.name,
+      }))
+
+  const filteredKabs = reqKabId
+    ? kabBaseList.filter((k) => k.id === reqKabId)
+    : kabBaseList
+
+  const kabRows = filteredKabs.map((k, idx) => {
+    const provInfo = PREVIEW_MBG_PROV_SEED.find((p) => p.id === k.province_id)
+    const share = Math.max(0.12, 0.36 - idx * 0.045)
+    const baseKej = Math.max(1, Math.round((provInfo?.kejadian || 8) * share * ratio))
+    const baseKas = Math.max(baseKej * 18, Math.round((provInfo?.kasus || 640) * share * ratio))
+    const men = 0
+    const terpapar = Math.round(baseKas * 3.1)
+    return {
+      id: k.id,
+      name: k.name,
+      parent: provInfo?.name || k.province_name || null,
+      kejadian: baseKej,
+      kasus: baseKas,
+      meninggal: men,
+      terpapar,
+      rawat_inap: Math.max(1, Math.round(baseKas * 0.035)),
+      cfr_pct: 0,
+      ar_pct: terpapar > 0 ? Number(((baseKas / terpapar) * 100).toFixed(1)) : 0,
+    }
+  })
+
+  const kecBase = reqKabId
+    ? getPreviewKecamatan(String(reqKabId)).map((x) => ({ name: x.label, kabkota_id: reqKabId }))
+    : filteredKabs.slice(0, 6).flatMap((k) =>
+        getPreviewKecamatan(String(k.id))
+          .slice(0, 3)
+          .map((x) => ({ name: x.label, kabkota_id: k.id })),
+      )
+
+  const filteredKecs = reqKec
+    ? kecBase.filter((k) => k.name.toLowerCase() === reqKec.toLowerCase())
+    : kecBase
+
+  const kecRows = (filteredKecs.length > 0 ? filteredKecs : reqKec ? [{ name: reqKec, kabkota_id: reqKabId }] : []).map(
+    (kc, idx) => {
+      const kej = Math.max(1, Math.round((3 - (idx % 3)) * ratio))
+      const kas = Math.max(14, Math.round((48 + (idx % 4) * 19) * ratio))
+      const terpapar = Math.round(kas * 3.2)
+      return {
+        id: null as number | null,
+        name: kc.name,
+        parent:
+          filteredKabs.find((k) => k.id === kc.kabkota_id)?.name ||
+          activeProv?.name ||
+          null,
+        kejadian: kej,
+        kasus: kas,
+        meninggal: 0,
+        terpapar,
+        rawat_inap: Math.max(1, Math.round(kas * 0.04)),
+        cfr_pct: 0,
+        ar_pct: terpapar > 0 ? Number(((kas / terpapar) * 100).toFixed(1)) : 0,
+      }
+    },
+  )
+
+  const activeRows = reqKec ? kecRows : reqKabId ? kecRows : reqProvId ? kabRows : provRows
+  const totalKejadian = activeRows.reduce((a, r) => a + r.kejadian, 0)
+  const totalKasus = activeRows.reduce((a, r) => a + r.kasus, 0)
+  const totalMeninggal = activeRows.reduce((a, r) => a + r.meninggal, 0)
+  const totalTerpapar = activeRows.reduce((a, r) => a + r.terpapar, 0)
+  const rawatInap = activeRows.reduce((a, r) => a + r.rawat_inap, 0)
+  const provUnik = reqProvId ? 1 : provRows.length
+  const kabUnik = reqKabId
+    ? 1
+    : reqProvId
+    ? kabRows.length
+    : PREVIEW_MBG_PROV_SEED.reduce((a, p) => a + p.kabkota, 0)
+
+  const { daily_series, weekly_trend } = buildMbgDailyAndWeekly(
+    totalKejadian,
+    totalKasus,
+    totalMeninggal,
+    from,
+    to,
+  )
+
+  const allProvincesOpts = (scope?.province_id
+    ? PREVIEW_MBG_PROV_SEED.filter((p) => p.id === scope.province_id)
+    : PREVIEW_MBG_PROV_SEED
+  ).map((p) => ({ id: p.id, name: p.name }))
+
+  const allKabOpts = (reqProvId
+    ? getPreviewKabkota(String(reqProvId))
+    : PREVIEW_KABKOTA.map((k) => ({ id: k.id, province_id: k.province_id, name: k.name }))
+  )
+    .filter((k) => (scope?.kabkota_id ? k.id === scope.kabkota_id : true))
+    .map((k) => ({ id: k.id, province_id: k.province_id, name: k.name }))
+
   return {
     success: true,
     preview_mode: true,
     data: {
       kpis: {
         total_kejadian: totalKejadian,
-        draf: isKab || isProv ? 0 : 2,
+        draf: Math.max(0, Math.round(totalKejadian * 0.04)),
         dilaporkan: totalKejadian,
-        ditutup: isKab || isProv ? 0 : 6,
+        ditutup: Math.max(0, Math.round(totalKejadian * 0.18)),
         total_kasus: totalKasus,
         total_meninggal: totalMeninggal,
-        total_terpapar: isKab ? 180 : isProv ? 620 : 18420,
-        attack_rate_pct: 28.55,
-        cfr_pct: totalMeninggal > 0 ? 0.04 : 0,
+        total_terpapar: totalTerpapar,
+        attack_rate_pct: totalTerpapar > 0 ? Number(((totalKasus / totalTerpapar) * 100).toFixed(2)) : 0,
+        cfr_pct: totalKasus > 0 ? Number(((totalMeninggal / totalKasus) * 100).toFixed(2)) : 0,
         avg_inkubasi_jam: 4.5,
-        rawat_inap: isKab ? 3 : isProv ? 9 : 142,
-        rawat_jalan: totalKasus - (isKab ? 3 : isProv ? 9 : 142),
-        sembuh: totalKasus - totalMeninggal,
-        total_sekolah_terdampak: isKab ? 1 : isProv ? 3 : 64,
-        sppg_unik: isKab ? 1 : isProv ? 3 : 28,
+        rawat_inap: rawatInap,
+        rawat_jalan: Math.max(0, totalKasus - rawatInap),
+        sembuh: Math.max(0, totalKasus - totalMeninggal),
+        total_sekolah_terdampak: Math.max(1, Math.round(totalKejadian * 1.3)),
+        sppg_unik: Math.max(1, Math.round(totalKejadian * 0.65)),
         provinsi_unik: provUnik,
         kabkota_unik: kabUnik,
-        lab_belum: 8,
-        lab_dikirim: 14,
-        lab_hasil: 30,
-        slhs_ya: 19,
-        slhs_tidak: 33,
-        ikl_memenuhi: 22,
-        ikl_tidak_memenuhi: 30,
-        date_min: '2026-01-05',
-        date_max: '2026-12-01',
+        lab_belum: Math.round(totalKejadian * 0.15),
+        lab_dikirim: Math.round(totalKejadian * 0.25),
+        lab_hasil: Math.round(totalKejadian * 0.6),
+        slhs_ya: Math.round(totalKejadian * 0.38),
+        slhs_tidak: Math.round(totalKejadian * 0.62),
+        ikl_memenuhi: Math.round(totalKejadian * 0.44),
+        ikl_tidak_memenuhi: Math.round(totalKejadian * 0.56),
+        date_min: from,
+        date_max: to,
       },
-      weekly_trend: [],
-      daily_updates: [],
-      by_gejala: [],
-      demografi: { pria: 2610, wanita: 2649, usia: [], balita: 0, ibu_hamil: 0, ibu_menyusui: 0 },
+      weekly_trend,
+      daily_series,
+      daily_updates: daily_series.map((d) => ({
+        tanggal: d.tanggal,
+        kejadian: d.kejadian,
+        kasus: d.kasus,
+        meninggal: d.meninggal,
+        rawat_inap: d.rawat_inap,
+        rawat_jalan: Math.max(0, d.kasus - d.rawat_inap),
+        sembuh: Math.max(0, d.kasus - d.meninggal),
+      })),
+      ranking: {
+        provinsi: provRows,
+        kabkota: kabRows,
+        kecamatan: kecRows,
+      },
+      by_gejala: [
+        { nama: 'Mual / Muntah', kejadian: Math.round(totalKejadian * 0.86), jumlah_kasus: Math.round(totalKasus * 0.78), pct_kasus: 78 },
+        { nama: 'Nyeri Perut', kejadian: Math.round(totalKejadian * 0.72), jumlah_kasus: Math.round(totalKasus * 0.64), pct_kasus: 64 },
+        { nama: 'Diare', kejadian: Math.round(totalKejadian * 0.61), jumlah_kasus: Math.round(totalKasus * 0.52), pct_kasus: 52 },
+      ],
+      demografi: {
+        pria: Math.round(totalKasus * 0.49),
+        wanita: Math.max(0, totalKasus - Math.round(totalKasus * 0.49)),
+        usia: [
+          { key: 'sd', label: '6–12 th (SD)', count: Math.round(totalKasus * 0.54) },
+          { key: 'smp', label: '13–15 th (SMP)', count: Math.round(totalKasus * 0.28) },
+          { key: 'sma', label: '16–18 th (SMA)', count: Math.round(totalKasus * 0.18) },
+        ],
+        balita: 0,
+        ibu_hamil: 0,
+        ibu_menyusui: 0,
+      },
       lingkungan_sop: {
-        slhs: { ya: 19, tidak: 33, kosong: 0 },
-        ikl: { memenuhi: 22, tidak_memenuhi: 30, kosong: 0 },
+        slhs: { ya: Math.round(totalKejadian * 0.38), tidak: Math.round(totalKejadian * 0.62), kosong: 0 },
+        ikl: { memenuhi: Math.round(totalKejadian * 0.44), tidak_memenuhi: Math.round(totalKejadian * 0.56), kosong: 0 },
         sumber_air: [],
         sop_gap: [],
         faktor_risiko: [],
@@ -428,9 +755,99 @@ export function getPreviewMbgKeracunanPayload(scope?: UserRegionScope | null) {
       lab_sampel: [],
       sppg_incidents: [],
       heatmap: { weeks: [], by_province: [] },
-      map: { level: 'prov' as const, parent: null, regions: [], points: [] },
+      map: { level: reqProvId ? ('kab' as const) : ('prov' as const), parent: reqProvId, regions: [], points: [] },
       recent_incidents: [],
-      filter_options: { provinces: [], kabkota: [], sppg: [] },
+      filter_options: {
+        provinces: allProvincesOpts,
+        kabkota: allKabOpts,
+        sppg: [],
+        kecamatan: kecBase,
+      },
+    },
+  }
+}
+
+export function getPreviewMbgGiziPayload(
+  scope?: UserRegionScope | null,
+  params?: URLSearchParams,
+) {
+  const reqProvId = Number(params?.get('province_id') || scope?.province_id || 0) || null
+  const reqKabId = Number(params?.get('kabkota_id') || scope?.kabkota_id || 0) || null
+  const { from, to, ratio } = parseIsoDateRangeFactor(params?.get('from'), params?.get('to'))
+
+  const provList = reqProvId
+    ? PREVIEW_MBG_PROV_SEED.filter((p) => p.id === reqProvId)
+    : PREVIEW_MBG_PROV_SEED
+
+  const basePemeriksaan = provList.reduce((a, p) => a + p.slhsPemeriksaan, 0) || 120
+  const baseBaik = provList.reduce((a, p) => a + p.slhsBaik, 0) || 68
+  const kabScale = reqKabId ? 0.22 : 1
+
+  const totalKunjungan = Math.max(1, Math.round(basePemeriksaan * kabScale * ratio))
+  const rekap12Baik = Math.max(0, Math.min(totalKunjungan, Math.round(baseBaik * kabScale * ratio)))
+  const rekap12BelumBaik = Math.max(0, totalKunjungan - rekap12Baik)
+  const provUnik = reqProvId ? 1 : Math.min(34, provList.length)
+  const kabUnik = reqKabId
+    ? 1
+    : reqProvId
+    ? Math.max(1, getPreviewKabkota(String(reqProvId)).length)
+    : 195
+
+  return {
+    success: true,
+    preview_mode: true,
+    data: {
+      kpis: {
+        total_kunjungan: totalKunjungan,
+        dikirim: Math.round(totalKunjungan * 0.94),
+        draf: Math.max(0, totalKunjungan - Math.round(totalKunjungan * 0.94)),
+        sppg_unik: Math.max(1, Math.round(totalKunjungan * 0.42)),
+        puskesmas_unik: Math.max(1, Math.round(totalKunjungan * 0.28)),
+        provinsi_unik: provUnik,
+        kabkota_unik: kabUnik,
+        total_formulir_tersimpan: totalKunjungan * 9,
+        total_formulir_dikirim: Math.round(totalKunjungan * 8.4),
+        rekap12_baik: rekap12Baik,
+        rekap12_belum_baik: rekap12BelumBaik,
+        rekap13_baik: Math.round(rekap12Baik * 0.96),
+        rekap13_belum_baik: Math.max(0, totalKunjungan - Math.round(rekap12Baik * 0.96)),
+        avg_skor_sop: 78.4,
+        wilayah_3t_ya: Math.round(totalKunjungan * 0.11),
+        alergi_ya: Math.round(totalKunjungan * 0.06),
+        date_min: from,
+        date_max: to,
+      },
+      by_formulir: [],
+      f1_ketenagaan: {
+        total: totalKunjungan,
+        pengawas_sesuai: rekap12Baik,
+        penjamah_b1_sesuai: Math.round(totalKunjungan * 0.72),
+        pelatihan_b2_sesuai: Math.round(totalKunjungan * 0.68),
+        avg_penjamah: 8.4,
+      },
+      f2_sop: [],
+      weekly_trend: [],
+      daily_series: [],
+      temuan: [],
+      skor_distribusi: [],
+      sppg_form: [],
+      heatmap: { weeks: [], by_province: [], by_form: [] },
+      sppg_summary: [],
+      map: { level: reqProvId ? ('kab' as const) : ('prov' as const), parent: reqProvId, regions: [], points: [] },
+      recent_kunjungan: [],
+      filter_options: {
+        provinces: (scope?.province_id
+          ? PREVIEW_MBG_PROV_SEED.filter((p) => p.id === scope.province_id)
+          : PREVIEW_MBG_PROV_SEED
+        ).map((p) => ({ id: p.id, name: p.name })),
+        kabkota: (reqProvId
+          ? getPreviewKabkota(String(reqProvId))
+          : PREVIEW_KABKOTA.map((k) => ({ id: k.id, province_id: k.province_id, name: k.name }))
+        )
+          .filter((k) => (scope?.kabkota_id ? k.id === scope.kabkota_id : true))
+          .map((k) => ({ id: k.id, province_id: k.province_id, name: k.name })),
+        sppg: [],
+      },
     },
   }
 }

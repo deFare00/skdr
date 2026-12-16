@@ -9,6 +9,7 @@ import {
   getPreviewIbsDashPayload,
   getPreviewKabkota,
   getPreviewKinerjaPayload,
+  getPreviewMbgGiziPayload,
   getPreviewMbgKeracunanPayload,
   getPreviewProvinces,
   getPreviewSettingsPayload,
@@ -161,7 +162,11 @@ async function handle(
   }
 
   if (subPath === '/dasbor/mbg/keracunan') {
-    return NextResponse.json(getPreviewMbgKeracunanPayload(scope))
+    return NextResponse.json(getPreviewMbgKeracunanPayload(scope, scopedParams))
+  }
+
+  if (subPath === '/dasbor/mbg/pengawasan-gizi') {
+    return NextResponse.json(getPreviewMbgGiziPayload(scope, scopedParams))
   }
 
   if (subPath === '/dasbor/ebs-ibs/ebs') {

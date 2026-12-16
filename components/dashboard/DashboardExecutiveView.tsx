@@ -40,6 +40,7 @@ import {
 import PageHeader from '@/components/PageHeader'
 import DashboardEbsView from '@/components/dashboard/DashboardEbsView'
 import DashboardIbsView from '@/components/dashboard/DashboardIbsView'
+import DashboardMbgView from '@/components/dashboard/DashboardMbgView'
 import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
 import { TtdkBadge, TtdkButton, TtdkCard, TtdkSelectbox, TtdkText } from '@/components/ui/Satusehat'
 import { fetchKeracunanDash, type KeracunanDashData } from '@/lib/dasbor-mbg-api'
@@ -71,7 +72,7 @@ const AlertVerificationMap = dynamic(
 const QUICK_MODULE_NAV = [
   { key: 'ibs', label: 'IBS', href: '/dashboard?modul=ibs', icon: FileSpreadsheet },
   { key: 'ebs', label: 'EBS', href: '/dashboard?modul=ebs', icon: Radio },
-  { key: 'mbg', label: 'MBG', href: '/dashboard/mbg/ringkasan', icon: Utensils },
+  { key: 'mbg', label: 'MBG', href: '/dashboard?modul=mbg', icon: Utensils },
   { key: 'zoonosis', label: 'Zoonosis', href: '/dasbor/zoonosis-new', icon: Bug },
   { key: 'spasial', label: 'Pemetaan Risiko', href: '/dashboard/spasial', icon: MapPin },
 ] as const
@@ -298,6 +299,7 @@ export default function DashboardExecutiveView() {
   const activeModul = (searchParams.get('modul') || '').toLowerCase()
   const isIbsModul = activeModul === 'ibs'
   const isEbsModul = activeModul === 'ebs'
+  const isMbgModul = activeModul === 'mbg'
 
   const [data, setData] = useState<KinerjaApiResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -357,14 +359,14 @@ export default function DashboardExecutiveView() {
   }, [scopeKey])
 
   useEffect(() => {
-    if (isIbsModul || isEbsModul || authLoading) return
+    if (isIbsModul || isEbsModul || isMbgModul || authLoading) return
     fetchKinerja(selectedWeek, selectedYear)
-  }, [fetchKinerja, isIbsModul, isEbsModul, authLoading, selectedWeek, selectedYear, scopeKey])
+  }, [fetchKinerja, isIbsModul, isEbsModul, isMbgModul, authLoading, selectedWeek, selectedYear, scopeKey])
 
   useEffect(() => {
-    if (isIbsModul || isEbsModul || authLoading) return
+    if (isIbsModul || isEbsModul || isMbgModul || authLoading) return
     fetchMbgSummary()
-  }, [fetchMbgSummary, isIbsModul, isEbsModul, authLoading, scopeKey])
+  }, [fetchMbgSummary, isIbsModul, isEbsModul, isMbgModul, authLoading, scopeKey])
 
   const togglePanel = (key: string) =>
     setCollapsedPanels((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -556,6 +558,8 @@ export default function DashboardExecutiveView() {
             ? `Dashboard IBS · ${regionScopeLabel}`
             : isEbsModul
             ? `Dashboard EBS · ${regionScopeLabel}`
+            : isMbgModul
+            ? `Dashboard MBG · ${regionScopeLabel}`
             : `Ringkasan Kewaspadaan ${regionScopeLabel} · Minggu ke-${activeWeek} Tahun ${activeYear}`
         }
         title={
@@ -567,6 +571,10 @@ export default function DashboardExecutiveView() {
             ? scope
               ? `Dashboard EBS · ${scope.label}`
               : 'Dashboard EBS'
+            : isMbgModul
+            ? scope
+              ? `Dashboard MBG · ${scope.label}`
+              : 'Dashboard MBG'
             : scope
             ? `Dashboard SKDR · ${scope.label}`
             : 'Dashboard SKDR'
@@ -576,6 +584,8 @@ export default function DashboardExecutiveView() {
             ? 'Analisis tren mingguan penyakit potensial KLB berdasarkan filter penyakit, kelompok, wilayah, serta rentang tahun & minggu.'
             : isEbsModul
             ? 'Analisa Kinerja EBS (WHO 7-1-7 Framework) untuk kecepatan Deteksi (≤7 hari), Notifikasi (≤1 hari), dan Respon (≤7 hari).'
+            : isMbgModul
+            ? 'Ringkasan KPI Kerpang MBG, Rekap SLHS, serta analisis kejadian, kasus, dan kematian keracunan pangan Program MBG.'
             : scope
             ? `Pemantauan peringatan dini, verifikasi spasial, kelengkapan, dan ketepatan laporan unit pelapor wilayah ${scope.label}.`
             : 'Pemantauan peringatan dini, verifikasi spasial provinsi, kelengkapan, dan ketepatan laporan unit pelapor mingguan.'
@@ -587,7 +597,7 @@ export default function DashboardExecutiveView() {
                 Cakupan Akun: {scope.level === 'kabkota' ? `${scope.kabkota_name} (${scope.province_name})` : scope.label}
               </TtdkBadge>
             )}
-            {(isIbsModul || isEbsModul) && (
+            {(isIbsModul || isEbsModul || isMbgModul) && (
               <Link
                 href="/dashboard"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0d6b67] transition hover:underline"
@@ -603,7 +613,13 @@ export default function DashboardExecutiveView() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             {QUICK_MODULE_NAV.map((nav) => {
               const Icon = nav.icon
-              const isActive = isIbsModul ? nav.key === 'ibs' : isEbsModul ? nav.key === 'ebs' : false
+              const isActive = isIbsModul
+                ? nav.key === 'ibs'
+                : isEbsModul
+                ? nav.key === 'ebs'
+                : isMbgModul
+                ? nav.key === 'mbg'
+                : false
               return (
                 <Link key={nav.href} href={nav.href} className="inline-flex">
                   <TtdkButton
@@ -629,6 +645,8 @@ export default function DashboardExecutiveView() {
         <DashboardIbsView />
       ) : isEbsModul ? (
         <DashboardEbsView />
+      ) : isMbgModul ? (
+        <DashboardMbgView />
       ) : (
         <>
 
