@@ -213,7 +213,7 @@ async function handle(
   }
 
   if (subPath === '/analisa/opsi') {
-    return NextResponse.json(getPreviewAnalisaOpsi(scopedParams.get('kab')))
+    return NextResponse.json(getPreviewAnalisaOpsi(scopedParams.get('kab'), scopedParams.get('sumber')))
   }
 
   if (subPath === '/analisa/pivot') {

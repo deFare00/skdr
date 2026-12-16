@@ -546,13 +546,25 @@ export function getPreviewUnits(provinceId?: string | null, kabkotaId?: string |
   }))
 }
 
-export function getPreviewAnalisaOpsi(kabId?: string | null) {
-  const penyakit = FALLBACK_IBS_SEED.filter((d) => !d.is_total).map((d, idx) => ({
-    value: d.kode || `P${idx}`,
-    label: d.nama || d.nama_asli || '',
-    kasus: Math.max(0, 240 - idx * 8),
-    baris: Math.max(1, 30 - idx),
-  }))
+export function getPreviewAnalisaOpsi(kabId?: string | null, sumber?: string | null) {
+  const penyakit =
+    sumber === 'ebs'
+      ? [
+          { value: 'd41', label: 'Gigitan Hewan Penular Rabies (GHPR)', kasus: 612, baris: 280 },
+          { value: 'd18', label: 'Suspek Campak', kasus: 425, baris: 195 },
+          { value: 'd46', label: 'Diare Akut', kasus: 390, baris: 164 },
+          { value: 'd20', label: 'Suspek Dengue', kasus: 318, baris: 142 },
+          { value: 'd62', label: 'Keracunan Pangan', kasus: 245, baris: 78 },
+          { value: 'rili (penyakit serupa influenza)', label: 'ILI (Penyakit Serupa Influenza)', kasus: 194, baris: 92 },
+          { value: 'd34', label: 'Malaria', kasus: 112, baris: 48 },
+          { value: 'd26', label: 'Leptospirosis', kasus: 56, baris: 29 },
+        ]
+      : FALLBACK_IBS_SEED.filter((d) => !d.is_total).map((d, idx) => ({
+          value: d.kode || `P${idx}`,
+          label: d.nama || d.nama_asli || '',
+          kasus: Math.max(0, 240 - idx * 8),
+          baris: Math.max(1, 30 - idx),
+        }))
   const kecamatan = kabId ? getPreviewKecamatan(kabId) : []
   return {
     success: true,
@@ -739,4 +751,276 @@ export function getPreviewAnalisaDaftar(params: URLSearchParams) {
     total: rows.length,
     data: rows,
   }
+}
+
+export interface PreviewEbs717KpiBlock {
+  ok: number
+  gagal: number
+  na: number
+  belum?: number
+  pct: number | null
+  meanAll: number | null
+  meanOk: number | null
+  meanGagal: number | null
+  medianDays?: number | null
+}
+
+export interface PreviewEbs717Row {
+  key: string
+  wilayah: string
+  totalLaporan: number
+  pctDeteksi: number | null
+  pctNotifikasi: number | null
+  pctRespon: number | null
+  pctLengkap: number | null
+  t1Mean: number | null
+  t2Mean: number | null
+  t3Mean: number | null
+  responCepatCount: number
+  responLambatCount: number
+  belumResponCount: number
+  discardedCount: number
+}
+
+function seededUnit(seedStr: string): number {
+  let h = 2166136261
+  for (let i = 0; i < seedStr.length; i += 1) {
+    h ^= seedStr.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return (h >>> 0) / 4294967295
+}
+
+export function getPreviewEbs717Payload(params: URLSearchParams, scope?: UserRegionScope | null) {
+  const mode = params.get('mode') || 'minggu'
+  const tahun = Number(params.get('tahun')) || 2026
+  const minggu = Number(params.get('minggu')) || (scope ? 47 : 49)
+  const mingguAkhir = Number(params.get('minggu_akhir')) || minggu
+  const bulan = Number(params.get('bulan')) || 12
+  const t3Mode = params.get('t3_mode') || 'pe'
+  const penyakit = (params.get('penyakit') || '').trim()
+  const reqLevel = params.get('level') || (scope?.kabkota_id ? 'kabkota' : scope?.province_id ? 'provinsi' : 'nasional')
+  const provFilter = scope?.province_id ? String(scope.province_id) : (params.get('prov') || '')
+  const kabFilter = scope?.kabkota_id ? String(scope.kabkota_id) : (params.get('kab') || '')
+
+  let sw = minggu
+  let ew = minggu
+  if (mode === 'rentang') {
+    sw = Math.min(minggu, mingguAkhir)
+    ew = Math.max(minggu, mingguAkhir)
+  } else if (mode === 'bulan') {
+    sw = Math.max(1, Math.min(52, (bulan - 1) * 4 + 1))
+    ew = Math.min(getWeeksInYear(tahun), sw + 3)
+  } else if (mode === 'tahun') {
+    sw = 1
+    ew = getWeeksInYear(tahun)
+  }
+
+  const weekSpanScale = mode === 'minggu' ? 1 : mode === 'rentang' ? Math.max(1, ew - sw + 1) * 0.72 : mode === 'bulan' ? 3.2 : 18
+  const diseaseScale = penyakit ? 0.24 : 1
+  const t3BonusPct = t3Mode === 'respon_pertama' ? 6 : t3Mode === 'lab' ? -14 : 0
+  const t3MeanScale = t3Mode === 'respon_pertama' ? 0.72 : t3Mode === 'lab' ? 1.45 : 1
+
+  let regionSeeds: { key: string; wilayah: string; baseLap: number }[] = []
+  let levelLabel = 'Provinsi'
+
+  if (kabFilter || reqLevel === 'kabkota') {
+    const targetKab = kabFilter || '158'
+    levelLabel = 'Kecamatan'
+    regionSeeds = getPreviewKecamatan(targetKab).map((k, idx) => ({
+      key: k.value,
+      wilayah: k.label,
+      baseLap: Math.max(2, Math.round((8 - idx * 0.6) * weekSpanScale * diseaseScale)),
+    }))
+  } else if (provFilter || reqLevel === 'provinsi') {
+    const targetProv = provFilter || '11'
+    levelLabel = 'Kab/Kota'
+    regionSeeds = getPreviewKabkota(targetProv).map((k, idx) => ({
+      key: String(k.id),
+      wilayah: k.name,
+      baseLap: Math.max(3, Math.round((28 - idx * 3.4) * weekSpanScale * diseaseScale)),
+    }))
+  } else {
+    levelLabel = 'Provinsi'
+    regionSeeds = PREVIEW_PROVINCES.map((p, idx) => {
+      const weight = p.unitTotal > 800 ? 250 : p.unitTotal > 320 ? 155 : p.unitTotal > 180 ? 64 : 18
+      return {
+        key: String(idx + 1),
+        wilayah: p.provinsi === 'JAKARTA' ? 'DKI JAKARTA' : p.provinsi,
+        baseLap: Math.max(1, Math.round((weight * 0.85) * weekSpanScale * diseaseScale)),
+      }
+    })
+  }
+
+  let t1OkAll = 0
+  let t1GagalAll = 0
+  let t1NaAll = 0
+  let t2OkAll = 0
+  let t2GagalAll = 0
+  let t3OkAll = 0
+  let t3GagalAll = 0
+  let t3BelumAll = 0
+  let c717OkAll = 0
+  let c717GagalAll = 0
+  let t1Weighted = 0
+  let t1OkWeighted = 0
+  let t1FailWeighted = 0
+  let t2Weighted = 0
+  let t2OkWeighted = 0
+  let t2FailWeighted = 0
+  let t3Weighted = 0
+  let t3OkWeighted = 0
+  let t3FailWeighted = 0
+
+  const rows: PreviewEbs717Row[] = regionSeeds.map((reg) => {
+    const r1 = seededUnit(`${reg.wilayah}|${tahun}|${sw}|${ew}|t1|${penyakit}`)
+    const r2 = seededUnit(`${reg.wilayah}|${tahun}|${sw}|${ew}|t2|${penyakit}`)
+    const r3 = seededUnit(`${reg.wilayah}|${tahun}|${sw}|${ew}|t3|${t3Mode}`)
+
+    const total = Math.max(1, reg.baseLap)
+    const naCnt = Math.round(total * (0.08 + r1 * 0.14))
+    const t1Den = Math.max(1, total - naCnt)
+    const p1 = Math.min(100, Math.max(68, Math.round((78 + r1 * 22) * 10) / 10))
+    const t1Ok = Math.min(t1Den, Math.round((p1 / 100) * t1Den))
+    const t1Fail = Math.max(0, t1Den - t1Ok)
+
+    const p2 = Math.min(100, Math.max(15, Math.round((28 + r2 * 70) * 10) / 10))
+    const t2Ok = Math.min(total, Math.round((p2 / 100) * total))
+    const t2Fail = Math.max(0, total - t2Ok)
+
+    const belumCnt = Math.round(total * (0.42 + r3 * 0.25))
+    const t3Den = Math.max(1, total - belumCnt)
+    const p3Raw = Math.min(100, Math.max(55, 86 + t3BonusPct + (r3 - 0.3) * 20))
+    const p3 = Math.round(p3Raw * 10) / 10
+    const t3Ok = Math.min(t3Den, Math.round((p3 / 100) * t3Den))
+    const t3Fail = Math.max(0, t3Den - t3Ok)
+
+    const pComplete = Math.round(((t1Ok / t1Den) * (t2Ok / total) * (t3Ok / t3Den)) * 62 * 10) / 10
+    const completeOk = Math.min(t1Den, Math.round((pComplete / 100) * t1Den))
+    const completeFail = Math.max(0, t1Den - completeOk)
+
+    const t1Mean = Number((0.8 + (100 - p1) * 0.18 + r1 * 3.8).toFixed(1))
+    const t2Mean = Number((0.4 + (100 - p2) * 0.095 + r2 * 1.4).toFixed(1))
+    const t3Mean = Number(((0.2 + (100 - p3) * 0.06 + r3 * 0.9) * t3MeanScale).toFixed(1))
+
+    t1OkAll += t1Ok
+    t1GagalAll += t1Fail
+    t1NaAll += naCnt
+    t2OkAll += t2Ok
+    t2GagalAll += t2Fail
+    t3OkAll += t3Ok
+    t3GagalAll += t3Fail
+    t3BelumAll += belumCnt
+    c717OkAll += completeOk
+    c717GagalAll += completeFail
+
+    t1Weighted += t1Mean * t1Den
+    t1OkWeighted += Math.min(2.6, t1Mean * 0.65) * t1Ok
+    t1FailWeighted += Math.max(9.5, t1Mean * 4.4) * t1Fail
+    t2Weighted += t2Mean * total
+    t2OkWeighted += 0.4 * t2Ok
+    t2FailWeighted += Math.max(1.8, t2Mean * 1.65) * t2Fail
+    t3Weighted += t3Mean * t3Den
+    t3OkWeighted += Math.max(0.1, t3Mean * 0.7) * t3Ok
+    t3FailWeighted += Math.max(7.5, t3Mean * 3.2) * t3Fail
+
+    return {
+      key: reg.key,
+      wilayah: reg.wilayah,
+      totalLaporan: total,
+      pctDeteksi: p1,
+      pctNotifikasi: p2,
+      pctRespon: p3,
+      pctLengkap: pComplete,
+      t1Mean,
+      t2Mean,
+      t3Mean,
+      responCepatCount: t3Ok,
+      responLambatCount: t3Fail,
+      belumResponCount: belumCnt,
+      discardedCount: 0,
+    }
+  })
+
+  const totalLaporan = rows.reduce((a, r) => a + r.totalLaporan, 0)
+  const t1DenAll = t1OkAll + t1GagalAll
+  const t2DenAll = t2OkAll + t2GagalAll
+  const t3DenAll = t3OkAll + t3GagalAll
+  const c717DenAll = c717OkAll + c717GagalAll
+
+  return {
+    success: true,
+    preview_mode: true,
+    chartKind: 'duration' as const,
+    sourceLabel: 'Laporan EBS SKDR (Preview Mode · form_ebs_new)',
+    levelLabel,
+    totalLaporan,
+    kpis: {
+      deteksi: {
+        ok: t1OkAll,
+        gagal: t1GagalAll,
+        na: t1NaAll,
+        pct: t1DenAll > 0 ? Number(((t1OkAll / t1DenAll) * 100).toFixed(1)) : null,
+        meanAll: t1DenAll > 0 ? Number((t1Weighted / t1DenAll).toFixed(1)) : null,
+        meanOk: t1OkAll > 0 ? Number((t1OkWeighted / t1OkAll).toFixed(1)) : null,
+        meanGagal: t1GagalAll > 0 ? Number((t1FailWeighted / t1GagalAll).toFixed(1)) : null,
+      },
+      notifikasi: {
+        ok: t2OkAll,
+        gagal: t2GagalAll,
+        na: 0,
+        pct: t2DenAll > 0 ? Number(((t2OkAll / t2DenAll) * 100).toFixed(1)) : null,
+        meanAll: t2DenAll > 0 ? Number((t2Weighted / t2DenAll).toFixed(1)) : null,
+        meanOk: t2OkAll > 0 ? Number((t2OkWeighted / t2OkAll).toFixed(1)) : null,
+        meanGagal: t2GagalAll > 0 ? Number((t2FailWeighted / t2GagalAll).toFixed(1)) : null,
+      },
+      respons: {
+        ok: t3OkAll,
+        gagal: t3GagalAll,
+        na: 0,
+        belum: t3BelumAll,
+        pct: t3DenAll > 0 ? Number(((t3OkAll / t3DenAll) * 100).toFixed(1)) : null,
+        meanAll: t3DenAll > 0 ? Number((t3Weighted / t3DenAll).toFixed(1)) : null,
+        meanOk: t3OkAll > 0 ? Number((t3OkWeighted / t3OkAll).toFixed(1)) : null,
+        meanGagal: t3GagalAll > 0 ? Number((t3FailWeighted / t3GagalAll).toFixed(1)) : null,
+      },
+      lengkap: {
+        ok: c717OkAll,
+        gagal: c717GagalAll,
+        na: t1NaAll,
+        pct: c717DenAll > 0 ? Number(((c717OkAll / c717DenAll) * 100).toFixed(1)) : null,
+        meanAll: null,
+        meanOk: null,
+        meanGagal: null,
+      },
+    },
+    rows,
+  }
+}
+
+export function getPreviewEbs717DetailRows(wilayahName: string, penyakit?: string | null) {
+  const diseases = [
+    penyakit || 'Gigitan Hewan Penular Rabies (GHPR)',
+    'Suspek Dengue',
+    'Suspek Campak',
+    'Diare Akut',
+    'ILI (Penyakit Serupa Influenza)',
+    'Keracunan Pangan',
+  ]
+  const statuses = ['Terverifikasi', 'Dalam investigasi', 'Terverifikasi', 'Terverifikasi']
+  const responses = ['≤ 24 jam', '> 24 jam', 'Belum direspons', '≤ 24 jam']
+  return Array.from({ length: 12 }, (_, idx) => ({
+    no: `EBS-2026-${String(41200 + idx * 17)}`,
+    tanggal: `2026-12-${String(13 + (idx % 6)).padStart(2, '0')}`,
+    minggu: 'M49/26',
+    unit: idx % 3 === 0 ? `RSUD ${wilayahName}` : `PKM. ${wilayahName} ${idx + 1}`,
+    provinsi: wilayahName,
+    kabkota: wilayahName,
+    penyakit: diseases[idx % diseases.length],
+    kasus: 1 + (idx % 5),
+    kematian: 0,
+    status_rumor: statuses[idx % statuses.length],
+    respon: idx % 4 === 2 ? null : responses[idx % responses.length],
+    verif: statuses[idx % statuses.length],
+  }))
 }

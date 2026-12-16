@@ -38,6 +38,7 @@ import {
   YAxis,
 } from 'recharts'
 import PageHeader from '@/components/PageHeader'
+import DashboardEbsView from '@/components/dashboard/DashboardEbsView'
 import DashboardIbsView from '@/components/dashboard/DashboardIbsView'
 import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
 import { TtdkBadge, TtdkButton, TtdkCard, TtdkSelectbox, TtdkText } from '@/components/ui/Satusehat'
@@ -69,7 +70,7 @@ const AlertVerificationMap = dynamic(
 
 const QUICK_MODULE_NAV = [
   { key: 'ibs', label: 'IBS', href: '/dashboard?modul=ibs', icon: FileSpreadsheet },
-  { key: 'ebs', label: 'EBS', href: '/dasbor/ebs-ibs', icon: Radio },
+  { key: 'ebs', label: 'EBS', href: '/dashboard?modul=ebs', icon: Radio },
   { key: 'mbg', label: 'MBG', href: '/dashboard/mbg/ringkasan', icon: Utensils },
   { key: 'zoonosis', label: 'Zoonosis', href: '/dasbor/zoonosis-new', icon: Bug },
   { key: 'spasial', label: 'Pemetaan Risiko', href: '/dashboard/spasial', icon: MapPin },
@@ -296,6 +297,7 @@ export default function DashboardExecutiveView() {
   const searchParams = useSearchParams()
   const activeModul = (searchParams.get('modul') || '').toLowerCase()
   const isIbsModul = activeModul === 'ibs'
+  const isEbsModul = activeModul === 'ebs'
 
   const [data, setData] = useState<KinerjaApiResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -355,14 +357,14 @@ export default function DashboardExecutiveView() {
   }, [scopeKey])
 
   useEffect(() => {
-    if (isIbsModul || authLoading) return
+    if (isIbsModul || isEbsModul || authLoading) return
     fetchKinerja(selectedWeek, selectedYear)
-  }, [fetchKinerja, isIbsModul, authLoading, selectedWeek, selectedYear, scopeKey])
+  }, [fetchKinerja, isIbsModul, isEbsModul, authLoading, selectedWeek, selectedYear, scopeKey])
 
   useEffect(() => {
-    if (isIbsModul || authLoading) return
+    if (isIbsModul || isEbsModul || authLoading) return
     fetchMbgSummary()
-  }, [fetchMbgSummary, isIbsModul, authLoading, scopeKey])
+  }, [fetchMbgSummary, isIbsModul, isEbsModul, authLoading, scopeKey])
 
   const togglePanel = (key: string) =>
     setCollapsedPanels((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -552,6 +554,8 @@ export default function DashboardExecutiveView() {
         eyebrow={
           isIbsModul
             ? `Dashboard IBS · ${regionScopeLabel}`
+            : isEbsModul
+            ? `Dashboard EBS · ${regionScopeLabel}`
             : `Ringkasan Kewaspadaan ${regionScopeLabel} · Minggu ke-${activeWeek} Tahun ${activeYear}`
         }
         title={
@@ -559,6 +563,10 @@ export default function DashboardExecutiveView() {
             ? scope
               ? `Dashboard IBS · ${scope.label}`
               : 'Dashboard IBS'
+            : isEbsModul
+            ? scope
+              ? `Dashboard EBS · ${scope.label}`
+              : 'Dashboard EBS'
             : scope
             ? `Dashboard SKDR · ${scope.label}`
             : 'Dashboard SKDR'
@@ -566,6 +574,8 @@ export default function DashboardExecutiveView() {
         subtitle={
           isIbsModul
             ? 'Analisis tren mingguan penyakit potensial KLB berdasarkan filter penyakit, kelompok, wilayah, serta rentang tahun & minggu.'
+            : isEbsModul
+            ? 'Analisa Kinerja EBS (WHO 7-1-7 Framework) untuk kecepatan Deteksi (≤7 hari), Notifikasi (≤1 hari), dan Respon (≤7 hari).'
             : scope
             ? `Pemantauan peringatan dini, verifikasi spasial, kelengkapan, dan ketepatan laporan unit pelapor wilayah ${scope.label}.`
             : 'Pemantauan peringatan dini, verifikasi spasial provinsi, kelengkapan, dan ketepatan laporan unit pelapor mingguan.'
@@ -577,7 +587,7 @@ export default function DashboardExecutiveView() {
                 Cakupan Akun: {scope.level === 'kabkota' ? `${scope.kabkota_name} (${scope.province_name})` : scope.label}
               </TtdkBadge>
             )}
-            {isIbsModul && (
+            {(isIbsModul || isEbsModul) && (
               <Link
                 href="/dashboard"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0d6b67] transition hover:underline"
@@ -593,7 +603,7 @@ export default function DashboardExecutiveView() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             {QUICK_MODULE_NAV.map((nav) => {
               const Icon = nav.icon
-              const isActive = isIbsModul ? nav.key === 'ibs' : false
+              const isActive = isIbsModul ? nav.key === 'ibs' : isEbsModul ? nav.key === 'ebs' : false
               return (
                 <Link key={nav.href} href={nav.href} className="inline-flex">
                   <TtdkButton
@@ -602,7 +612,7 @@ export default function DashboardExecutiveView() {
                     appearance={isActive ? 'solid' : 'outline'}
                     size="sm"
                     rounded="lg"
-                    aria-pressed={isIbsModul && nav.key === 'ibs' ? true : undefined}
+                    aria-pressed={isActive ? true : undefined}
                     data-testid={`module-btn-${nav.key}`}
                     iconLeft={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}
                   >
@@ -617,6 +627,8 @@ export default function DashboardExecutiveView() {
 
       {isIbsModul ? (
         <DashboardIbsView />
+      ) : isEbsModul ? (
+        <DashboardEbsView />
       ) : (
         <>
 
