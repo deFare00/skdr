@@ -130,8 +130,8 @@ export default function IbsDashboardView({ onCount }: { onCount?: (n: number) =>
         level: mapLevel,
         parent: mapParent?.id,
       })
-      setData(res)
-      onCount?.(res.kpis.agregat.total_laporan + res.kpis.individu.total_laporan)
+      setData(res && typeof res === 'object' && !Array.isArray(res) && res.kpis ? res : null)
+      onCount?.((res?.kpis?.agregat?.total_laporan ?? 0) + (res?.kpis?.individu?.total_laporan ?? 0))
     } catch {
       setErr(true)
     } finally {
@@ -144,7 +144,7 @@ export default function IbsDashboardView({ onCount }: { onCount?: (n: number) =>
   }, [load, retry])
 
   const kabOpts = useMemo(() => {
-    const all = data?.filter_options.kabkota || []
+    const all = data?.filter_options?.kabkota || []
     if (!f.province_id) return all
     return all.filter((k) => String(k.province_id) === f.province_id)
   }, [data, f.province_id])
@@ -164,7 +164,7 @@ export default function IbsDashboardView({ onCount }: { onCount?: (n: number) =>
   }, [data])
 
   const pyramidData = useMemo(() => {
-    return (data?.individu_demographics.by_age_group || []).map((r) => ({
+    return (data?.individu_demographics?.by_age_group || []).map((r) => ({
       group: r.group,
       pria_neg: -r.pria,
       pria: r.pria,
@@ -239,7 +239,7 @@ export default function IbsDashboardView({ onCount }: { onCount?: (n: number) =>
               onChange={(v) => setF({ ...f, tahun: v ?? '' })}
               options={[
                 { value: '', label: 'Semua Tahun' },
-                ...(data?.filter_options.years || []).map((y) => ({ value: String(y), label: String(y) })),
+                ...(data?.filter_options?.years || []).map((y) => ({ value: String(y), label: String(y) })),
               ]}
             />
           </div>
@@ -279,7 +279,7 @@ export default function IbsDashboardView({ onCount }: { onCount?: (n: number) =>
               onChange={(v) => setF({ ...f, province_id: v ?? '', kabkota_id: '' })}
               options={[
                 { value: '', label: 'Semua Provinsi' },
-                ...(data?.filter_options.provinces || []).map((p) => ({ value: String(p.id), label: p.name })),
+                ...(data?.filter_options?.provinces || []).map((p) => ({ value: String(p.id), label: p.name })),
               ]}
             />
           </div>
@@ -307,7 +307,7 @@ export default function IbsDashboardView({ onCount }: { onCount?: (n: number) =>
               onChange={(v) => setF({ ...f, penyakit: v ?? '' })}
               options={[
                 { value: '', label: 'Semua (24 Penyakit)' },
-                ...(data?.filter_options.diseases || []).map((d) => ({ value: d.kode, label: `${d.kode_sms} — ${d.nama}` })),
+                ...(data?.filter_options?.diseases || []).map((d) => ({ value: d.kode, label: `${d.kode_sms} — ${d.nama}` })),
               ]}
             />
           </div>
@@ -320,7 +320,7 @@ export default function IbsDashboardView({ onCount }: { onCount?: (n: number) =>
               onChange={(v) => setF({ ...f, jenis_unit: v ?? '' })}
               options={[
                 { value: '', label: 'Semua Unit' },
-                ...(data?.filter_options.jenis_unit || []).map((j) => ({ value: j, label: j })),
+                ...(data?.filter_options?.jenis_unit || []).map((j) => ({ value: j, label: j })),
               ]}
             />
           </div>
@@ -334,7 +334,7 @@ export default function IbsDashboardView({ onCount }: { onCount?: (n: number) =>
           <SkeletonMap />
           <SkeletonChart />
         </div>
-      ) : data ? (
+      ) : data && data.kpis?.agregat && data.map ? (
         <>
           {/* KPIs Split Clearly: Entri Data Agregat vs Form Individu */}
           {showAgr ? (

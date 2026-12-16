@@ -467,8 +467,8 @@ export function getPreviewKabkota(provinceId?: string | null) {
     const prov = PREVIEW_PROVINCES[pid - 1]
     const pName = prov?.provinsi || `Provinsi ${pid}`
     return [
-      { id: pid * 100 + 1, province_id: pid, province_name: pName, name: `KAB. ${pName} INDUK` },
-      { id: pid * 100 + 2, province_id: pid, province_name: pName, name: `KOTA ${pName} PUSAT` },
+      { id: pid * 100 + 1, province_id: pid, province_name: pName, name: `KAB. ${pName} INDUK`, latitude: prov?.latitude ?? null, longitude: prov?.longitude ?? null },
+      { id: pid * 100 + 2, province_id: pid, province_name: pName, name: `KOTA ${pName} PUSAT`, latitude: prov?.latitude ?? null, longitude: prov?.longitude ?? null },
     ]
   }
   return list.map((k) => {
@@ -1023,4 +1023,447 @@ export function getPreviewEbs717DetailRows(wilayahName: string, penyakit?: strin
     respon: idx % 4 === 2 ? null : responses[idx % responses.length],
     verif: statuses[idx % statuses.length],
   }))
+}
+
+export function getPreviewEbsDashPayload(params: URLSearchParams, scope?: UserRegionScope | null) {
+  const provFilter = scope?.province_id ? String(scope.province_id) : (params.get('province_id') || '')
+  const kabFilter = scope?.kabkota_id ? String(scope.kabkota_id) : (params.get('kabkota_id') || '')
+  const allProvs = getPreviewProvinces()
+  const scopedProvs = scope ? allProvs.filter((p) => p.id === scope.province_id) : allProvs
+  const scopedKabs = getPreviewKabkota(provFilter || undefined)
+  const visibleKabs = scope?.kabkota_id ? scopedKabs.filter((k) => k.id === scope.kabkota_id) : scopedKabs
+  const useKabLevel = Boolean(provFilter || kabFilter || params.get('level') === 'kab')
+
+  const weeks = Array.from({ length: 8 }, (_, i) => {
+    const w = 41 + i
+    return { year: 2026, week: w, start: `2026-10-${String(4 + i * 7).padStart(2, '0')}`, label: `M${w}` }
+  })
+  const scale = kabFilter ? 0.12 : provFilter ? 0.3 : 1
+  const sc = (n: number) => Math.max(1, Math.round(n * scale))
+
+  const regionRows = (useKabLevel ? visibleKabs : scopedProvs).map((r, idx) => {
+    const base = Math.max(2, Math.round((42 - idx * 3) * scale))
+    return {
+      key: String(r.id),
+      name: r.name,
+      geo: 'code' in r ? String((r as { code?: string }).code || r.id) : String(r.id),
+      lat: typeof r.latitude === 'number' ? r.latitude : -6.2,
+      lng: typeof r.longitude === 'number' ? r.longitude : 106.8,
+      laporan: base,
+      dikirim: base,
+      draf: 0,
+      kasus: base * 3,
+      kematian: idx % 4 === 0 ? 1 : 0,
+      klb: idx % 5 === 0 ? 1 : 0,
+      spesimen: Math.round(base * 0.4),
+      unit_unik: Math.max(1, Math.round(base * 0.65)),
+    }
+  })
+
+  const totalLap = regionRows.reduce((a, b) => a + (b.laporan || 0), 0)
+  const totalKas = regionRows.reduce((a, b) => a + (b.kasus || 0), 0)
+  const totalMat = regionRows.reduce((a, b) => a + (b.kematian || 0), 0)
+
+  const diseaseSeeds = [
+    { penyakit: 'Gigitan Hewan Penular Rabies (GHPR)', laporan: sc(185), kasus: sc(240), kematian: sc(2), klb: sc(3), terverifikasi: sc(160) },
+    { penyakit: 'Suspek Dengue', laporan: sc(142), kasus: sc(412), kematian: sc(4), klb: sc(5), terverifikasi: sc(128) },
+    { penyakit: 'Suspek Campak', laporan: sc(118), kasus: sc(290), kematian: sc(1), klb: sc(4), terverifikasi: sc(104) },
+    { penyakit: 'Keracunan Pangan', laporan: sc(64), kasus: sc(480), kematian: sc(1), klb: sc(12), terverifikasi: sc(58) },
+    { penyakit: 'Diare Akut', laporan: sc(88), kasus: sc(310), kematian: 0, klb: sc(2), terverifikasi: sc(75) },
+  ]
+
+  return {
+    success: true,
+    preview_mode: true,
+    data: {
+      kpis: {
+        total_laporan: totalLap,
+        dikirim: totalLap,
+        draf: 0,
+        total_kasus: totalKas,
+        total_kematian: totalMat,
+        cfr_pct: totalKas > 0 ? Number(((totalMat / totalKas) * 100).toFixed(2)) : 0,
+        klb_ya: sc(26),
+        klb_berlangsung: sc(9),
+        klb_berakhir: sc(17),
+        spesimen_ya: sc(124),
+        lab_diperiksa: sc(112),
+        lab_positif: sc(41),
+        tatalaksana_ya: sc(310),
+        w1_ya: sc(18),
+        sk_klb_ya: sc(14),
+        tgc_ya: sc(22),
+        pfr_ya: sc(240),
+        komrisk_ya: sc(280),
+        koordinasi_ya: sc(265),
+        unit_unik: sc(198),
+        provinsi_unik: scope ? 1 : scopedProvs.length,
+        kabkota_unik: scope?.kabkota_id ? 1 : visibleKabs.length || 6,
+        date_min: '2026-01-01',
+        date_max: '2026-12-16',
+      },
+      weekly_trend: weeks.map((w, i) => ({
+        year: w.year,
+        week: w.week,
+        week_start: w.start,
+        label: w.label,
+        laporan: sc(48 + (i % 3) * 11),
+        dikirim: sc(48 + (i % 3) * 11),
+        draf: 0,
+        kasus: sc(145 + (i % 4) * 28),
+        kematian: i % 3 === 0 ? 1 : 0,
+        klb: sc(2 + (i % 2)),
+      })),
+      by_disease: diseaseSeeds,
+      by_status_kejadian: [
+        { status_kejadian: 'Terverifikasi', laporan: Math.round(totalLap * 0.72), kasus: Math.round(totalKas * 0.74), kematian: totalMat },
+        { status_kejadian: 'Dalam investigasi', laporan: Math.round(totalLap * 0.2), kasus: Math.round(totalKas * 0.2), kematian: 0 },
+        { status_kejadian: 'Discarded', laporan: Math.max(0, totalLap - Math.round(totalLap * 0.92)), kasus: Math.round(totalKas * 0.06), kematian: 0 },
+      ],
+      by_sumber_informasi: [
+        { sumber: 'Puskesmas / Fasyankes', laporan: Math.round(totalLap * 0.58), kasus: Math.round(totalKas * 0.52) },
+        { sumber: 'Rumah Sakit', laporan: Math.round(totalLap * 0.24), kasus: Math.round(totalKas * 0.26) },
+        { sumber: 'Masyarakat / Media', laporan: Math.round(totalLap * 0.18), kasus: Math.round(totalKas * 0.22) },
+      ],
+      by_jenis_unit: [
+        { jenis_unit: 'Puskesmas', laporan: Math.round(totalLap * 0.68), kasus: Math.round(totalKas * 0.65), unit_unik: sc(130) },
+        { jenis_unit: 'Rumah Sakit', laporan: Math.round(totalLap * 0.24), kasus: Math.round(totalKas * 0.28), unit_unik: sc(48) },
+        { jenis_unit: 'Klinik / PHEOC', laporan: Math.round(totalLap * 0.08), kasus: Math.round(totalKas * 0.07), unit_unik: sc(20) },
+      ],
+      by_lab_hasil: [
+        { hasil: 'Demam Dengue / DBD', laporan: sc(42), diperiksa: sc(40), positif: sc(24) },
+        { hasil: 'Campak Rubella', laporan: sc(28), diperiksa: sc(26), positif: sc(12) },
+      ],
+      by_tatalaksana: [
+        { jenis: 'Pengobatan', count: sc(240) },
+        { jenis: 'Isolasi', count: sc(78) },
+        { jenis: 'Rujukan', count: sc(54) },
+      ],
+      intervensi: [
+        { key: 'pfr', label: 'Pengendalian Faktor Risiko', ya: sc(240), tidak: sc(18), kosong: sc(12) },
+        { key: 'komrisk', label: 'Komunikasi Risiko', ya: sc(280), tidak: sc(14), kosong: sc(8) },
+        { key: 'koordinasi', label: 'Koordinasi Lintas Sektor', ya: sc(265), tidak: sc(20), kosong: sc(10) },
+      ],
+      age_sex_pyramid: [
+        { band: '1_4th', label: '1–4 Tahun', pria: sc(28), wanita: sc(24), total: sc(52) },
+        { band: '5_14th', label: '5–14 Tahun', pria: sc(46), wanita: sc(41), total: sc(87) },
+        { band: '15_44th', label: '15–44 Tahun', pria: sc(74), wanita: sc(68), total: sc(142) },
+        { band: '45_59th', label: '45–59 Tahun', pria: sc(32), wanita: sc(29), total: sc(61) },
+      ],
+      heatmap: {
+        weeks,
+        by_province: regionRows.slice(0, 8).map((r) => ({
+          id: Number(r.key) || null,
+          name: r.name,
+          values_laporan: weeks.map((_, i) => Math.max(1, Math.round(((r.laporan || 2) / 8) * (0.8 + (i % 3) * 0.2)))),
+          values_kasus: weeks.map((_, i) => Math.max(1, Math.round(((r.kasus || 4) / 8) * (0.8 + (i % 3) * 0.2)))),
+          total_laporan: r.laporan || 0,
+          total_kasus: r.kasus || 0,
+          total_kematian: r.kematian || 0,
+        })),
+        by_disease: diseaseSeeds.map((d) => ({
+          name: d.penyakit,
+          values_laporan: weeks.map((_, i) => Math.max(1, Math.round((d.laporan / 8) * (0.75 + (i % 4) * 0.15)))),
+          values_kasus: weeks.map((_, i) => Math.max(1, Math.round((d.kasus / 8) * (0.75 + (i % 4) * 0.15)))),
+          total_laporan: d.laporan,
+          total_kasus: d.kasus,
+          total_kematian: d.kematian,
+        })),
+      },
+      map: {
+        level: useKabLevel ? ('kab' as const) : ('prov' as const),
+        parent: provFilter ? Number(provFilter) : null,
+        regions: regionRows,
+        points: regionRows.slice(0, 12).map((r) => ({
+          unit_nama: `PKM. ${r.name}`,
+          jenis_unit: 'Puskesmas',
+          province_name: scope?.province_name || r.name,
+          kabkota_name: r.name,
+          lat: r.lat ?? -6.2,
+          lng: r.lng ?? 106.8,
+          coord_source: 'preview',
+          laporan: r.laporan,
+          kasus: r.kasus,
+          kematian: r.kematian,
+          klb: r.klb,
+          last_date: '2026-12-14',
+        })),
+      },
+      recent_reports: getPreviewEbs717DetailRows(scope?.label || 'DKI Jakarta').map((row, idx) => ({
+        id: idx + 1,
+        no_laporan: row.no,
+        status: 'dikirim',
+        tgl_laporan: row.tanggal,
+        tgl_rumor: row.tanggal,
+        penyakit_rumor: row.penyakit,
+        penyakit_terverifikasi: row.penyakit,
+        status_kejadian: row.status_rumor,
+        province_name: row.provinsi,
+        kabkota_name: row.kabkota,
+        unit_nama: row.unit,
+        jenis_unit: 'Puskesmas',
+        jml_kasus: row.kasus,
+        jml_kematian: row.kematian,
+        klb: idx % 4 === 0 ? 'Ya' : 'Tidak',
+        klb_status: idx % 4 === 0 ? 'Masih Berlangsung' : null,
+        spesimen: 'Ya',
+      })),
+      filter_options: {
+        provinces: scopedProvs.map((p) => ({ id: p.id, name: p.name })),
+        kabkota: visibleKabs.map((k) => ({ id: k.id, province_id: k.province_id, name: k.name })),
+        penyakit: diseaseSeeds.map((d) => d.penyakit),
+        jenis_unit: ['Puskesmas', 'Rumah Sakit', 'Klinik'],
+        status_kejadian: ['Terverifikasi', 'Dalam investigasi', 'Discarded'],
+        date_min: '2026-01-01',
+        date_max: '2026-12-16',
+      },
+    },
+  }
+}
+
+export function getPreviewIbsDashPayload(params: URLSearchParams, scope?: UserRegionScope | null) {
+  const provFilter = scope?.province_id ? String(scope.province_id) : (params.get('province_id') || '')
+  const kabFilter = scope?.kabkota_id ? String(scope.kabkota_id) : (params.get('kabkota_id') || '')
+  const allProvs = getPreviewProvinces()
+  const scopedProvs = scope ? allProvs.filter((p) => p.id === scope.province_id) : allProvs
+  const scopedKabs = getPreviewKabkota(provFilter || undefined)
+  const visibleKabs = scope?.kabkota_id ? scopedKabs.filter((k) => k.id === scope.kabkota_id) : scopedKabs
+  const useKabLevel = Boolean(provFilter || kabFilter || params.get('level') === 'kab')
+  const scale = kabFilter ? 0.14 : provFilter ? 0.35 : 1
+  const sc = (n: number) => Math.max(1, Math.round(n * scale))
+
+  const weeks = Array.from({ length: 8 }, (_, i) => {
+    const w = 41 + i
+    return { year: 2026, week: w, start: `2026-10-${String(4 + i * 7).padStart(2, '0')}`, label: `M${w}` }
+  })
+
+  const regionRows = (useKabLevel ? visibleKabs : scopedProvs).map((r, idx) => {
+    const lap = sc(Math.max(4, 34 - idx * 2))
+    return {
+      key: String(r.id),
+      name: r.name,
+      geo: 'code' in r ? String((r as { code?: string }).code || r.id) : String(r.id),
+      lat: typeof r.latitude === 'number' ? r.latitude : -6.2,
+      lng: typeof r.longitude === 'number' ? r.longitude : 106.8,
+      agregat_laporan: lap,
+      agregat_kasus: lap * 12,
+      agregat_kematian: idx % 6 === 0 ? 1 : 0,
+      agregat_lab: sc(8),
+      agregat_kunjungan: lap * 65,
+      individu_pasien: sc(Math.max(2, 14 - idx)),
+      individu_meninggal: 0,
+      unit_unik: Math.max(1, Math.round(lap * 0.7)),
+    }
+  })
+
+  const diseasesSeed = FALLBACK_IBS_SEED.filter((d) => !d.is_total).slice(0, 12).map((d, idx) => ({
+    kode: String(d.kode || `P${idx}`),
+    kode_sms: String(d.kode_sms || 'A'),
+    nama: String(d.nama || d.nama_asli || ''),
+    agregat_kasus: sc(Math.max(20, 420 - idx * 32)),
+    agregat_kematian: idx % 5 === 0 ? 1 : 0,
+    agregat_lab: sc(Math.max(2, 18 - idx)),
+    agregat_laporan_terisi: sc(45),
+    individu_pasien: sc(Math.max(2, 24 - idx * 2)),
+    individu_meninggal: 0,
+  }))
+
+  const totAgrLap = regionRows.reduce((a, r) => a + (r.agregat_laporan || 0), 0)
+  const totAgrKas = regionRows.reduce((a, r) => a + (r.agregat_kasus || 0), 0)
+  const totAgrKunj = regionRows.reduce((a, r) => a + (r.agregat_kunjungan || 0), 0)
+  const totInd = regionRows.reduce((a, r) => a + (r.individu_pasien || 0), 0)
+
+  return {
+    success: true,
+    preview_mode: true,
+    data: {
+      kpis: {
+        agregat: {
+          total_laporan: totAgrLap,
+          dikirim: totAgrLap,
+          draf: 0,
+          total_kasus: totAgrKas,
+          total_kematian: sc(4),
+          total_lab: sc(36),
+          total_kunjungan: totAgrKunj,
+          cfr_pct: totAgrKas > 0 ? Number(((sc(4) / totAgrKas) * 100).toFixed(2)) : 0,
+          proporsi_kunjungan_pct: totAgrKunj > 0 ? Number(((totAgrKas / totAgrKunj) * 100).toFixed(2)) : 0,
+          nihil_count: sc(12),
+          unit_unik: sc(240),
+          provinsi_unik: scope ? 1 : scopedProvs.length,
+          kabkota_unik: scope?.kabkota_id ? 1 : visibleKabs.length || 6,
+        },
+        individu: {
+          total_laporan: totInd,
+          dikirim: totInd,
+          draf: 0,
+          pria: Math.round(totInd * 0.52),
+          wanita: Math.max(0, totInd - Math.round(totInd * 0.52)),
+          meninggal: 0,
+          dalam_perawatan: sc(14),
+          sakit: Math.round(totInd * 0.45),
+          sehat: Math.round(totInd * 0.45),
+          dengan_vital: Math.round(totInd * 0.8),
+          dengan_soap: Math.round(totInd * 0.72),
+          unit_unik: sc(48),
+          provinsi_unik: scope ? 1 : scopedProvs.length,
+          kabkota_unik: scope?.kabkota_id ? 1 : visibleKabs.length || 6,
+        },
+      },
+      weekly_trend: weeks.map((w, i) => ({
+        tahun: w.year,
+        minggu: w.week,
+        week_start: w.start,
+        label: w.label,
+        agregat_laporan: sc(80 + (i % 3) * 12),
+        agregat_kasus: sc(960 + (i % 4) * 140),
+        agregat_kematian: 0,
+        agregat_lab: sc(6),
+        agregat_kunjungan: sc(6400),
+        individu_pasien: sc(24 + (i % 3) * 5),
+        individu_meninggal: 0,
+      })),
+      by_disease: diseasesSeed,
+      individu_demographics: {
+        by_kelamin: [
+          { label: 'Laki-laki', count: Math.round(totInd * 0.52) },
+          { label: 'Perempuan', count: Math.max(0, totInd - Math.round(totInd * 0.52)) },
+        ],
+        by_status_akhir: [
+          { label: 'Sembuh / Sehat', count: Math.round(totInd * 0.5) },
+          { label: 'Masih Sakit / Rawat Jalan', count: Math.round(totInd * 0.4) },
+          { label: 'Dalam Perawatan', count: Math.round(totInd * 0.1) },
+        ],
+        by_age_group: [
+          { group: '1–4 th', pria: sc(12), wanita: sc(10), total: sc(22) },
+          { group: '5–14 th', pria: sc(18), wanita: sc(16), total: sc(34) },
+          { group: '15–44 th', pria: sc(24), wanita: sc(22), total: sc(46) },
+        ],
+        by_pekerjaan: [
+          { label: 'Pelajar / Mahasiswa', count: sc(36) },
+          { label: 'Karyawan Swasta', count: sc(24) },
+          { label: 'Ibu Rumah Tangga', count: sc(18) },
+        ],
+        by_status_imunisasi: [
+          { label: 'Lengkap', count: sc(52) },
+          { label: 'Tidak Lengkap / Tidak Diketahui', count: sc(28) },
+        ],
+        by_imt_kategori: [
+          { kategori: 'Normal', count: sc(45) },
+          { kategori: 'Gemuk / Obesitas', count: sc(18) },
+        ],
+        vital_summary: {
+          tinggi: { count: sc(48), avg: 161.4, min: 92, max: 182 },
+          berat: { count: sc(48), avg: 56.2, min: 13, max: 88 },
+          imt: { count: sc(48), avg: 21.8, min: 15.2, max: 29.4 },
+          suhu: { count: sc(48), avg: 37.6, min: 36.2, max: 39.4 },
+          sistole: { count: sc(38), avg: 118, min: 90, max: 145 },
+          diastole: { count: sc(38), avg: 78, min: 60, max: 95 },
+        },
+      },
+      by_jenis_unit: [
+        { jenis_unit: 'Puskesmas', agregat_laporan: Math.round(totAgrLap * 0.72), agregat_kasus: Math.round(totAgrKas * 0.7), individu_pasien: Math.round(totInd * 0.65) },
+        { jenis_unit: 'Rumah Sakit', agregat_laporan: Math.round(totAgrLap * 0.2), agregat_kasus: Math.round(totAgrKas * 0.24), individu_pasien: Math.round(totInd * 0.35) },
+      ],
+      by_kelompok: [
+        { kelompok: 'Pemerintah', laporan: Math.round(totAgrLap * 0.85), kasus: Math.round(totAgrKas * 0.84) },
+        { kelompok: 'Swasta', laporan: Math.max(1, Math.round(totAgrLap * 0.15)), kasus: Math.round(totAgrKas * 0.16) },
+      ],
+      top_units: regionRows.slice(0, 6).map((r) => ({
+        unit_nama: `PKM. ${r.name}`,
+        jenis_unit: 'Puskesmas',
+        province_name: scope?.province_name || r.name,
+        kabkota_name: r.name,
+        agregat_laporan: r.agregat_laporan || 0,
+        agregat_kasus: r.agregat_kasus || 0,
+        agregat_kunjungan: r.agregat_kunjungan || 0,
+        individu_pasien: r.individu_pasien || 0,
+      })),
+      heatmap: {
+        weeks,
+        by_province: regionRows.slice(0, 8).map((r) => ({
+          id: Number(r.key) || null,
+          name: r.name,
+          values_agregat_kasus: weeks.map((_, i) => Math.max(1, Math.round(((r.agregat_kasus || 10) / 8) * (0.8 + (i % 3) * 0.15)))),
+          values_agregat_laporan: weeks.map(() => Math.max(1, Math.round((r.agregat_laporan || 4) / 8))),
+          values_individu_pasien: weeks.map(() => Math.max(1, Math.round((r.individu_pasien || 2) / 8))),
+          total_agregat_laporan: r.agregat_laporan || 0,
+          total_agregat_kasus: r.agregat_kasus || 0,
+          total_individu_pasien: r.individu_pasien || 0,
+        })),
+        by_disease: diseasesSeed.slice(0, 8).map((d) => ({
+          kode: d.kode,
+          kode_sms: d.kode_sms,
+          name: d.nama,
+          values_agregat_kasus: weeks.map((_, i) => Math.max(1, Math.round((d.agregat_kasus / 8) * (0.8 + (i % 3) * 0.15)))),
+          values_individu_pasien: weeks.map(() => Math.max(1, Math.round(d.individu_pasien / 8))),
+          total_agregat_kasus: d.agregat_kasus,
+          total_individu_pasien: d.individu_pasien,
+        })),
+      },
+      map: {
+        level: useKabLevel ? ('kab' as const) : ('prov' as const),
+        parent: provFilter ? Number(provFilter) : null,
+        regions: regionRows,
+        points: regionRows.slice(0, 10).map((r) => ({
+          unit_nama: `PKM. ${r.name}`,
+          jenis_unit: 'Puskesmas',
+          province_name: scope?.province_name || r.name,
+          kabkota_name: r.name,
+          lat: r.lat ?? -6.2,
+          lng: r.lng ?? 106.8,
+          coord_source: 'preview',
+          agregat_laporan: r.agregat_laporan,
+          agregat_kasus: r.agregat_kasus,
+          agregat_kematian: r.agregat_kematian,
+          individu_pasien: r.individu_pasien,
+          last_periode: 'M48/2026',
+        })),
+      },
+      recent_agregat: regionRows.slice(0, 6).map((r, idx) => ({
+        id: idx + 1,
+        no_laporan: `IBS-2026-${String(1200 + idx)}`,
+        status: 'dikirim',
+        tahun: 2026,
+        minggu: 48,
+        province_name: scope?.province_name || r.name,
+        kabkota_name: r.name,
+        unit_nama: `PKM. ${r.name}`,
+        jenis_unit: 'Puskesmas',
+        kelompok: 'Pemerintah',
+        total_kasus: r.agregat_kasus || 0,
+        total_kematian: r.agregat_kematian || 0,
+        total_lab: r.agregat_lab || 0,
+        total_kunjungan: r.agregat_kunjungan || 0,
+      })),
+      recent_individu: regionRows.slice(0, 5).map((r, idx) => ({
+        id: idx + 1,
+        no_laporan: `IND-2026-${String(420 + idx)}`,
+        status: 'dikirim',
+        tahun: 2026,
+        minggu: 48,
+        tgl_periksa: '2026-12-01',
+        penyakit_kode: '01AWD',
+        penyakit_label: 'Diare Akut',
+        kelamin: idx % 2 === 0 ? 'L' : 'P',
+        umur: `${18 + idx * 4} th`,
+        status_akhir: 'Sembuh',
+        diagnosa: 'Diare Akut',
+        province_name: scope?.province_name || r.name,
+        kabkota_name: r.name,
+        unit_nama: `PKM. ${r.name}`,
+      })),
+      filter_options: {
+        years: [2024, 2025, 2026],
+        provinces: scopedProvs.map((p) => ({ id: p.id, name: p.name })),
+        kabkota: visibleKabs.map((k) => ({ id: k.id, province_id: k.province_id, name: k.name })),
+        diseases: FALLBACK_IBS_SEED.filter((d) => !d.is_total).map((d) => ({
+          kode: String(d.kode || ''),
+          kode_sms: String(d.kode_sms || ''),
+          nama: String(d.nama || d.nama_asli || ''),
+        })),
+        jenis_unit: ['Puskesmas', 'Rumah Sakit', 'Klinik'],
+      },
+    },
+  }
 }

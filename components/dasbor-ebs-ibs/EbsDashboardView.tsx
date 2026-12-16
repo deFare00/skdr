@@ -110,8 +110,8 @@ export default function EbsDashboardView({ onCount }: { onCount?: (n: number) =>
         level: mapLevel,
         parent: mapParent?.id,
       })
-      setData(res)
-      onCount?.(res.kpis.total_laporan)
+      setData(res && typeof res === 'object' && !Array.isArray(res) && res.kpis ? res : null)
+      onCount?.(res?.kpis?.total_laporan ?? 0)
     } catch {
       setErr(true)
     } finally {
@@ -124,7 +124,7 @@ export default function EbsDashboardView({ onCount }: { onCount?: (n: number) =>
   }, [load, retry])
 
   const kabOpts = useMemo(() => {
-    const all = data?.filter_options.kabkota || []
+    const all = data?.filter_options?.kabkota || []
     if (!f.province_id) return all
     return all.filter((k) => String(k.province_id) === f.province_id)
   }, [data, f.province_id])
@@ -158,7 +158,7 @@ export default function EbsDashboardView({ onCount }: { onCount?: (n: number) =>
             <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
               Filter Transaksi Form Laporan EBS
             </span>
-            {data?.kpis.date_min && data?.kpis.date_max ? (
+            {data?.kpis?.date_min && data?.kpis?.date_max ? (
               <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800">
                 Rentang data: {data.kpis.date_min} s.d. {data.kpis.date_max}
               </span>
@@ -222,7 +222,7 @@ export default function EbsDashboardView({ onCount }: { onCount?: (n: number) =>
               onChange={(v) => setF({ ...f, province_id: v ?? '', kabkota_id: '' })}
               options={[
                 { value: '', label: 'Semua Provinsi' },
-                ...(data?.filter_options.provinces || []).map((p) => ({ value: String(p.id), label: p.name })),
+                ...(data?.filter_options?.provinces || []).map((p) => ({ value: String(p.id), label: p.name })),
               ]}
             />
           </div>
@@ -250,7 +250,7 @@ export default function EbsDashboardView({ onCount }: { onCount?: (n: number) =>
               onChange={(v) => setF({ ...f, penyakit: v ?? '' })}
               options={[
                 { value: '', label: 'Semua Penyakit' },
-                ...(data?.filter_options.penyakit || []).map((p) => ({ value: p, label: p })),
+                ...(data?.filter_options?.penyakit || []).map((p) => ({ value: p, label: p })),
               ]}
             />
           </div>
@@ -263,7 +263,7 @@ export default function EbsDashboardView({ onCount }: { onCount?: (n: number) =>
               onChange={(v) => setF({ ...f, jenis_unit: v ?? '' })}
               options={[
                 { value: '', label: 'Semua Unit' },
-                ...(data?.filter_options.jenis_unit || []).map((j) => ({ value: j, label: j })),
+                ...(data?.filter_options?.jenis_unit || []).map((j) => ({ value: j, label: j })),
               ]}
             />
           </div>
@@ -276,7 +276,7 @@ export default function EbsDashboardView({ onCount }: { onCount?: (n: number) =>
               onChange={(v) => setF({ ...f, status_kejadian: v ?? '' })}
               options={[
                 { value: '', label: 'Semua Status Kejadian' },
-                ...(data?.filter_options.status_kejadian || []).map((s) => ({ value: s, label: s })),
+                ...(data?.filter_options?.status_kejadian || []).map((s) => ({ value: s, label: s })),
               ]}
             />
           </div>
@@ -304,7 +304,7 @@ export default function EbsDashboardView({ onCount }: { onCount?: (n: number) =>
           <SkeletonMap />
           <SkeletonChart />
         </div>
-      ) : data ? (
+      ) : data && data.kpis && data.map ? (
         <>
           {/* KPI Summary Cards */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">

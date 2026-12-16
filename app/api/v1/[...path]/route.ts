@@ -5,6 +5,8 @@ import {
   getPreviewAnalisaOpsi,
   getPreviewAnalisaPivot,
   getPreviewDiseases,
+  getPreviewEbsDashPayload,
+  getPreviewIbsDashPayload,
   getPreviewKabkota,
   getPreviewKinerjaPayload,
   getPreviewMbgKeracunanPayload,
@@ -160,6 +162,14 @@ async function handle(
 
   if (subPath === '/dasbor/mbg/keracunan') {
     return NextResponse.json(getPreviewMbgKeracunanPayload(scope))
+  }
+
+  if (subPath === '/dasbor/ebs-ibs/ebs') {
+    return NextResponse.json(getPreviewEbsDashPayload(scopedParams, scope))
+  }
+
+  if (subPath === '/dasbor/ebs-ibs/ibs') {
+    return NextResponse.json(getPreviewIbsDashPayload(scopedParams, scope))
   }
 
   if (subPath === '/master/diseases' || subPath === '/admin/master/diseases') {

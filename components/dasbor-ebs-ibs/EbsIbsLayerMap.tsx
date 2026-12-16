@@ -605,7 +605,7 @@ export default function EbsIbsLayerMap({
             const name = String(feat.get('name') || code)
             const r = styleCtx.current.byGeo.get(code)
             const v = r ? Number((r as Record<string, unknown>)[styleCtx.current.metric] ?? 0) : null
-            const lbl = MODE_CFG[styleCtx.current.mode]?.metrics.find((x) => x.key === styleCtx.current.metric)?.label || ''
+            const lbl = MODE_CFG[styleCtx.current.mode]?.metrics?.find((x) => x.key === styleCtx.current.metric)?.label || ''
             found = {
               text: `${name}: ${v === null ? 'Tidak ada data' : styleCtx.current.metric === 'avg_skor' ? `${v.toFixed(1)} skor` : styleCtx.current.metric === 'cfr' ? `${v.toFixed(1)}%` : nf(v)} (${lbl})`,
             }

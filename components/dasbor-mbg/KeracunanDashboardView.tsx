@@ -340,11 +340,11 @@ export default function KeracunanDashboardView({
               desc="Sampel dengan hasil positif laboratorium (konfirmasi etiologi) dan menu tersaji saat kejadian."
               testId="panel-pangan"
             >
-              {!(data.pangan?.sampel_positif.length || data.pangan?.menu.length) ? (
+              {!(data.pangan?.sampel_positif?.length || data.pangan?.menu?.length) ? (
                 <EmptyBox msg="Belum ada isian menu atau hasil sampel pangan." />
               ) : (
                 <div className="space-y-3 text-xs">
-                  {data.pangan?.sampel_positif.length ? (
+                  {data.pangan?.sampel_positif?.length ? (
                     <div>
                       <div className="mb-1 text-[10.5px] font-extrabold uppercase tracking-wider text-red-700">
                         Sampel Terkonfirmasi Positif Lab
@@ -363,7 +363,7 @@ export default function KeracunanDashboardView({
                       </div>
                     </div>
                   ) : null}
-                  {data.pangan?.menu.length ? (
+                  {data.pangan?.menu?.length ? (
                     <div>
                       <div className="mb-1 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
                         Komponen Menu Tersaji Saat Insiden
