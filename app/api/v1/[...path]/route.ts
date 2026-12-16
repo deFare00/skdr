@@ -15,6 +15,7 @@ import {
   getPreviewSettingsPayload,
   getPreviewUnits,
 } from '@/lib/preview-data'
+import { getPreviewZoonosisNewPayload } from '@/lib/preview-zoonosis'
 import {
   getPreviewUserFromRequest,
   getRealBackendUrl,
@@ -175,6 +176,10 @@ async function handle(
 
   if (subPath === '/dasbor/ebs-ibs/ibs') {
     return NextResponse.json(getPreviewIbsDashPayload(scopedParams, scope))
+  }
+
+  if (subPath.startsWith('/zoonosis-new/')) {
+    return NextResponse.json(getPreviewZoonosisNewPayload(subPath, scopedParams, scope))
   }
 
   if (subPath === '/master/diseases' || subPath === '/admin/master/diseases') {

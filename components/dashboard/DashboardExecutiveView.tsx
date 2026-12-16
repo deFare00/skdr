@@ -41,6 +41,7 @@ import PageHeader from '@/components/PageHeader'
 import DashboardEbsView from '@/components/dashboard/DashboardEbsView'
 import DashboardIbsView from '@/components/dashboard/DashboardIbsView'
 import DashboardMbgView from '@/components/dashboard/DashboardMbgView'
+import DashboardZoonosisView from '@/components/dashboard/DashboardZoonosisView'
 import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
 import { TtdkBadge, TtdkButton, TtdkCard, TtdkSelectbox, TtdkText } from '@/components/ui/Satusehat'
 import { fetchKeracunanDash, type KeracunanDashData } from '@/lib/dasbor-mbg-api'
@@ -73,7 +74,7 @@ const QUICK_MODULE_NAV = [
   { key: 'ibs', label: 'IBS', href: '/dashboard?modul=ibs', icon: FileSpreadsheet },
   { key: 'ebs', label: 'EBS', href: '/dashboard?modul=ebs', icon: Radio },
   { key: 'mbg', label: 'MBG', href: '/dashboard?modul=mbg', icon: Utensils },
-  { key: 'zoonosis', label: 'Zoonosis', href: '/dasbor/zoonosis-new', icon: Bug },
+  { key: 'zoonosis', label: 'Zoonosis', href: '/dashboard?modul=zoonosis', icon: Bug },
   { key: 'spasial', label: 'Pemetaan Risiko', href: '/dashboard/spasial', icon: MapPin },
 ] as const
 
@@ -300,6 +301,7 @@ export default function DashboardExecutiveView() {
   const isIbsModul = activeModul === 'ibs'
   const isEbsModul = activeModul === 'ebs'
   const isMbgModul = activeModul === 'mbg'
+  const isZoonosisModul = activeModul === 'zoonosis'
 
   const [data, setData] = useState<KinerjaApiResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -359,14 +361,14 @@ export default function DashboardExecutiveView() {
   }, [scopeKey])
 
   useEffect(() => {
-    if (isIbsModul || isEbsModul || isMbgModul || authLoading) return
+    if (isIbsModul || isEbsModul || isMbgModul || isZoonosisModul || authLoading) return
     fetchKinerja(selectedWeek, selectedYear)
-  }, [fetchKinerja, isIbsModul, isEbsModul, isMbgModul, authLoading, selectedWeek, selectedYear, scopeKey])
+  }, [fetchKinerja, isIbsModul, isEbsModul, isMbgModul, isZoonosisModul, authLoading, selectedWeek, selectedYear, scopeKey])
 
   useEffect(() => {
-    if (isIbsModul || isEbsModul || isMbgModul || authLoading) return
+    if (isIbsModul || isEbsModul || isMbgModul || isZoonosisModul || authLoading) return
     fetchMbgSummary()
-  }, [fetchMbgSummary, isIbsModul, isEbsModul, isMbgModul, authLoading, scopeKey])
+  }, [fetchMbgSummary, isIbsModul, isEbsModul, isMbgModul, isZoonosisModul, authLoading, scopeKey])
 
   const togglePanel = (key: string) =>
     setCollapsedPanels((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -560,6 +562,8 @@ export default function DashboardExecutiveView() {
             ? `Dashboard EBS · ${regionScopeLabel}`
             : isMbgModul
             ? `Dashboard MBG · ${regionScopeLabel}`
+            : isZoonosisModul
+            ? `Dashboard Zoonosis · ${regionScopeLabel}`
             : `Ringkasan Kewaspadaan ${regionScopeLabel} · Minggu ke-${activeWeek} Tahun ${activeYear}`
         }
         title={
@@ -575,6 +579,10 @@ export default function DashboardExecutiveView() {
             ? scope
               ? `Dashboard MBG · ${scope.label}`
               : 'Dashboard MBG'
+            : isZoonosisModul
+            ? scope
+              ? `Dashboard Zoonosis · ${scope.label}`
+              : 'Dashboard Zoonosis'
             : scope
             ? `Dashboard SKDR · ${scope.label}`
             : 'Dashboard SKDR'
@@ -586,6 +594,8 @@ export default function DashboardExecutiveView() {
             ? 'Analisa Kinerja EBS (WHO 7-1-7 Framework) untuk kecepatan Deteksi (≤7 hari), Notifikasi (≤1 hari), dan Respon (≤7 hari).'
             : isMbgModul
             ? 'Ringkasan KPI Kerpang MBG, Rekap SLHS, serta analisis kejadian, kasus, dan kematian keracunan pangan Program MBG.'
+            : isZoonosisModul
+            ? 'Rabies · Flu Burung · Antraks · Leptospirosis — ringkasan kasus, CFR, kelengkapan Form PE, laboratorium, ketepatan respons 7-1-7, tren, peta sebaran, dan klaster.'
             : scope
             ? `Pemantauan peringatan dini, verifikasi spasial, kelengkapan, dan ketepatan laporan unit pelapor wilayah ${scope.label}.`
             : 'Pemantauan peringatan dini, verifikasi spasial provinsi, kelengkapan, dan ketepatan laporan unit pelapor mingguan.'
@@ -597,7 +607,7 @@ export default function DashboardExecutiveView() {
                 Cakupan Akun: {scope.level === 'kabkota' ? `${scope.kabkota_name} (${scope.province_name})` : scope.label}
               </TtdkBadge>
             )}
-            {(isIbsModul || isEbsModul || isMbgModul) && (
+            {(isIbsModul || isEbsModul || isMbgModul || isZoonosisModul) && (
               <Link
                 href="/dashboard"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0d6b67] transition hover:underline"
@@ -619,6 +629,8 @@ export default function DashboardExecutiveView() {
                 ? nav.key === 'ebs'
                 : isMbgModul
                 ? nav.key === 'mbg'
+                : isZoonosisModul
+                ? nav.key === 'zoonosis'
                 : false
               return (
                 <Link key={nav.href} href={nav.href} className="inline-flex">
@@ -647,6 +659,8 @@ export default function DashboardExecutiveView() {
         <DashboardEbsView />
       ) : isMbgModul ? (
         <DashboardMbgView />
+      ) : isZoonosisModul ? (
+        <DashboardZoonosisView />
       ) : (
         <>
 

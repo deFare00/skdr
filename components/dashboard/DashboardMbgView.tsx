@@ -1356,16 +1356,16 @@ export default function DashboardMbgView() {
               </div>
 
               {/* Filter Actions */}
-              <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5 border-t border-[#e4e5e7] pt-4">
+              <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[#e4e5e7] pt-3.5">
                 <TtdkButton
                   type="button"
                   variant="neutral"
                   appearance="outline"
-                  size="md"
+                  size="sm"
                   rounded="md"
                   onClick={handleReset}
                   data-testid="mbg-filter-reset"
-                  iconLeft={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
+                  iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
                 >
                   Reset
                 </TtdkButton>
@@ -1373,12 +1373,12 @@ export default function DashboardMbgView() {
                   type="button"
                   variant="primary"
                   appearance="solid"
-                  size="md"
+                  size="sm"
                   rounded="md"
                   onClick={handleApply}
                   loading={kerLoading}
                   data-testid="mbg-filter-apply"
-                  iconLeft={<Play className="h-4 w-4" aria-hidden="true" />}
+                  iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
                 >
                   Proses
                 </TtdkButton>
