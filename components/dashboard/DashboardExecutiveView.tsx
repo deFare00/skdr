@@ -795,11 +795,11 @@ export default function DashboardExecutiveView() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* 1. Top-Left: Peringatan Dini */}
+          {/* 1. Top-Left: Peringatan Dini (Full Width) */}
           <TtdkCard
             variant="bordered"
             rounded="md"
-            className="border-t-2 border-t-[#1e81e8] p-5"
+            className="border-t-2 border-t-[#1e81e8] p-5 lg:col-span-2"
             data-testid="panel-peringatan-dini"
           >
             <PanelHeader
@@ -870,11 +870,11 @@ export default function DashboardExecutiveView() {
             )}
           </TtdkCard>
 
-          {/* 2. Top-Right: Update Hasil Verifikasi Peringatan Dini */}
+          {/* 2. Top-Right: Update Hasil Verifikasi Peringatan Dini (Full Width) */}
           <TtdkCard
             variant="bordered"
             rounded="md"
-            className="border-t-2 border-t-[#16b3ac] p-5"
+            className="border-t-2 border-t-[#16b3ac] p-5 lg:col-span-2"
             data-testid="panel-peta-verifikasi"
           >
             <PanelHeader
@@ -912,6 +912,7 @@ export default function DashboardExecutiveView() {
                   focusCenter={scope?.mapCenter}
                   focusZoom={scope?.mapZoom}
                   entityLabel={scope?.level === 'kabkota' ? 'kecamatan' : scope?.level === 'provinsi' ? 'kab/kota' : 'provinsi'}
+                  height={510}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#62686f]">
                   <span>Klik titik klaster untuk memperbesar sebaran wilayah.</span>

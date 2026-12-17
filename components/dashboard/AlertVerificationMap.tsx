@@ -41,6 +41,7 @@ export default function AlertVerificationMap({
   focusCenter,
   focusZoom,
   entityLabel,
+  height = 340,
 }: {
   points: PetaVerifikasiItem[]
   selectedProv: string | null
@@ -48,6 +49,7 @@ export default function AlertVerificationMap({
   focusCenter?: [number, number]
   focusZoom?: number
   entityLabel?: string
+  height?: number
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<OlMap | null>(null)
@@ -283,7 +285,10 @@ export default function AlertVerificationMap({
     hovered || (selectedProv ? points.find((p) => p.provinsi === selectedProv) || null : null)
 
   return (
-    <div className="relative h-[340px] w-full overflow-hidden rounded-lg border border-[#e4e5e7] bg-[#e9f2f7]">
+    <div
+      className="relative w-full overflow-hidden rounded-lg border border-[#e4e5e7] bg-[#e9f2f7]"
+      style={{ height: `${height}px` }}
+    >
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Top-Left Zoom Controls */}

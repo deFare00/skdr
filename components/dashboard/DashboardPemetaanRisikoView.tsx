@@ -1290,9 +1290,9 @@ export default function DashboardPemetaanRisikoView() {
         )}
       </section>
 
-      {/* 3. Interactive Map (8 cols) + Dynamic Region Risk Detail Panel (4 cols) */}
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-12" data-testid="risiko-map-section">
-        <div className="xl:col-span-8">
+      {/* 3. Interactive Map (Full Width) + Dynamic Region Risk Detail Panel */}
+      <section className="grid grid-cols-1 gap-5" data-testid="risiko-map-section">
+        <div>
           <TtdkCard
             variant="bordered"
             rounded="md"
@@ -1333,8 +1333,8 @@ export default function DashboardPemetaanRisikoView() {
           </TtdkCard>
         </div>
 
-        {/* Right Side Panel: Selected Region Profile + Top Priority List */}
-        <div className="xl:col-span-4">
+        {/* Bottom Panel: Selected Region Profile + Top Priority List */}
+        <div>
           <TtdkCard
             variant="bordered"
             rounded="md"
