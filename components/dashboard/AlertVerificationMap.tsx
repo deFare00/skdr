@@ -14,12 +14,43 @@ import Point from 'ol/geom/Point'
 import { fromLonLat } from 'ol/proj'
 import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style'
 import 'ol/ol.css'
-import { Minus, Plus, RotateCcw } from 'lucide-react'
+import { BarChart3, Layers, Minus, Plus, RotateCcw } from 'lucide-react'
+import { TtdkBadge, TtdkButton } from '@/components/ui/Satusehat'
 import { PUBLIC_BASE_PATH } from '@/lib/public-path'
+import {
+  DEFAULT_MAP_LAYER_CONFIG,
+  countActiveExternalLayers,
+  type ExternalOverlayHover,
+  type MapLayerConfig,
+} from '@/lib/map-layer-settings'
+import { useMapExternalLayers } from '@/lib/use-map-external-layers'
+import MapLayerSettingsDock from '@/components/dashboard/MapLayerSettingsDock'
+import MapRegionAnalysisDock, {
+  type CurveDatum,
+  type CurveFooterMetric,
+  type HotspotItem,
+  type RegionDetailPayload,
+} from '@/components/dashboard/MapRegionAnalysisDock'
 import type { PetaVerifikasiItem } from '@/components/dasbor-menu/KinerjaView'
 
 const INDONESIA_CENTER = [118.0, -2.2] as const
 const DEFAULT_ZOOM = 4.2
+
+export interface AlertMapAnalysisProps {
+  title: string
+  subtitle: string
+  summaryBullets: string[]
+  curveTitle: string
+  curveTooltip?: string
+  curveData: CurveDatum[]
+  curveSeriesLabel?: string
+  curveFooter?: [CurveFooterMetric, CurveFooterMetric, CurveFooterMetric]
+  hotspotTitle?: string
+  hotspotSubtitle?: string
+  hotspots: HotspotItem[]
+  selectedDetail: RegionDetailPayload | null
+  emptyDetailHint?: string
+}
 
 function clusterPalette(total: number): { fill: string; halo: string } {
   if (total >= 250) {
@@ -41,7 +72,8 @@ export default function AlertVerificationMap({
   focusCenter,
   focusZoom,
   entityLabel,
-  height = 340,
+  height = 560,
+  analysis,
 }: {
   points: PetaVerifikasiItem[]
   selectedProv: string | null
@@ -50,12 +82,51 @@ export default function AlertVerificationMap({
   focusZoom?: number
   entityLabel?: string
   height?: number
+  analysis?: AlertMapAnalysisProps
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<OlMap | null>(null)
+  const baseLayerRef = useRef<TileLayer<any> | null>(null)
+  const boundaryLayerRef = useRef<VectorLayer<any> | null>(null)
+  const clusterLayerRef = useRef<VectorLayer<any> | null>(null)
   const pointsSourceRef = useRef<VectorSource | null>(null)
+
+  const selectedProvRef = useRef<string | null>(selectedProv)
+  selectedProvRef.current = selectedProv
+  const onSelectProvRef = useRef(onSelectProv)
+  onSelectProvRef.current = onSelectProv
+
   const [hovered, setHovered] = useState<PetaVerifikasiItem | null>(null)
+  const [hoveredOverlay, setHoveredOverlay] = useState<ExternalOverlayHover | null>(null)
   const [mapReady, setMapReady] = useState(false)
+
+  const [layerConfig, setLayerConfig] = useState<MapLayerConfig>(() => ({
+    ...DEFAULT_MAP_LAYER_CONFIG,
+    bnpb: { ...DEFAULT_MAP_LAYER_CONFIG.bnpb },
+  }))
+  const [leftDockOpen, setLeftDockOpen] = useState(true)
+  const [rightDockOpen, setRightDockOpen] = useState(true)
+
+  // Responsive initial dock state on smaller viewports
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if (window.innerWidth < 1280) {
+      setRightDockOpen(false)
+    }
+    if (window.innerWidth < 768) {
+      setLeftDockOpen(false)
+    }
+  }, [])
+
+  const { statuses, inspectExternalPixel } = useMapExternalLayers({
+    mapRef,
+    baseLayerRef,
+    mapReady,
+    config: layerConfig,
+  })
+  const inspectExternalRef = useRef(inspectExternalPixel)
+  inspectExternalRef.current = inspectExternalPixel
+
   const baseCenter = focusCenter || INDONESIA_CENTER
   const baseZoom = focusZoom || DEFAULT_ZOOM
   const areaWord = entityLabel || 'provinsi'
@@ -68,8 +139,11 @@ export default function AlertVerificationMap({
         url: `${PUBLIC_BASE_PATH}/osm-tiles/{z}/{x}/{y}.png`,
         crossOrigin: 'anonymous',
       }),
+      opacity: 0.68,
+      zIndex: 0,
       className: 'skdr-satusehat-osm',
     })
+    baseLayerRef.current = osmLayer
 
     const boundarySource = new VectorSource({
       url: `${PUBLIC_BASE_PATH}/data/indonesia-38-provinces.geojson`,
@@ -78,11 +152,13 @@ export default function AlertVerificationMap({
 
     const boundaryLayer = new VectorLayer({
       source: boundarySource,
+      zIndex: 2,
       style: new Style({
-        fill: new Fill({ color: 'rgba(255, 255, 255, 0.26)' }),
-        stroke: new Stroke({ color: '#b8edea', width: 1 }),
+        fill: new Fill({ color: 'rgba(255, 255, 255, 0.24)' }),
+        stroke: new Stroke({ color: '#99dcd9', width: 1 }),
       }),
     })
+    boundaryLayerRef.current = boundaryLayer
 
     const rawSource = new VectorSource()
     pointsSourceRef.current = rawSource
@@ -97,6 +173,7 @@ export default function AlertVerificationMap({
 
     const clusterLayer = new VectorLayer({
       source: clusterSource,
+      zIndex: 12,
       style: (feature) => {
         const clustered = feature.get('features') as Feature[]
         if (!clustered || clustered.length === 0) return undefined
@@ -107,7 +184,9 @@ export default function AlertVerificationMap({
         )
         const isSingle = clustered.length === 1
         const singleProv = isSingle ? (clustered[0].get('provinsi') as string) : ''
-        const isSelected = Boolean(selectedProv && isSingle && singleProv === selectedProv)
+        const isSelected = Boolean(
+          selectedProvRef.current && isSingle && singleProv === selectedProvRef.current,
+        )
         const palette = clusterPalette(sumTotal)
 
         const radius =
@@ -119,7 +198,9 @@ export default function AlertVerificationMap({
           new Style({
             image: new CircleStyle({
               radius: radius + 6,
-              fill: new Fill({ color: isSelected ? 'rgba(13, 107, 103, 0.32)' : palette.halo }),
+              fill: new Fill({
+                color: isSelected ? 'rgba(13, 107, 103, 0.32)' : palette.halo,
+              }),
             }),
           }),
           new Style({
@@ -139,6 +220,7 @@ export default function AlertVerificationMap({
         return styles
       },
     })
+    clusterLayerRef.current = clusterLayer
 
     const map = new OlMap({
       target: containerRef.current,
@@ -153,6 +235,17 @@ export default function AlertVerificationMap({
     })
 
     map.on('pointermove', (evt) => {
+      if (evt.dragging) return
+      // Check external API overlay points first (BMKG, FIRMS, Open-Meteo AQI & Weather)
+      const extHover = inspectExternalRef.current(evt.pixel)
+      if (extHover) {
+        setHoveredOverlay(extHover)
+        setHovered(null)
+        if (containerRef.current) containerRef.current.style.cursor = 'pointer'
+        return
+      }
+      setHoveredOverlay(null)
+
       const hit = map.forEachFeatureAtPixel(
         evt.pixel,
         (f) => f,
@@ -191,14 +284,14 @@ export default function AlertVerificationMap({
         { layerFilter: (l) => l === clusterLayer, hitTolerance: 6 },
       )
       if (!hit) {
-        onSelectProv(null)
+        onSelectProvRef.current(null)
         return
       }
       const sub = hit.get('features') as Feature[] | undefined
       if (!sub || sub.length === 0) return
       if (sub.length === 1) {
         const p = sub[0].get('provinsi') as string
-        onSelectProv(selectedProv === p ? null : p)
+        onSelectProvRef.current(selectedProvRef.current === p ? null : p)
       } else {
         const coords = sub.map((f) => (f.getGeometry() as Point).getCoordinates())
         const xs = coords.map((c) => c[0])
@@ -210,15 +303,35 @@ export default function AlertVerificationMap({
       }
     })
 
+    const ro = new ResizeObserver(() => {
+      map.updateSize()
+    })
+    ro.observe(containerRef.current)
+
     mapRef.current = map
     setMapReady(true)
 
     return () => {
+      ro.disconnect()
       map.setTarget(undefined)
       mapRef.current = null
       pointsSourceRef.current = null
+      baseLayerRef.current = null
+      boundaryLayerRef.current = null
+      clusterLayerRef.current = null
     }
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sync primary opacity & boundary toggle
+  useEffect(() => {
+    boundaryLayerRef.current?.setVisible(layerConfig.showBoundaries)
+    clusterLayerRef.current?.setOpacity(layerConfig.primaryOpacity)
+  }, [layerConfig.showBoundaries, layerConfig.primaryOpacity, mapReady])
+
+  // Force cluster redraw when selectedProv changes
+  useEffect(() => {
+    clusterLayerRef.current?.changed()
+  }, [selectedProv])
 
   // Sync features when data updates
   useEffect(() => {
@@ -226,17 +339,17 @@ export default function AlertVerificationMap({
     if (!src || !mapReady) return
     src.clear()
     const valid = points.filter((p) => (p.total_alert || 0) > 0 && p.latitude && p.longitude)
-    const features = valid.map((p) => {
-      const f = new Feature({
-        geometry: new Point(fromLonLat([p.longitude, p.latitude])),
-        provinsi: p.provinsi,
-        total_alert: p.total_alert,
-        terverifikasi: p.terverifikasi,
-        belum_verifikasi: p.belum_verifikasi,
-        rawItem: p,
-      })
-      return f
-    })
+    const features = valid.map(
+      (p) =>
+        new Feature({
+          geometry: new Point(fromLonLat([p.longitude, p.latitude])),
+          provinsi: p.provinsi,
+          total_alert: p.total_alert,
+          terverifikasi: p.terverifikasi,
+          belum_verifikasi: p.belum_verifikasi,
+          rawItem: p,
+        }),
+    )
     src.addFeatures(features)
   }, [points, mapReady])
 
@@ -249,9 +362,9 @@ export default function AlertVerificationMap({
       zoom: baseZoom,
       duration: 280,
     })
-  }, [mapReady, baseCenter[0], baseCenter[1], baseZoom, selectedProv])
+  }, [mapReady, baseCenter[0], baseCenter[1], baseZoom, selectedProv]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Smoothly pan when province/region selected from chart
+  // Smoothly pan when province/region selected from chart or hotspot dock
   useEffect(() => {
     const map = mapRef.current
     if (!map || !selectedProv) return
@@ -283,76 +396,190 @@ export default function AlertVerificationMap({
 
   const activeItem =
     hovered || (selectedProv ? points.find((p) => p.provinsi === selectedProv) || null : null)
+  const activeExternalCount = countActiveExternalLayers(layerConfig)
 
   return (
     <div
-      className="relative w-full overflow-hidden rounded-lg border border-[#e4e5e7] bg-[#e9f2f7]"
-      style={{ height: `${height}px` }}
+      className="flex flex-col overflow-hidden rounded-xl border border-[#e4e5e7] bg-white"
+      data-testid="alert-verification-map-shell"
     >
-      <div ref={containerRef} className="h-full w-full" />
+      {/* Top Integrated Map Toolbar (SATUSEHAT controls) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4e5e7] bg-[#f7f8f9] px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {analysis && (
+            <TtdkButton
+              type="button"
+              variant={leftDockOpen ? 'primary' : 'neutral'}
+              appearance={leftDockOpen ? 'soft' : 'outline'}
+              size="sm"
+              onClick={() => setLeftDockOpen((v) => !v)}
+              iconLeft={<BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />}
+              data-testid="toggle-dashboard-analysis-dock"
+            >
+              Ringkasan &amp; Hotspot
+            </TtdkButton>
+          )}
+          <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+            {points.length.toLocaleString('id-ID')} {areaWord} terdata
+          </TtdkBadge>
+        </div>
 
-      {/* Top-Left Zoom Controls */}
-      <div className="absolute left-3 top-3 z-10 flex flex-col overflow-hidden rounded-lg border border-[#e4e5e7] bg-white shadow-xs">
-        <button
-          type="button"
-          onClick={() => zoomBy(1)}
-          aria-label="Perbesar peta"
-          className="flex h-7 w-7 items-center justify-center border-b border-[#e4e5e7] text-[#141313] transition hover:bg-[#f7f8f9]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => zoomBy(-1)}
-          aria-label="Perkecil peta"
-          className="flex h-7 w-7 items-center justify-center border-b border-[#e4e5e7] text-[#141313] transition hover:bg-[#f7f8f9]"
-        >
-          <Minus className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={resetView}
-          aria-label="Reset posisi peta"
-          title="Tampilkan seluruh Indonesia"
-          className="flex h-7 w-7 items-center justify-center text-[#62686f] transition hover:bg-[#f7f8f9] hover:text-[#141313]"
-        >
-          <RotateCcw className="h-3 w-3" />
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {activeExternalCount > 0 && (
+            <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full" dot>
+              {activeExternalCount} lapisan eksternal aktif
+            </TtdkBadge>
+          )}
+          <TtdkButton
+            type="button"
+            variant={rightDockOpen ? 'primary' : 'neutral'}
+            appearance={rightDockOpen ? 'soft' : 'outline'}
+            size="sm"
+            onClick={() => setRightDockOpen((v) => !v)}
+            iconLeft={<Layers className="h-3.5 w-3.5" aria-hidden="true" />}
+            data-testid="toggle-dashboard-layer-dock"
+          >
+            Pengaturan Peta
+          </TtdkButton>
+        </div>
       </div>
 
-      {/* Bottom Interactive Status & Legend Strip */}
-      <div className="absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e4e5e7] bg-white/95 px-3 py-2 text-[11px] backdrop-blur-xs">
-        {activeItem ? (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-bold text-[#0d6b67]">{activeItem.provinsi}</span>
-            <span className="text-slate-300">|</span>
-            <span className="tabular-nums text-[#141313]">
-              Total: <strong>{activeItem.total_alert.toLocaleString('id-ID')}</strong>
-            </span>
-            <span className="tabular-nums text-[#128f8a]">
-              Terverifikasi: <strong>{activeItem.terverifikasi.toLocaleString('id-ID')}</strong>
-            </span>
-            <span className="tabular-nums text-[#f02d2d]">
-              Belum: <strong>{activeItem.belum_verifikasi.toLocaleString('id-ID')}</strong>
-            </span>
-          </div>
-        ) : (
-          <span className="text-[#62686f]">
-            Klik atau arahkan kursor ke lingkaran klaster untuk detail verifikasi {areaWord}.
-          </span>
+      {/* Main 3-Pane Map Workspace: Left Analysis Dock + Center Canvas + Right Layer Settings Dock */}
+      <div className="relative flex w-full overflow-hidden" style={{ height: `${height}px` }}>
+        {analysis && (
+          <MapRegionAnalysisDock
+            open={leftDockOpen}
+            onToggleOpen={() => setLeftDockOpen((v) => !v)}
+            title={analysis.title}
+            subtitle={analysis.subtitle}
+            summaryBullets={analysis.summaryBullets}
+            curveTitle={analysis.curveTitle}
+            curveTooltip={analysis.curveTooltip}
+            curveData={analysis.curveData}
+            curveSeriesLabel={analysis.curveSeriesLabel}
+            curveFooter={analysis.curveFooter}
+            hotspotTitle={analysis.hotspotTitle}
+            hotspotSubtitle={analysis.hotspotSubtitle}
+            hotspots={analysis.hotspots}
+            selectedId={selectedProv}
+            selectedDetail={analysis.selectedDetail}
+            emptyDetailHint={analysis.emptyDetailHint}
+            onSelectHotspot={(id) => onSelectProv(id)}
+            onClearSelection={() => onSelectProv(null)}
+          />
         )}
 
-        <div className="flex items-center gap-2.5 text-[10.5px] font-medium text-[#62686f]">
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#16b3ac]" /> &lt;50
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#ff8806]" /> 50–249
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#f3511b]" /> ≥250
-          </span>
+        {/* Center OpenLayers Map Canvas */}
+        <div className="relative min-w-0 flex-1 overflow-hidden bg-[#e9f2f7]">
+          <div ref={containerRef} className="h-full w-full" />
+
+          {/* Top-Left Zoom Controls */}
+          <div className="absolute left-3 top-3 z-10 flex flex-col overflow-hidden rounded-lg border border-[#e4e5e7] bg-white shadow-xs">
+            <button
+              type="button"
+              onClick={() => zoomBy(1)}
+              aria-label="Perbesar peta"
+              className="flex h-7 w-7 items-center justify-center border-b border-[#e4e5e7] text-[#141313] transition hover:bg-[#f7f8f9]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => zoomBy(-1)}
+              aria-label="Perkecil peta"
+              className="flex h-7 w-7 items-center justify-center border-b border-[#e4e5e7] text-[#141313] transition hover:bg-[#f7f8f9]"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={resetView}
+              aria-label="Reset posisi peta"
+              title="Tampilkan seluruh wilayah"
+              className="flex h-7 w-7 items-center justify-center text-[#62686f] transition hover:bg-[#f7f8f9] hover:text-[#141313]"
+            >
+              <RotateCcw className="h-3 w-3" />
+            </button>
+          </div>
+
+          {/* Top-Right External Overlay Hover Card (Open-Meteo / BMKG / NASA FIRMS) */}
+          {hoveredOverlay && (
+            <div className="pointer-events-none absolute right-3 top-3 z-20 w-[256px] space-y-1.5 rounded-xl border border-[#e4e5e7] bg-white/95 p-3 text-xs shadow-md backdrop-blur-xs">
+              <div className="flex items-start justify-between gap-2 border-b border-[#f1f2f3] pb-1.5">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#0d6b67]">
+                    {hoveredOverlay.source}
+                  </div>
+                  <div className="truncate font-bold text-[#141313]">{hoveredOverlay.title}</div>
+                </div>
+                <span
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                  style={{ backgroundColor: hoveredOverlay.badgeColor }}
+                >
+                  {hoveredOverlay.badgeText}
+                </span>
+              </div>
+              <p className="text-[11px] font-semibold text-[#141313]">
+                {hoveredOverlay.primaryStat}
+              </p>
+              <div className="space-y-0.5 border-t border-[#f1f2f3] pt-1.5 text-[10.5px] text-[#62686f]">
+                {hoveredOverlay.details.map((d, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2">
+                    <span className="truncate">{d.label}</span>
+                    <strong className="shrink-0 tabular-nums text-[#141313]">{d.value}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Bottom Interactive Status & Legend Strip */}
+          <div className="absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e4e5e7] bg-white/95 px-3 py-2 text-[11px] backdrop-blur-xs">
+            {activeItem ? (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-bold text-[#0d6b67]">{activeItem.provinsi}</span>
+                <span className="text-slate-300">|</span>
+                <span className="tabular-nums text-[#141313]">
+                  Total: <strong>{activeItem.total_alert.toLocaleString('id-ID')}</strong>
+                </span>
+                <span className="tabular-nums text-[#128f8a]">
+                  Terverifikasi:{' '}
+                  <strong>{activeItem.terverifikasi.toLocaleString('id-ID')}</strong>
+                </span>
+                <span className="tabular-nums text-[#f02d2d]">
+                  Belum: <strong>{activeItem.belum_verifikasi.toLocaleString('id-ID')}</strong>
+                </span>
+              </div>
+            ) : (
+              <span className="text-[#62686f]">
+                Klik atau arahkan kursor ke lingkaran klaster untuk detail verifikasi {areaWord}.
+              </span>
+            )}
+
+            <div className="flex items-center gap-2.5 text-[10.5px] font-medium text-[#62686f]">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#16b3ac]" /> &lt;50
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#ff8806]" /> 50–249
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#f3511b]" /> ≥250
+              </span>
+            </div>
+          </div>
         </div>
+
+        {/* Right Map Layer Settings Dock */}
+        <MapLayerSettingsDock
+          open={rightDockOpen}
+          onToggleOpen={() => setRightDockOpen((v) => !v)}
+          config={layerConfig}
+          onChange={setLayerConfig}
+          statuses={statuses}
+          primaryLayerLabel="Lapisan Klaster Alert SKDR"
+          showBoundaryToggle
+        />
       </div>
     </div>
   )

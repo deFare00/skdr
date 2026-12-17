@@ -36,6 +36,7 @@ import {
 import type {
   MapFeatureDatum,
   MapLegendItem,
+  RisikoMapAnalysisProps,
 } from '@/components/dashboard/PemetaanRisikoMap'
 import { SkeletonChart, SkeletonMap } from '@/components/ui/Skeleton'
 import {
@@ -787,6 +788,328 @@ export default function DashboardPemetaanRisikoView() {
     setSearchQuery('')
   }
 
+  const risikoMapAnalysis = useMemo<RisikoMapAnalysisProps>(() => {
+    if (mode === 'pie') {
+      const totalKab = pieKpis.totalKab || 0
+      const pct = (n: number) => (totalKab > 0 ? ((n / totalKab) * 100).toFixed(1) : '0.0')
+      const top3 = pieRegionRows
+        .filter((r) => r.recordCount > 0)
+        .slice(0, 3)
+        .map((r) =>
+          selectedProvCode
+            ? `${r.name} (${r.highestLabel})`
+            : `${r.name} (${r.tinggiCount} tinggi / ${r.kabCount} kab/kota)`,
+        )
+        .join(', ')
+
+      const activeDiseaseLabel =
+        pieDisease === 'all'
+          ? 'Semua Penyakit PIE (5 Penyakit)'
+          : PIE_DISEASES.find((d) => d.id === pieDisease)?.label || pieDisease
+
+      const summaryBullets: string[] = [
+        `Tahun ${year}: ${fmtId(pieKpis.totalRecords)} penilaian risiko PIE tercatat di ${fmtId(totalKab)} kab/kota pada ${pieKpis.provCount} provinsi.`,
+        `Distribusi tingkat risiko: ${fmtId(pieKpis.tinggi)} Tinggi (${pct(pieKpis.tinggi)}%), ${fmtId(pieKpis.sedang)} Sedang (${pct(pieKpis.sedang)}%), dan ${fmtId(pieKpis.rendah)} Rendah (${pct(pieKpis.rendah)}%).`,
+        ...(top3 ? [`Prioritas wilayah tertinggi: ${top3}.`] : []),
+        `Cakupan indikator aktif: ${activeDiseaseLabel}.`,
+      ]
+
+      const curveData = PIE_DISEASE_COLUMNS.map((d) => {
+        const tinggiN = filteredPieRecords.filter(
+          (r) => r.penyakit_nama.toUpperCase() === d.key && r.status_label === 'Tinggi',
+        ).length
+        const totalN = filteredPieRecords.filter(
+          (r) => r.penyakit_nama.toUpperCase() === d.key,
+        ).length
+        return {
+          label: d.label,
+          value: pieRiskLevel === 'Rendah' || pieRiskLevel === 'Sedang' ? totalN : tinggiN,
+        }
+      })
+
+      const hotspots = pieRegionRows
+        .filter((r) => r.recordCount > 0)
+        .slice(0, 20)
+        .map((r) => ({
+          id: r.code,
+          name: r.name,
+          value: selectedProvCode ? r.highestScore * 100 + r.recordCount : r.tinggiCount * 10 + r.sedangCount,
+          valueLabel: selectedProvCode ? r.highestLabel : `${r.tinggiCount} Tinggi`,
+          subLabel: selectedProvCode
+            ? `${r.recordCount} penilaian PIE terdata`
+            : `${r.sedangCount} sedang · ${r.rendahCount} rendah · ${r.kabCount} kab/kota`,
+          deltaText: selectedProvCode ? undefined : r.highestLabel,
+          deltaTone: (r.highestLabel === 'Tinggi'
+            ? 'danger'
+            : r.highestLabel === 'Sedang'
+            ? 'neutral'
+            : 'success') as 'danger' | 'neutral' | 'success',
+          barColor: RISK_HEX[r.highestLabel] || '#16b3ac',
+        }))
+
+      const selectedDetail: RisikoMapAnalysisProps['selectedDetail'] = activeDetailRegion
+        ? {
+            id: activeDetailRegion.code,
+            name: activeDetailRegion.name,
+            subtitle: `${selectedKabCode ? 'Profil Kab/Kota' : 'Profil Provinsi'} · PIE ${year}`,
+            badgeText: activeDetailRegion.highestLabel,
+            badgeVariant: RISK_BADGE_VARIANT[activeDetailRegion.highestLabel] || 'neutral',
+            metrics: [
+              { label: 'Risiko Tinggi', value: fmtId(activeDetailRegion.tinggiCount), tone: 'danger' },
+              { label: 'Risiko Sedang', value: fmtId(activeDetailRegion.sedangCount), tone: 'warning' },
+              { label: 'Risiko Rendah', value: fmtId(activeDetailRegion.rendahCount), tone: 'success' },
+              { label: 'Kab/Kota', value: fmtId(activeDetailRegion.kabCount), tone: 'primary' },
+              { label: 'Penilaian', value: fmtId(activeDetailRegion.recordCount), tone: 'default' },
+              {
+                label: 'Prioritas',
+                value: activeDetailRegion.highestLabel,
+                tone:
+                  activeDetailRegion.highestLabel === 'Tinggi'
+                    ? 'danger'
+                    : activeDetailRegion.highestLabel === 'Sedang'
+                    ? 'warning'
+                    : 'success',
+              },
+            ],
+            breakdownTitle: 'Status Risiko 5 Penyakit PIE',
+            breakdownRows: PIE_DISEASE_COLUMNS.map((d) => {
+              const st = activeDetailRegion.byDisease[d.key]
+              return {
+                label: d.label,
+                value: st || 'Belum Ada Data',
+                badgeVariant: st ? RISK_BADGE_VARIANT[st] : 'neutral',
+              }
+            }),
+            actionButton:
+              selectedProvCode && !scope?.province_code
+                ? {
+                    label: 'Kembali ke Cakupan Nasional',
+                    onClick: () => handleSelectProvince(''),
+                  }
+                : {
+                    label: 'Buka Matriks Analisa SKDR →',
+                    href: '/dashboard/matriks-analisa',
+                  },
+          }
+        : null
+
+      return {
+        title: selectedProvMeta?.name || 'Indonesia',
+        subtitle: `Tahun ${year} · Pemetaan Risiko PIE`,
+        summaryBullets,
+        curveTitle: 'KAB/KOTA RISIKO TINGGI PER PENYAKIT PIE',
+        curveTooltip: 'Jumlah kab/kota dengan penilaian risiko tinggi pada setiap penyakit Infeksi Emerging.',
+        curveData,
+        curveSeriesLabel: 'Kab/Kota',
+        curveFooter: [
+          { label: 'Tinggi', value: fmtId(pieKpis.tinggi), tone: 'danger' },
+          { label: 'Sedang', value: fmtId(pieKpis.sedang), tone: 'default' },
+          { label: 'Rendah', value: fmtId(pieKpis.rendah), tone: 'success' },
+        ],
+        hotspotTitle: selectedProvCode ? 'Hotspot Kab/Kota PIE' : 'Hotspot Provinsi PIE',
+        hotspotSubtitle: selectedProvCode
+          ? 'Klik kab/kota untuk melihat rincian penyakit PIE'
+          : 'Klik provinsi untuk drilldown ke batas Kab/Kota',
+        hotspots,
+        selectedId: selectedProvCode ? selectedKabCode || selectedProvCode : null,
+        selectedDetail,
+        emptyDetailHint:
+          'Klik provinsi pada peta atau baris Hotspot untuk melakukan drilldown dan melihat profil risiko 5 penyakit PIE.',
+        onSelectHotspot: (code) => {
+          if (selectedProvCode) {
+            handleSelectKabkota(code === selectedKabCode ? '' : code)
+          } else {
+            handleSelectProvince(code)
+          }
+        },
+        onClearSelection: () => {
+          if (selectedKabCode && !lockedKabCode) {
+            handleSelectKabkota('')
+          } else if (selectedProvCode && !scope?.province_code) {
+            handleSelectProvince('')
+          }
+        },
+      }
+    }
+
+    // Mode SKDR Spasial (mirrors Dashboard-SKDR SpasialPanel Ringkasan | Hotspot | Detail wilayah)
+    const r = spasialData?.ringkasan
+    const interpretasi =
+      spasialData?.interpretasi && spasialData.interpretasi.length > 0
+        ? spasialData.interpretasi
+        : [
+            `Tahun ${year}: ${fmtId(r?.kasus ?? 0)} kasus dan ${fmtId(r?.kematian ?? 0)} kematian (CFR ${Number(r?.cfr ?? 0).toFixed(2)}%) dari ${fmtId(r?.laporan ?? 0)} laporan.`,
+            `${fmtId(r?.alert ?? 0)} alert/sinyal peringatan dini, ${fmtId(r?.klb ?? 0)} KLB terdata di ${skdrWilayahRows.length} wilayah.`,
+            `Unit pelapor aktif: ${fmtId(r?.unit ?? 0)} fasyankes (${skdrSource.toUpperCase()}).`,
+          ]
+
+    const kurvaRows = (r?.kurva || []).map((k: any) => ({
+      label: String(k.label || ''),
+      value: Number(k.kasus || 0),
+    }))
+
+    const chgVal = r?.chg_minggu ?? null
+    const chgText =
+      chgVal === null || chgVal === undefined
+        ? '—'
+        : `${chgVal > 0 ? '+' : ''}${Number(chgVal).toFixed(1)}%`
+
+    const hotspots = skdrWilayahRows.slice(0, 20).map((w) => {
+      const cleanCode = String(w.code || '').replace(/\D/g, '')
+      const id = selectedProvCode ? cleanCode.padStart(4, '0') : cleanCode.padStart(2, '0')
+      const val = Number((w as any)[skdrIndicator] || 0)
+      const chg = w.chg_minggu
+      return {
+        id,
+        name: w.nama,
+        value: val,
+        valueLabel: skdrIndicator === 'cfr' ? `${val.toFixed(1)}%` : fmtId(val),
+        subLabel: `${fmtId(w.alert)} alert · ${fmtId(w.klb)} KLB · ${fmtId(w.unit)} unit`,
+        deltaText:
+          chg === null || chg === undefined
+            ? undefined
+            : `${chg > 0 ? '▲' : chg < 0 ? '▼' : '■'}${Math.abs(chg).toFixed(0)}%`,
+        deltaTone: (chg && chg > 0 ? 'danger' : chg && chg < 0 ? 'success' : 'neutral') as
+          | 'danger'
+          | 'success'
+          | 'neutral',
+        barColor: SATUSEHAT_SEMANTIC.brandStrong,
+      }
+    })
+
+    const activeSkdrArea: Area | null = selectedKabCode
+      ? skdrWilayahRows.find(
+          (w) => String(w.code || '').replace(/\D/g, '').padStart(4, '0') === selectedKabCode,
+        ) || null
+      : null
+
+    let selectedDetail: RisikoMapAnalysisProps['selectedDetail'] = null
+    if (activeSkdrArea) {
+      selectedDetail = {
+        id: selectedKabCode,
+        name: activeSkdrArea.nama,
+        subtitle: `Tahun ${year} · Surveilans ${skdrSource.toUpperCase()}`,
+        badgeText: activeSkdrArea.klb > 0 ? `${activeSkdrArea.klb} KLB` : `${fmtId(activeSkdrArea.alert)} Alert`,
+        badgeVariant: activeSkdrArea.klb > 0 ? 'danger' : 'primary',
+        metrics: [
+          { label: 'Kasus', value: fmtId(activeSkdrArea.kasus), tone: 'primary' },
+          { label: 'Kematian', value: fmtId(activeSkdrArea.kematian), tone: activeSkdrArea.kematian > 0 ? 'danger' : 'default' },
+          { label: 'CFR', value: `${Number(activeSkdrArea.cfr ?? 0).toFixed(2)}%`, tone: 'default' },
+          { label: 'Alert', value: fmtId(activeSkdrArea.alert), tone: 'warning' },
+          { label: 'KLB', value: fmtId(activeSkdrArea.klb), tone: activeSkdrArea.klb > 0 ? 'danger' : 'default' },
+          { label: 'Unit Pelapor', value: fmtId(activeSkdrArea.unit), tone: 'success' },
+        ],
+        breakdownTitle: 'Ringkasan Laporan Wilayah',
+        breakdownRows: [
+          { label: 'Total Laporan Masuk', value: fmtId(activeSkdrArea.laporan) },
+          {
+            label: 'Perubahan Mingguan',
+            value:
+              activeSkdrArea.chg_minggu == null
+                ? '—'
+                : `${activeSkdrArea.chg_minggu > 0 ? '+' : ''}${Number(activeSkdrArea.chg_minggu).toFixed(1)}%`,
+            badgeVariant:
+              activeSkdrArea.chg_minggu && activeSkdrArea.chg_minggu > 0 ? 'danger' : 'success',
+          },
+        ],
+        actionButton: {
+          label: 'Buka wilayah ini di Matriks Analisa',
+          href: '/dashboard/matriks-analisa',
+        },
+      }
+    } else if (selectedProvCode && r) {
+      selectedDetail = {
+        id: selectedProvCode,
+        name: selectedProvMeta?.name || `Provinsi ${selectedProvCode}`,
+        subtitle: `Tahun ${year} · Surveilans ${skdrSource.toUpperCase()}`,
+        badgeText: r.klb > 0 ? `${r.klb} KLB` : `${fmtId(r.alert)} Alert`,
+        badgeVariant: r.klb > 0 ? 'danger' : 'primary',
+        metrics: [
+          { label: 'Kasus', value: fmtId(r.kasus), tone: 'primary' },
+          { label: 'Kematian', value: fmtId(r.kematian), tone: r.kematian > 0 ? 'danger' : 'default' },
+          { label: 'CFR', value: `${Number(r.cfr ?? 0).toFixed(2)}%`, tone: 'default' },
+          { label: 'Alert', value: fmtId(r.alert), tone: 'warning' },
+          { label: 'KLB', value: fmtId(r.klb), tone: r.klb > 0 ? 'danger' : 'default' },
+          { label: 'Unit Pelapor', value: fmtId(r.unit), tone: 'success' },
+        ],
+        curveTitle: 'KURVA EPIDEMI PROVINSI',
+        curveData: kurvaRows,
+        actionButton: {
+          label: 'Buka wilayah ini di Matriks Analisa',
+          href: '/dashboard/matriks-analisa',
+        },
+      }
+    }
+
+    return {
+      title: selectedProvMeta?.name || 'Indonesia',
+      subtitle: `${spasialData?.meta?.periode_label || `Tahun ${year}`} · ${
+        spasialData?.meta?.sumber_label || 'Laporan EBS + Laporan Agregat IBS'
+      }`,
+      summaryBullets: interpretasi,
+      curveTitle: 'KURVA EPIDEMI (KASUS PER MINGGU EPID)',
+      curveTooltip: 'Jumlah kasus per minggu epidemiologi pada wilayah & sumber data terpilih.',
+      curveData: kurvaRows,
+      curveSeriesLabel: 'Kasus',
+      curveFooter: [
+        {
+          label: spasialData?.minggu_lalu || 'Minggu lalu',
+          value: fmtId(r?.minggu_lalu ?? 0),
+          tone: 'default',
+        },
+        {
+          label: spasialData?.minggu_ini || 'Minggu ini',
+          value: fmtId(r?.minggu_ini ?? 0),
+          tone: 'default',
+        },
+        {
+          label: 'Perubahan',
+          value: chgText,
+          tone: chgVal !== null && chgVal > 0 ? 'danger' : chgVal !== null && chgVal < 0 ? 'success' : 'default',
+        },
+      ],
+      hotspotTitle: selectedProvCode ? 'Hotspot Kab/Kota SKDR' : 'Hotspot Provinsi SKDR',
+      hotspotSubtitle: `Peringkat berdasarkan indikator ${skdrIndicator.toUpperCase()}`,
+      hotspots,
+      selectedId: selectedProvCode ? selectedKabCode || selectedProvCode : null,
+      selectedDetail,
+      emptyDetailHint:
+        'Klik wilayah pada peta atau baris Hotspot untuk melihat rincian kasus, kematian, CFR, alert, KLB, dan kurva epidemi.',
+      onSelectHotspot: (code) => {
+        if (selectedProvCode) {
+          handleSelectKabkota(code === selectedKabCode ? '' : code)
+        } else {
+          handleSelectProvince(code)
+        }
+      },
+      onClearSelection: () => {
+        if (selectedKabCode && !lockedKabCode) {
+          handleSelectKabkota('')
+        } else if (selectedProvCode && !scope?.province_code) {
+          handleSelectProvince('')
+        }
+      },
+    }
+  }, [
+    mode,
+    year,
+    pieKpis,
+    pieRegionRows,
+    pieDisease,
+    pieRiskLevel,
+    filteredPieRecords,
+    activeDetailRegion,
+    selectedProvCode,
+    selectedKabCode,
+    selectedProvMeta,
+    scope?.province_code,
+    lockedKabCode,
+    spasialData,
+    skdrWilayahRows,
+    skdrSource,
+    skdrIndicator,
+  ])
+
   const handleExportCsv = () => {
     const scopeSlug = selectedProvMeta ? normName(selectedProvMeta.name) : 'nasional'
     if (mode === 'pie') {
@@ -1325,10 +1648,11 @@ export default function DashboardPemetaanRisikoView() {
               lockedProv={Boolean(scope?.province_code)}
               dataByCode={mapDataByCode}
               legend={mapLegend}
-              height={510}
+              height={560}
               onSelectProvince={handleSelectProvince}
               onSelectKabkota={handleSelectKabkota}
               onResetNational={() => handleSelectProvince('')}
+              analysis={risikoMapAnalysis}
             />
           </TtdkCard>
         </div>

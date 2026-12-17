@@ -58,6 +58,7 @@ import type {
   KinerjaApiResponse,
   PeringatanDiniItem,
 } from '@/components/dasbor-menu/KinerjaView'
+import type { AlertMapAnalysisProps } from '@/components/dashboard/AlertVerificationMap'
 
 const AlertVerificationMap = dynamic(
   () => import('@/components/dashboard/AlertVerificationMap'),
@@ -554,6 +555,180 @@ export default function DashboardExecutiveView() {
       ? `Kab/Kota di ${scope.province_name}`
       : 'Provinsi'
 
+  const dashboardMapAnalysis = useMemo<AlertMapAnalysisProps>(() => {
+    const pts = charts?.peta_verifikasi || []
+    const sorted = [...pts].sort((a, b) => (b.total_alert || 0) - (a.total_alert || 0))
+    const totalAlert =
+      totals.sudah + totals.belum || sorted.reduce((acc, p) => acc + (p.total_alert || 0), 0)
+    const totalVerif = totals.sudah || sorted.reduce((acc, p) => acc + (p.terverifikasi || 0), 0)
+    const totalBelum = totals.belum || sorted.reduce((acc, p) => acc + (p.belum_verifikasi || 0), 0)
+    const verifPct = totalAlert > 0 ? ((totalVerif / totalAlert) * 100).toFixed(1) : '0.0'
+    const areaUnit =
+      scope?.level === 'kabkota' ? 'kecamatan' : scope?.level === 'provinsi' ? 'kab/kota' : 'provinsi'
+
+    const top3Text = sorted
+      .slice(0, 3)
+      .map((p) => {
+        const share = totalAlert > 0 ? ((p.total_alert / totalAlert) * 100).toFixed(1) : '0.0'
+        return `${p.provinsi} (${p.total_alert.toLocaleString('id-ID')}; ${share}%)`
+      })
+      .join(', ')
+
+    const unverifiedList = [...pts]
+      .filter((p) => (p.belum_verifikasi || 0) > 0)
+      .sort((a, b) => b.belum_verifikasi - a.belum_verifikasi)
+
+    const kelList = charts?.kelengkapan || []
+    const ketList = charts?.ketepatan || []
+    const avgKel =
+      kelList.length > 0
+        ? (kelList.reduce((acc, x) => acc + Number(x.kelengkapan_pct || 0), 0) / kelList.length).toFixed(1)
+        : '—'
+    const avgKet =
+      ketList.length > 0
+        ? (ketList.reduce((acc, x) => acc + Number(x.ketepatan_pct || 0), 0) / ketList.length).toFixed(1)
+        : '—'
+
+    const summaryBullets: string[] = [
+      `Minggu ${activeWeek}/${activeYear}: ${totalAlert.toLocaleString('id-ID')} alert peringatan dini tersebar di ${pts.length} ${areaUnit}; ${totalVerif.toLocaleString('id-ID')} (${verifPct}%) terverifikasi dan ${totalBelum.toLocaleString('id-ID')} belum terverifikasi.`,
+      ...(top3Text ? [`Alert terbanyak: ${top3Text}.`] : []),
+      ...(unverifiedList.length > 0
+        ? [
+            `${unverifiedList.length} ${areaUnit} masih memiliki alert belum terverifikasi; prioritas tertinggi: ${unverifiedList
+              .slice(0, 3)
+              .map((u) => `${u.provinsi} (${u.belum_verifikasi.toLocaleString('id-ID')})`)
+              .join(', ')}.`,
+          ]
+        : [`Seluruh alert pada periode Minggu ${activeWeek} telah diverifikasi.`]),
+      `Unit pelapor & kepatuhan: ${fmtId(kpi?.unit_pelapor?.nilai)} fasyankes terdaftar, ${fmtId(kpi?.lap_minggu?.nilai)} laporan mingguan masuk (kelengkapan rata-rata ${avgKel}%, ketepatan ${avgKet}%).`,
+    ]
+
+    const curveData = sorted.slice(0, 12).map((p) => ({
+      label: p.provinsi.length > 10 ? `${p.provinsi.slice(0, 9)}…` : p.provinsi,
+      value: p.total_alert || 0,
+    }))
+
+    const hotspots = sorted.slice(0, 20).map((p) => {
+      const pct =
+        p.total_alert > 0 ? Math.round((p.terverifikasi / p.total_alert) * 100) : 100
+      return {
+        id: p.provinsi,
+        name: p.provinsi,
+        value: p.total_alert || 0,
+        valueLabel: (p.total_alert || 0).toLocaleString('id-ID'),
+        subLabel: `${p.terverifikasi.toLocaleString('id-ID')} terverifikasi · ${p.belum_verifikasi.toLocaleString('id-ID')} belum`,
+        deltaText: `${pct}%`,
+        deltaTone: (pct >= 80 ? 'success' : pct >= 50 ? 'neutral' : 'danger') as
+          | 'success'
+          | 'neutral'
+          | 'danger',
+        barColor:
+          p.total_alert >= 250 ? '#f3511b' : p.total_alert >= 50 ? '#ff8806' : '#16b3ac',
+      }
+    })
+
+    const activePt = selectedProv ? pts.find((p) => p.provinsi === selectedProv) || null : null
+    let selectedDetail: AlertMapAnalysisProps['selectedDetail'] = null
+    if (activePt) {
+      const rankIdx = sorted.findIndex((p) => p.provinsi === activePt.provinsi)
+      const kelMatch = kelList.find(
+        (k) => k.provinsi.toUpperCase() === activePt.provinsi.toUpperCase(),
+      )
+      const ketMatch = ketList.find(
+        (k) => k.provinsi.toUpperCase() === activePt.provinsi.toUpperCase(),
+      )
+      const vPct =
+        activePt.total_alert > 0
+          ? ((activePt.terverifikasi / activePt.total_alert) * 100).toFixed(1)
+          : '100.0'
+      selectedDetail = {
+        id: activePt.provinsi,
+        name: activePt.provinsi,
+        subtitle: `Minggu ${activeWeek}/${activeYear} · Peringkat #${rankIdx + 1} Alert`,
+        badgeText: `${vPct}% Verif`,
+        badgeVariant: Number(vPct) >= 80 ? 'success' : Number(vPct) >= 50 ? 'warning' : 'danger',
+        metrics: [
+          { label: 'Total Alert', value: activePt.total_alert.toLocaleString('id-ID'), tone: 'primary' },
+          { label: 'Terverifikasi', value: activePt.terverifikasi.toLocaleString('id-ID'), tone: 'success' },
+          {
+            label: 'Belum Verif',
+            value: activePt.belum_verifikasi.toLocaleString('id-ID'),
+            tone: activePt.belum_verifikasi > 0 ? 'danger' : 'default',
+          },
+          { label: '% Verifikasi', value: `${vPct}%`, tone: Number(vPct) >= 80 ? 'success' : 'warning' },
+          {
+            label: 'Kelengkapan',
+            value: kelMatch ? `${Number(kelMatch.kelengkapan_pct || 0).toFixed(1)}%` : '—',
+            tone: 'default',
+          },
+          {
+            label: 'Ketepatan',
+            value: ketMatch ? `${Number(ketMatch.ketepatan_pct || 0).toFixed(1)}%` : '—',
+            tone: 'default',
+          },
+        ],
+        breakdownTitle: 'Rincian Kepatuhan & Verifikasi',
+        breakdownRows: [
+          {
+            label: 'Status Verifikasi Alert',
+            value: activePt.belum_verifikasi === 0 ? 'Tuntas 100%' : `${activePt.belum_verifikasi} Menunggu`,
+            badgeVariant: activePt.belum_verifikasi === 0 ? 'success' : 'danger',
+          },
+          {
+            label: 'Proporsi Terhadap Total',
+            value:
+              totalAlert > 0
+                ? `${((activePt.total_alert / totalAlert) * 100).toFixed(1)}%`
+                : '0%',
+          },
+          {
+            label: 'Peringkat Sebaran',
+            value: `#${rankIdx + 1} dari ${sorted.length} ${areaUnit}`,
+          },
+          ...(kelMatch
+            ? [
+                {
+                  label: 'Kelengkapan Laporan',
+                  value: `${Number(kelMatch.kelengkapan_pct || 0).toFixed(1)}%`,
+                  badgeVariant: (Number(kelMatch.kelengkapan_pct || 0) >= 80 ? 'success' : 'warning') as
+                    | 'success'
+                    | 'warning',
+                },
+              ]
+            : []),
+        ],
+        actionButton: {
+          label: 'Buka di Pemetaan Risiko →',
+          href: '/dashboard?modul=risiko',
+        },
+      }
+    }
+
+    return {
+      title: scope ? scope.label : 'Indonesia',
+      subtitle: `M${activeWeek} ${activeYear} · Peringatan Dini SKDR`,
+      summaryBullets,
+      curveTitle: `SEBARAN ALERT (${breakdownUnitLabel.toUpperCase()} TOP 12)`,
+      curveTooltip: 'Distribusi jumlah alert peringatan dini per wilayah pada minggu pemantauan aktif.',
+      curveData,
+      curveSeriesLabel: 'Total Alert',
+      curveFooter: [
+        { label: 'Total Alert', value: totalAlert.toLocaleString('id-ID'), tone: 'default' },
+        { label: 'Terverifikasi', value: totalVerif.toLocaleString('id-ID'), tone: 'success' },
+        {
+          label: 'Belum Verif',
+          value: totalBelum.toLocaleString('id-ID'),
+          tone: totalBelum > 0 ? 'danger' : 'success',
+        },
+      ],
+      hotspotTitle: `Hotspot ${breakdownUnitLabel}`,
+      hotspotSubtitle: 'Peringkat berdasarkan jumlah alert peringatan dini',
+      hotspots,
+      selectedDetail,
+      emptyDetailHint: `Klik klaster ${areaUnit} pada peta atau pilih baris di tab Hotspot untuk melihat rincian verifikasi, kelengkapan, dan ketepatan laporan.`,
+    }
+  }, [charts, totals, activeWeek, activeYear, scope, kpi, selectedProv, breakdownUnitLabel])
+
   return (
     <div className="skdr-page px-4 py-6 sm:px-8" data-testid="dashboard-executive">
       <PageHeader
@@ -912,7 +1087,8 @@ export default function DashboardExecutiveView() {
                   focusCenter={scope?.mapCenter}
                   focusZoom={scope?.mapZoom}
                   entityLabel={scope?.level === 'kabkota' ? 'kecamatan' : scope?.level === 'provinsi' ? 'kab/kota' : 'provinsi'}
-                  height={510}
+                  height={560}
+                  analysis={dashboardMapAnalysis}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#62686f]">
                   <span>Klik titik klaster untuk memperbesar sebaran wilayah.</span>
