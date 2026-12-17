@@ -60,8 +60,6 @@ export default function Modal({
         ) : undefined
       }
       footer={footer}
-      contentClass="z-[70]"
-      overlayClass="z-[65]"
     >
       <div className="space-y-4">{children}</div>
     </TtdkModal>

@@ -308,10 +308,19 @@
   margin-bottom: 0.4rem;
 }
 
-/* Ensure TTDK Modals & Selectboxes layer crisply over OpenLayers maps and sidebars */
+/* Ensure TTDK Modals layer crisply over OpenLayers maps & sidebars while keeping dialog strictly above backdrop */
+.ttdk-modal-portal {
+  z-index: 9999 !important;
+}
 .ttdk-modal-backdrop,
 .ttdk-modal-overlay {
-  z-index: 60 !important;
+  z-index: 1 !important;
+}
+.ttdk-modal-dialog {
+  z-index: 10 !important;
+  background-color: var(--ttdk-bg-card, #ffffff);
+  color: var(--ttdk-text-icon-primary, #141313);
+  border-color: var(--ttdk-stroke-subtle, #e4e5e7);
 }
 
 @media print {
