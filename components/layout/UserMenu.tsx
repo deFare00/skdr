@@ -12,8 +12,10 @@ import {
   LogOut,
   Settings2,
   UserCheck,
+  UserPen,
 } from 'lucide-react'
 import { routeArea } from '@/lib/access'
+import { loadLocalProfile, PROFILE_UPDATED_EVENT } from '@/lib/profile-storage'
 import { PUBLIC_BASE_PATH } from '@/lib/public-path'
 import { useAuth } from '@/lib/skdr-auth'
 import Modal from '@/components/Modal'
@@ -92,7 +94,7 @@ export function PasswordForm({
 
     setBusy(true)
     try {
-      const res = await fetch(`${PUBLIC_BASE_PATH}/api/auth/change-password`, {
+      const res = await fetch(`${PUBLIC_BASE_PATH}/api/auth/password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -104,6 +106,7 @@ export function PasswordForm({
       }
       await refresh()
       ttdkToast.success('Kata sandi berhasil diperbarui')
+      setF({ current: '', next: '', confirm: '' })
       onDone()
     } catch (e: any) {
       setErr(e?.message || 'Belum berhasil mengganti kata sandi. Silakan periksa kembali kata sandi Anda.')
@@ -122,7 +125,7 @@ export function PasswordForm({
         required
         block
         size="sm"
-        rounded="lg"
+        rounded="md"
         value={f.current}
         onChange={(e: any) => setF((p) => ({ ...p, current: e?.target?.value ?? '' }))}
         placeholder="Masukkan kata sandi saat ini"
@@ -134,8 +137,8 @@ export function PasswordForm({
         required
         block
         size="sm"
-        rounded="lg"
-        helperText="Minimal 8 karakter"
+        rounded="md"
+        helperText="Minimal 8 karakter dan memuat huruf serta angka"
         value={f.next}
         onChange={(e: any) => setF((p) => ({ ...p, next: e?.target?.value ?? '' }))}
         placeholder="Masukkan kata sandi baru"
@@ -147,7 +150,7 @@ export function PasswordForm({
         required
         block
         size="sm"
-        rounded="lg"
+        rounded="md"
         value={f.confirm}
         onChange={(e: any) => setF((p) => ({ ...p, confirm: e?.target?.value ?? '' }))}
         placeholder="Ulangi kata sandi baru"
@@ -155,11 +158,11 @@ export function PasswordForm({
 
       <div className="flex items-center justify-end gap-2 pt-2">
         {onCancel && (
-          <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" rounded="lg" onClick={onCancel}>
+          <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" rounded="md" onClick={onCancel}>
             Batal
           </TtdkButton>
         )}
-        <TtdkButton type="submit" variant="primary" size="sm" rounded="lg" loading={busy}>
+        <TtdkButton type="submit" variant="primary" size="sm" rounded="md" loading={busy}>
           Simpan Kata Sandi
         </TtdkButton>
       </div>
@@ -173,11 +176,26 @@ export default function UserMenu() {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [pwOpen, setPwOpen] = useState(false)
+  const [localName, setLocalName] = useState<string>('')
   const wrap = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setOpen(false)
   }, [pathname])
+
+  useEffect(() => {
+    if (!user?.id) {
+      setLocalName('')
+      return
+    }
+    const sync = () => {
+      const ov = loadLocalProfile(user.id)
+      setLocalName(ov.full_name?.trim() || '')
+    }
+    sync()
+    window.addEventListener(PROFILE_UPDATED_EVENT, sync)
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, sync)
+  }, [user?.id, user?.full_name])
 
   useEffect(() => {
     if (!open) return
@@ -199,7 +217,7 @@ export default function UserMenu() {
         : `?redirect=${encodeURIComponent(pathname)}`
     return (
       <Link href={`/login${redirect}`} data-testid="login-link">
-        <TtdkButton type="button" variant="primary" size="sm" rounded="lg" className="gap-1.5">
+        <TtdkButton type="button" variant="primary" size="sm" rounded="md" className="gap-1.5">
           <LogIn className="h-3.5 w-3.5" />
           <span>Masuk</span>
         </TtdkButton>
@@ -207,7 +225,7 @@ export default function UserMenu() {
     )
   }
 
-  const displayName = user.full_name || user.username
+  const displayName = localName || user.full_name || user.username
   const initials = displayName
     .split(/\s+/)
     .slice(0, 2)
@@ -261,6 +279,15 @@ export default function UserMenu() {
           </div>
 
           <div className="my-1.5 space-y-0.5">
+            <Link
+              href="/profil"
+              onClick={() => setOpen(false)}
+              data-testid="edit-profile-link"
+              className="flex w-full items-center gap-2 rounded-[var(--ttdk-radius-xs)] px-3 py-2 text-xs font-semibold text-[var(--ttdk-text-icon-primary)] hover:bg-[var(--ttdk-brand-50)]"
+            >
+              <UserPen className="h-4 w-4 text-[var(--ttdk-brand-strong)]" />
+              <span>Edit Profil</span>
+            </Link>
             <button
               type="button"
               onClick={() => {

@@ -848,13 +848,8 @@ export default function DashboardEbsView() {
           </div>
 
           <TtdkAlert variant="info" appearance="soft" title="Definisi Perhitungan T3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="text-xs">
               <span>{activeT3Meta.desc}</span>
-              {data?.sourceLabel && (
-                <TtdkBadge variant="info" appearance="soft" size="sm" rounded="full">
-                  {data.sourceLabel}
-                </TtdkBadge>
-              )}
             </div>
           </TtdkAlert>
 

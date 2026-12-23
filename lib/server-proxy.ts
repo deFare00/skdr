@@ -81,9 +81,36 @@ const PREVIEW_ACCOUNTS: Record<string, { password: string; user: PreviewUser }> 
   },
 }
 
-/** Returns explicit backend base URL when configured (local `.env` or Vercel env var). */
+/** Returns explicit backend base URL when configured (local `.env`, `.env.yosua`, or Vercel env var). */
 export function getRealBackendUrl(): string {
-  return (process.env.BACKEND_INTERNAL_URL || process.env.API_INTERNAL_URL || '').trim().replace(/\/$/, '')
+  const raw = (process.env.BACKEND_INTERNAL_URL || process.env.API_INTERNAL_URL || '').trim().replace(/\/$/, '')
+  if (raw) return raw
+  const port = (process.env.BACKEND_HOST_PORT || '').trim()
+  return port ? `http://127.0.0.1:${port}` : ''
+}
+
+function resolveLocalFallbackUrl(primaryUrl: string): string | null {
+  if (!primaryUrl.includes('skdr-backend-rust')) return null
+  const port = (process.env.BACKEND_HOST_PORT || '8091').trim()
+  return `http://127.0.0.1:${port}`
+}
+
+export async function fetchBackendSafe(
+  upstreamPath: string,
+  init: RequestInit,
+  search = ''
+): Promise<Response> {
+  const primary = getRealBackendUrl()
+  const targetUrl = `${primary}${upstreamPath}${search}`
+  try {
+    return await fetch(targetUrl, init)
+  } catch (err) {
+    const fallbackBase = resolveLocalFallbackUrl(primary)
+    if (fallbackBase) {
+      return await fetch(`${fallbackBase}${upstreamPath}${search}`, init)
+    }
+    throw err
+  }
 }
 
 function previewSecret(): string {
@@ -152,7 +179,7 @@ export async function resolveRequestUserScope(req: NextRequest): Promise<UserReg
     const headers = new Headers()
     if (cookie) headers.set('cookie', cookie)
     if (authHeader) headers.set('authorization', authHeader)
-    const res = await fetch(`${backendUrl}/api/auth/session`, {
+    const res = await fetchBackendSafe('/api/auth/session', {
       method: 'GET',
       headers,
       cache: 'no-store',
@@ -191,13 +218,17 @@ export async function proxyBackendRequest(
   const body = method === 'GET' || method === 'HEAD' ? undefined : await req.arrayBuffer()
 
   try {
-    const upstream = await fetch(targetUrl, {
-      method,
-      headers,
-      body: body && body.byteLength > 0 ? body : undefined,
-      redirect: 'manual',
-      cache: 'no-store',
-    })
+    const upstream = await fetchBackendSafe(
+      upstreamPath,
+      {
+        method,
+        headers,
+        body: body && body.byteLength > 0 ? body : undefined,
+        redirect: 'manual',
+        cache: 'no-store',
+      },
+      search
+    )
 
     const outHeaders = new Headers()
     const ct = upstream.headers.get('content-type')

@@ -403,6 +403,36 @@
   border-radius: var(--ttdk-radius-sm, 8px);
 }
 
+.ttdk-button.ssds-hero-outline-btn,
+.ttdk-button[data-variant="neutral"][data-appearance="outline"].ssds-hero-outline-btn {
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.85) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.ttdk-button.ssds-hero-outline-btn:hover,
+.ttdk-button[data-variant="neutral"][data-appearance="outline"].ssds-hero-outline-btn:hover {
+  color: #141313 !important;
+  border-color: #141313 !important;
+  background-color: #ffffff !important;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(4, 32, 31, 0.25);
+}
+
+.ttdk-button.ssds-hero-outline-btn:active,
+.ttdk-button[data-variant="neutral"][data-appearance="outline"].ssds-hero-outline-btn:active {
+  color: #141313 !important;
+  border-color: #141313 !important;
+  background-color: #f1f2f3 !important;
+  transform: translateY(0);
+}
+
+.ttdk-button.ssds-hero-outline-btn:focus-visible {
+  outline: 2px solid #80dcd8;
+  outline-offset: 2px;
+}
+
 .skdr-satusehat-osm canvas {
   filter: saturate(0.78) contrast(0.96) brightness(1.03);
 }

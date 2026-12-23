@@ -21,6 +21,7 @@ const DASHBOARD_PREFIXES = [
   '/media-monitoring',
   '/skrining',
   '/tgc',
+  '/profil',
 ]
 
 const TATAKELOLA_PREFIXES = [

@@ -31,6 +31,10 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
+  Legend,
+  Line,
+  LineChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -164,22 +168,59 @@ function KpiMetricCard({
   )
 }
 
+function MiniStatTile({
+  label,
+  value,
+  sub,
+  tone = 'default',
+}: {
+  label: string
+  value: string
+  sub?: string
+  tone?: 'default' | 'primary' | 'success' | 'danger' | 'warning'
+}) {
+  const valueCls =
+    tone === 'primary'
+      ? 'text-[#0d6b67]'
+      : tone === 'success'
+      ? 'text-[#047b5d]'
+      : tone === 'danger'
+      ? 'text-[#d93025]'
+      : tone === 'warning'
+      ? 'text-[#b45309]'
+      : 'text-[#141313]'
+
+  return (
+    <div className="rounded-xl border border-[#e4e5e7] bg-[#f7f8f9] px-3 py-2">
+      <div className="truncate text-[10px] font-bold uppercase tracking-wider text-[#62686f]">
+        {label}
+      </div>
+      <div className={`mt-0.5 text-base font-bold tabular-nums ${valueCls}`}>{value}</div>
+      {sub && <div className="truncate text-[10px] text-[#62686f]">{sub}</div>}
+    </div>
+  )
+}
+
 function AlertTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null
   const item = payload[0]?.payload as PeringatanDiniItem
   return (
-    <div className="min-w-[205px] space-y-1.5 rounded-lg border border-[#e4e5e7] bg-white p-3 text-xs shadow-md">
+    <div className="min-w-[215px] space-y-1.5 rounded-lg border border-[#e4e5e7] bg-white p-3 text-xs shadow-md">
       <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 font-bold text-[#141313]">
         <span>{label}</span>
         <span className="ssds-mono text-[10px] font-medium text-[#62686f]">{item?.kode}</span>
       </div>
-      <div className="flex items-center justify-between text-[#f02d2d]">
+      <div className="flex items-center justify-between text-[#0d6b67]">
+        <span>Sudah Terverifikasi</span>
+        <strong className="tabular-nums">{(item?.sudah_verifikasi ?? 0).toLocaleString('id-ID')}</strong>
+      </div>
+      <div className="flex items-center justify-between text-[#d93025]">
         <span>Belum Terverifikasi</span>
         <strong className="tabular-nums">{(item?.belum_verifikasi ?? 0).toLocaleString('id-ID')}</strong>
       </div>
       <div className="flex items-center justify-between text-[#1e81e8]">
-        <span>Sudah Terverifikasi</span>
-        <strong className="tabular-nums">{(item?.sudah_verifikasi ?? 0).toLocaleString('id-ID')}</strong>
+        <span>% Verifikasi</span>
+        <strong className="tabular-nums">{Number(item?.verif_pct ?? 0).toFixed(1)}%</strong>
       </div>
       <div className="flex items-center justify-between border-t border-slate-100 pt-1.5 font-semibold text-[#141313]">
         <span>Total Alert</span>
@@ -317,6 +358,9 @@ export default function DashboardExecutiveView() {
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null)
   const [selectedProv, setSelectedProv] = useState<string | null>(null)
   const [collapsedPanels, setCollapsedPanels] = useState<Record<string, boolean>>({})
+  const [diniTab, setDiniTab] = useState<'all' | 'top15' | 'unverified'>('all')
+  const [kelShowKetepatan, setKelShowKetepatan] = useState(true)
+  const [ketViewMode, setKetViewMode] = useState<'bar' | 'rank'>('bar')
 
   const fetchKinerja = useCallback(
     async (minggu: number | null, tahun: number) => {
@@ -390,6 +434,66 @@ export default function DashboardExecutiveView() {
       sudah: list.reduce((a, c) => a + (c.sudah_verifikasi || 0), 0),
     }
   }, [charts?.peringatan_dini])
+
+  // PUSKRIS /situasi-krisis style derived chart datasets (using live SKDR Kinerja data)
+  const diniChartRows = useMemo(() => {
+    const list = charts?.peringatan_dini || []
+    if (diniTab === 'top15') {
+      return [...list].sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 15)
+    }
+    if (diniTab === 'unverified') {
+      const unv = [...list]
+        .filter((x) => (x.belum_verifikasi || 0) > 0)
+        .sort((a, b) => (b.belum_verifikasi || 0) - (a.belum_verifikasi || 0))
+        .slice(0, 15)
+      return unv.length > 0 ? unv : [...list].sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 15)
+    }
+    return list
+  }, [charts?.peringatan_dini, diniTab])
+
+  const diniRankRows = useMemo(() => {
+    const list = charts?.peringatan_dini || []
+    return [...list].sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 10)
+  }, [charts?.peringatan_dini])
+
+  const complianceMergedRows = useMemo(() => {
+    const kelList = charts?.kelengkapan || []
+    const ketMap = new Map<string, ComplianceItem>(
+      (charts?.ketepatan || []).map((k) => [k.kode || k.provinsi, k]),
+    )
+    return kelList.map((k) => {
+      const km = ketMap.get(k.kode || k.provinsi)
+      return {
+        ...k,
+        ketepatan_pct: km?.ketepatan_pct ?? 0,
+        unit_tepat: km?.unit_tepat ?? 0,
+        target_line: 80,
+      }
+    })
+  }, [charts?.kelengkapan, charts?.ketepatan])
+
+  const complianceStats = useMemo(() => {
+    const kel = charts?.kelengkapan || []
+    const ket = charts?.ketepatan || []
+    const kelAvg =
+      kel.length > 0
+        ? kel.reduce((a, b) => a + Number(b.kelengkapan_pct || 0), 0) / kel.length
+        : 0
+    const ketAvg =
+      ket.length > 0
+        ? ket.reduce((a, b) => a + Number(b.ketepatan_pct || 0), 0) / ket.length
+        : 0
+    return {
+      kelAvg,
+      kelPass: kel.filter((x) => Number(x.kelengkapan_pct || 0) >= 80).length,
+      kelFail: kel.filter((x) => Number(x.kelengkapan_pct || 0) < 80).length,
+      kelUnits: kel.reduce((a, b) => a + Number(b.unit_melapor || 0), 0),
+      ketAvg,
+      ketPass: ket.filter((x) => Number(x.ketepatan_pct || 0) >= 80).length,
+      ketFail: ket.filter((x) => Number(x.ketepatan_pct || 0) < 80).length,
+      ketUnits: ket.reduce((a, b) => a + Number(b.unit_tepat || 0), 0),
+    }
+  }, [charts?.kelengkapan, charts?.ketepatan])
 
   const weekOptions = useMemo(() => {
     const list = meta?.daftar_minggu?.length ? meta.daftar_minggu : [activeWeek]
@@ -970,76 +1074,218 @@ export default function DashboardExecutiveView() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* 1. Top-Left: Peringatan Dini (Full Width) */}
+          {/* 1. Top-Left: Peringatan Dini (PUSKRIS Dual-Axis ComposedChart + JenisBars Ranking) */}
           <TtdkCard
             variant="bordered"
             rounded="md"
-            className="border-t-2 border-t-[#1e81e8] p-5 lg:col-span-2"
+            className="border-t-2 border-t-[#16b3ac] p-5 lg:col-span-2"
             data-testid="panel-peringatan-dini"
           >
             <PanelHeader
               title="Peringatan Dini"
               subtitle={`Peringatan Dini ${regionScopeLabel} Menurut ${breakdownUnitLabel} Minggu ${activeWeek}`}
               icon={AlertOctagon}
-              accentColor="#1e81e8"
-              badgeBg="#ebf3ff"
+              accentColor="#0d6b67"
+              badgeBg="#e1fbfa"
               collapsed={Boolean(collapsedPanels.dini)}
               onToggleCollapse={() => togglePanel('dini')}
               onRefresh={() => fetchKinerja(selectedWeek, selectedYear)}
             />
 
             {!collapsedPanels.dini && (
-              <div className="mt-4 space-y-3">
-                <div className="h-[340px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={charts?.peringatan_dini || []}
-                      margin={{ top: 8, right: 8, left: -12, bottom: 64 }}
-                      onClick={(state) => {
-                        if (state?.activeLabel) {
-                          const clicked = String(state.activeLabel)
-                          setSelectedProv((prev) => (prev === clicked ? null : clicked))
-                        }
-                      }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} vertical={false} />
-                      <XAxis
-                        dataKey="provinsi"
-                        tick={{ fontSize: 9, fill: SATUSEHAT_SEMANTIC.textSecondary }}
-                        angle={-65}
-                        textAnchor="end"
-                        interval={0}
-                        height={72}
-                      />
-                      <YAxis tick={RECHARTS_AXIS_TICK} allowDecimals={false} />
-                      <Tooltip content={<AlertTooltip />} />
-                      <Bar
-                        dataKey="belum_verifikasi"
-                        name="Belum Terverifikasi"
-                        stackId="alert"
-                        fill="#f02d2d"
-                        radius={[0, 0, 0, 0]}
-                      />
-                      <Bar
-                        dataKey="sudah_verifikasi"
-                        name="Sudah Terverifikasi"
-                        stackId="alert"
-                        fill="#1e81e8"
-                        radius={[3, 3, 0, 0]}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
+              <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
+                {/* Left 8 cols: PUSKRIS Dual-Axis ComposedChart + Tab Switcher + 4 Stat Tiles */}
+                <div className="space-y-3 lg:col-span-8">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          ['all', 'Semua Wilayah'],
+                          ['top15', 'Top 15 Alert'],
+                          ['unverified', 'Belum Terverifikasi'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setDiniTab(key)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                            diniTab === key
+                              ? 'bg-[#0d6b67] text-white'
+                              : 'bg-[#f1f2f3] text-[#4a4f53] hover:bg-[#e4e5e7]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-[#62686f]">
+                      Klik batang untuk fokus wilayah pada peta
+                    </span>
+                  </div>
+
+                  <div className="h-[320px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart
+                        data={diniChartRows}
+                        margin={{ top: 8, right: 8, left: -12, bottom: 62 }}
+                        onClick={(state) => {
+                          if (state?.activeLabel) {
+                            const clicked = String(state.activeLabel)
+                            setSelectedProv((prev) => (prev === clicked ? null : clicked))
+                          }
+                        }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} />
+                        <XAxis
+                          dataKey="provinsi"
+                          tick={{ fontSize: 9.5, fill: SATUSEHAT_SEMANTIC.textSecondary }}
+                          angle={-55}
+                          textAnchor="end"
+                          interval={0}
+                          height={68}
+                        />
+                        <YAxis yAxisId="left" tick={RECHARTS_AXIS_TICK} allowDecimals={false} />
+                        <YAxis
+                          yAxisId="right"
+                          orientation="right"
+                          domain={[0, 100]}
+                          tick={RECHARTS_AXIS_TICK}
+                          tickFormatter={(v) => `${v}%`}
+                        />
+                        <Tooltip content={<AlertTooltip />} />
+                        <Legend wrapperStyle={{ fontSize: 11, paddingTop: 4 }} />
+                        <Bar
+                          yAxisId="left"
+                          dataKey="sudah_verifikasi"
+                          name="Sudah Terverifikasi"
+                          fill="#0d6b67"
+                          radius={[4, 4, 0, 0]}
+                          barSize={diniTab === 'all' ? 10 : 16}
+                        />
+                        <Bar
+                          yAxisId="left"
+                          dataKey="belum_verifikasi"
+                          name="Belum Terverifikasi"
+                          fill="#d93025"
+                          radius={[4, 4, 0, 0]}
+                          barSize={diniTab === 'all' ? 10 : 16}
+                        />
+                        <Line
+                          yAxisId="right"
+                          type="monotone"
+                          dataKey="verif_pct"
+                          name="% Verifikasi"
+                          stroke="#1e81e8"
+                          strokeWidth={2.2}
+                          dot={{ r: 2.5 }}
+                          activeDot={{ r: 4.5 }}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  {/* 4 Derived Mini Stat Tiles (PUSKRIS DampakPenduduk style) */}
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <MiniStatTile
+                      label="Total Alert"
+                      value={(totals.sudah + totals.belum).toLocaleString('id-ID')}
+                      sub={`Minggu ${activeWeek}/${activeYear}`}
+                      tone="primary"
+                    />
+                    <MiniStatTile
+                      label="Sudah Verifikasi"
+                      value={totals.sudah.toLocaleString('id-ID')}
+                      sub={`${
+                        totals.sudah + totals.belum > 0
+                          ? ((totals.sudah / (totals.sudah + totals.belum)) * 100).toFixed(1)
+                          : '0.0'
+                      }% dari total`}
+                      tone="success"
+                    />
+                    <MiniStatTile
+                      label="Belum Verifikasi"
+                      value={totals.belum.toLocaleString('id-ID')}
+                      sub="Memerlukan tindak lanjut"
+                      tone={totals.belum > 0 ? 'danger' : 'success'}
+                    />
+                    <MiniStatTile
+                      label="Wilayah Terpantau"
+                      value={(charts?.peringatan_dini || []).length.toLocaleString('id-ID')}
+                      sub={breakdownUnitLabel}
+                      tone="default"
+                    />
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-5 border-t border-slate-100 pt-2.5 text-xs font-medium text-[#62686f]">
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-3 w-5 rounded-[3px] bg-[#f02d2d]" />
-                    Belum Terverifikasi ({totals.belum.toLocaleString('id-ID')})
-                  </span>
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-3 w-5 rounded-[3px] bg-[#1e81e8]" />
-                    Sudah Terverifikasi ({totals.sudah.toLocaleString('id-ID')})
-                  </span>
+                {/* Right 4 cols: PUSKRIS JenisBars Horizontal Proportional Ranking */}
+                <div className="flex flex-col rounded-xl border border-[#e4e5e7] bg-[#f7f8f9]/65 p-3.5 lg:col-span-4">
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#141313]">
+                        Top 10 Sebaran Alert
+                      </h3>
+                      <p className="text-[10.5px] text-[#62686f]">
+                        Klik wilayah untuk menyaring peta
+                      </p>
+                    </div>
+                    {selectedProv && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProv(null)}
+                        className="text-[10.5px] font-semibold text-[#0d6b67] hover:underline"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+
+                  <ul className="flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+                    {(() => {
+                      const maxTotal = Math.max(1, ...diniRankRows.map((x) => x.total || 0))
+                      return diniRankRows.map((row, idx) => {
+                        const active = selectedProv === row.provinsi
+                        const pct = Math.max(4, ((row.total || 0) / maxTotal) * 100)
+                        return (
+                          <li key={row.kode || row.provinsi}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedProv((prev) => (prev === row.provinsi ? null : row.provinsi))
+                              }
+                              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ${
+                                active
+                                  ? 'bg-[#e1fbfa] ring-1 ring-[#16b3ac]'
+                                  : 'bg-white hover:bg-[#f1f2f3]'
+                              }`}
+                            >
+                              <span className="w-4 shrink-0 text-right font-mono text-[10px] font-bold text-[#8c9298]">
+                                {idx + 1}
+                              </span>
+                              <span className="w-[42%] truncate text-[11px] font-semibold text-[#141313]">
+                                {row.provinsi}
+                              </span>
+                              <span className="h-2 flex-1 overflow-hidden rounded-full bg-[#e4e5e7]">
+                                <span
+                                  className="block h-full rounded-full"
+                                  style={{
+                                    width: `${pct}%`,
+                                    backgroundColor:
+                                      (row.belum_verifikasi || 0) > (row.sudah_verifikasi || 0)
+                                        ? '#d93025'
+                                        : '#16b3ac',
+                                  }}
+                                />
+                              </span>
+                              <span className="w-11 shrink-0 text-right text-[11px] font-bold tabular-nums text-[#141313]">
+                                {(row.total || 0).toLocaleString('id-ID')}
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      })
+                    })()}
+                  </ul>
                 </div>
               </div>
             )}
@@ -1103,7 +1349,7 @@ export default function DashboardExecutiveView() {
             )}
           </TtdkCard>
 
-          {/* 3. Bottom-Left: Kelengkapan */}
+          {/* 3. Bottom-Left: Kelengkapan (PUSKRIS Multi-Series LineChart + Dashed Target Line + 4 Stat Tiles) */}
           <TtdkCard
             variant="bordered"
             rounded="md"
@@ -1119,55 +1365,108 @@ export default function DashboardExecutiveView() {
               collapsed={Boolean(collapsedPanels.kelengkapan)}
               onToggleCollapse={() => togglePanel('kelengkapan')}
               onRefresh={() => fetchKinerja(selectedWeek, selectedYear)}
+              extra={
+                <button
+                  type="button"
+                  onClick={() => setKelShowKetepatan((v) => !v)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    kelShowKetepatan
+                      ? 'bg-[#e1fbfa] text-[#0d6b67]'
+                      : 'bg-[#f1f2f3] text-[#62686f] hover:bg-[#e4e5e7]'
+                  }`}
+                >
+                  {kelShowKetepatan ? 'Bandingkan Ketepatan: ON' : 'Bandingkan Ketepatan'}
+                </button>
+              }
             />
 
             {!collapsedPanels.kelengkapan && (
               <div className="mt-4 space-y-3">
-                <div className="h-[340px] w-full">
+                <div className="h-[310px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={charts?.kelengkapan || []}
-                      margin={{ top: 8, right: 8, left: -12, bottom: 64 }}
+                    <LineChart
+                      data={complianceMergedRows}
+                      margin={{ top: 8, right: 12, left: -12, bottom: 62 }}
                     >
-                      <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} vertical={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} />
                       <XAxis
                         dataKey="provinsi"
                         tick={{ fontSize: 9, fill: SATUSEHAT_SEMANTIC.textSecondary }}
-                        angle={-65}
+                        angle={-60}
                         textAnchor="end"
                         interval={0}
-                        height={72}
+                        height={68}
                       />
-                      <YAxis domain={[0, 100]} ticks={[0, 20, 40, 60, 80, 100]} tick={RECHARTS_AXIS_TICK} />
-                      <ReferenceLine y={80} stroke="#0d6b67" strokeDasharray="4 4" strokeWidth={1.2} />
+                      <YAxis
+                        domain={[0, 100]}
+                        ticks={[0, 20, 40, 60, 80, 100]}
+                        tick={RECHARTS_AXIS_TICK}
+                        tickFormatter={(v) => `${v}%`}
+                      />
+                      <ReferenceLine y={80} stroke="#64748b" strokeDasharray="4 4" strokeWidth={1.3} />
                       <Tooltip content={<ComplianceTooltip mode="kelengkapan" />} />
-                      <Bar dataKey="kelengkapan_pct" name="Kelengkapan (%)" radius={[3, 3, 0, 0]}>
-                        {(charts?.kelengkapan || []).map((entry, idx) => (
-                          <Cell
-                            key={`kel-${entry.kode || idx}`}
-                            fill={(entry.kelengkapan_pct ?? 0) >= 80 ? '#16b3ac' : '#f02d2d'}
-                          />
-                        ))}
-                      </Bar>
-                    </BarChart>
+                      <Legend wrapperStyle={{ fontSize: 11, paddingTop: 4 }} />
+                      <Line
+                        type="monotone"
+                        dataKey="kelengkapan_pct"
+                        name="Kelengkapan (%)"
+                        stroke="#0d6b67"
+                        strokeWidth={2.2}
+                        dot={{ r: 2.5 }}
+                        activeDot={{ r: 4.5 }}
+                      />
+                      {kelShowKetepatan && (
+                        <Line
+                          type="monotone"
+                          dataKey="ketepatan_pct"
+                          name="Ketepatan (%)"
+                          stroke="#1e81e8"
+                          strokeWidth={1.8}
+                          dot={false}
+                        />
+                      )}
+                      <Line
+                        type="monotone"
+                        dataKey="target_line"
+                        name="Target Nasional (80%)"
+                        stroke="#64748b"
+                        strokeWidth={1.4}
+                        strokeDasharray="4 4"
+                        dot={false}
+                      />
+                    </LineChart>
                   </ResponsiveContainer>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-5 border-t border-slate-100 pt-2.5 text-xs font-medium text-[#62686f]">
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-3 w-5 rounded-[3px] bg-[#16b3ac]" />
-                    Memenuhi Target (≥ 80%)
-                  </span>
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-3 w-5 rounded-[3px] bg-[#f02d2d]" />
-                    Di Bawah Target (&lt; 80%)
-                  </span>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <MiniStatTile
+                    label="Rata-rata"
+                    value={`${complianceStats.kelAvg.toFixed(1)}%`}
+                    tone={complianceStats.kelAvg >= 80 ? 'success' : 'warning'}
+                  />
+                  <MiniStatTile
+                    label="Target ≥ 80%"
+                    value={`${complianceStats.kelPass}`}
+                    sub="wilayah"
+                    tone="success"
+                  />
+                  <MiniStatTile
+                    label="Di Bawah 80%"
+                    value={`${complianceStats.kelFail}`}
+                    sub="wilayah"
+                    tone={complianceStats.kelFail > 0 ? 'danger' : 'success'}
+                  />
+                  <MiniStatTile
+                    label="Unit Melapor"
+                    value={complianceStats.kelUnits.toLocaleString('id-ID')}
+                    tone="primary"
+                  />
                 </div>
               </div>
             )}
           </TtdkCard>
 
-          {/* 4. Bottom-Right: Ketepatan */}
+          {/* 4. Bottom-Right: Ketepatan (PUSKRIS Grouped Rounded BarChart + JenisBars Ranking Switch + 4 Stat Tiles) */}
           <TtdkCard
             variant="bordered"
             rounded="md"
@@ -1183,49 +1482,137 @@ export default function DashboardExecutiveView() {
               collapsed={Boolean(collapsedPanels.ketepatan)}
               onToggleCollapse={() => togglePanel('ketepatan')}
               onRefresh={() => fetchKinerja(selectedWeek, selectedYear)}
+              extra={
+                <div className="inline-flex items-center gap-1 rounded-lg bg-[#f1f2f3] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setKetViewMode('bar')}
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                      ketViewMode === 'bar' ? 'bg-[#0d6b67] text-white' : 'text-[#4a4f53]'
+                    }`}
+                  >
+                    Grafik Batang
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKetViewMode('rank')}
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                      ketViewMode === 'rank' ? 'bg-[#0d6b67] text-white' : 'text-[#4a4f53]'
+                    }`}
+                  >
+                    Peringkat
+                  </button>
+                </div>
+              }
             />
 
             {!collapsedPanels.ketepatan && (
               <div className="mt-4 space-y-3">
-                <div className="h-[340px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={charts?.ketepatan || []}
-                      margin={{ top: 8, right: 8, left: -12, bottom: 64 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} vertical={false} />
-                      <XAxis
-                        dataKey="provinsi"
-                        tick={{ fontSize: 9, fill: SATUSEHAT_SEMANTIC.textSecondary }}
-                        angle={-65}
-                        textAnchor="end"
-                        interval={0}
-                        height={72}
-                      />
-                      <YAxis domain={[0, 100]} ticks={[0, 20, 40, 60, 80, 100]} tick={RECHARTS_AXIS_TICK} />
-                      <ReferenceLine y={80} stroke="#0d6b67" strokeDasharray="4 4" strokeWidth={1.2} />
-                      <Tooltip content={<ComplianceTooltip mode="ketepatan" />} />
-                      <Bar dataKey="ketepatan_pct" name="Ketepatan (%)" radius={[3, 3, 0, 0]}>
-                        {(charts?.ketepatan || []).map((entry, idx) => (
-                          <Cell
-                            key={`ket-${entry.kode || idx}`}
-                            fill={(entry.ketepatan_pct ?? 0) >= 80 ? '#1e81e8' : '#f02d2d'}
-                          />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                {ketViewMode === 'bar' ? (
+                  <div className="h-[310px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={complianceMergedRows}
+                        margin={{ top: 8, right: 8, left: -12, bottom: 62 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} />
+                        <XAxis
+                          dataKey="provinsi"
+                          tick={{ fontSize: 9, fill: SATUSEHAT_SEMANTIC.textSecondary }}
+                          angle={-60}
+                          textAnchor="end"
+                          interval={0}
+                          height={68}
+                        />
+                        <YAxis
+                          domain={[0, 100]}
+                          ticks={[0, 20, 40, 60, 80, 100]}
+                          tick={RECHARTS_AXIS_TICK}
+                          tickFormatter={(v) => `${v}%`}
+                        />
+                        <ReferenceLine y={80} stroke="#0d6b67" strokeDasharray="4 4" strokeWidth={1.3} />
+                        <Tooltip content={<ComplianceTooltip mode="ketepatan" />} />
+                        <Legend wrapperStyle={{ fontSize: 11, paddingTop: 4 }} />
+                        <Bar
+                          dataKey="ketepatan_pct"
+                          name="Ketepatan (%)"
+                          fill="#1e81e8"
+                          radius={[4, 4, 0, 0]}
+                        >
+                          {complianceMergedRows.map((entry, idx) => (
+                            <Cell
+                              key={`ket-${entry.kode || idx}`}
+                              fill={(entry.ketepatan_pct ?? 0) >= 80 ? '#1e81e8' : '#d93025'}
+                            />
+                          ))}
+                        </Bar>
+                        <Bar
+                          dataKey="kelengkapan_pct"
+                          name="Kelengkapan (%)"
+                          fill="#94a3b8"
+                          radius={[4, 4, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <ul className="h-[310px] space-y-1.5 overflow-y-auto pr-1">
+                    {[...(charts?.ketepatan || [])]
+                      .sort((a, b) => Number(b.ketepatan_pct || 0) - Number(a.ketepatan_pct || 0))
+                      .map((row, idx) => {
+                        const pct = Math.max(0, Math.min(100, Number(row.ketepatan_pct || 0)))
+                        return (
+                          <li
+                            key={row.kode || row.provinsi}
+                            className="flex items-center gap-2 rounded-lg border border-[#e4e5e7] bg-[#f7f8f9]/60 px-2.5 py-1.5"
+                          >
+                            <span className="w-5 shrink-0 text-right font-mono text-[10px] font-bold text-[#8c9298]">
+                              {idx + 1}
+                            </span>
+                            <span className="w-[38%] truncate text-[11px] font-semibold text-[#141313]">
+                              {row.provinsi}
+                            </span>
+                            <span className="h-2 flex-1 overflow-hidden rounded-full bg-[#e4e5e7]">
+                              <span
+                                className="block h-full rounded-full"
+                                style={{
+                                  width: `${Math.max(2, pct)}%`,
+                                  backgroundColor: pct >= 80 ? '#1e81e8' : '#d93025',
+                                }}
+                              />
+                            </span>
+                            <span className="w-12 shrink-0 text-right text-[11px] font-bold tabular-nums text-[#141313]">
+                              {pct.toFixed(1)}%
+                            </span>
+                          </li>
+                        )
+                      })}
+                  </ul>
+                )}
 
-                <div className="flex flex-wrap items-center justify-center gap-5 border-t border-slate-100 pt-2.5 text-xs font-medium text-[#62686f]">
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-3 w-5 rounded-[3px] bg-[#1e81e8]" />
-                    Memenuhi Target (≥ 80%)
-                  </span>
-                  <span className="inline-flex items-center gap-2">
-                    <span className="h-3 w-5 rounded-[3px] bg-[#f02d2d]" />
-                    Di Bawah Target (&lt; 80%)
-                  </span>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <MiniStatTile
+                    label="Rata-rata"
+                    value={`${complianceStats.ketAvg.toFixed(1)}%`}
+                    tone={complianceStats.ketAvg >= 80 ? 'success' : 'warning'}
+                  />
+                  <MiniStatTile
+                    label="Target ≥ 80%"
+                    value={`${complianceStats.ketPass}`}
+                    sub="wilayah"
+                    tone="success"
+                  />
+                  <MiniStatTile
+                    label="Di Bawah 80%"
+                    value={`${complianceStats.ketFail}`}
+                    sub="wilayah"
+                    tone={complianceStats.ketFail > 0 ? 'danger' : 'success'}
+                  />
+                  <MiniStatTile
+                    label="Unit Tepat"
+                    value={complianceStats.ketUnits.toLocaleString('id-ID')}
+                    tone="primary"
+                  />
                 </div>
               </div>
             )}
