@@ -21,7 +21,9 @@ import {
   Eye,
   FileSpreadsheet,
   FileText,
+  Filter,
   FlaskConical,
+  HeartPulse,
   List,
   Map as MapIcon,
   MapPin,
@@ -32,6 +34,7 @@ import {
   Radio,
   RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
   TrendingUp,
   Waypoints,
 } from 'lucide-react'
@@ -46,6 +49,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import TrendKpiCard, {
+  buildSeriesTrend,
+  type SparkPoint,
+  type TrendKpiItem,
+} from '@/components/dashboard/TrendKpiCard'
+import ZoonosisMapSection from '@/components/dashboard/ZoonosisMapSection'
 import {
   CfrCasesModal,
   ClusterCurveModal,
@@ -355,6 +364,14 @@ export default function DashboardZoonosisView() {
   const [applied, setApplied] = useState<ZoonosisFilterState>(() => buildDefaultFilter(scope))
   const [compactMode, setCompactMode] = useState(false)
   const [activeJump, setActiveJump] = useState<string>('zoon-ringkasan')
+  const [filterOpen, setFilterOpen] = useState(true)
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+  const [mapDrillProvCode, setMapDrillProvCode] = useState<string>(() =>
+    scope?.province_code ? scope.province_code.padStart(2, '0') : ''
+  )
+  const [mapDrillKabCode, setMapDrillKabCode] = useState<string>(() =>
+    scope?.kemendagri_code ? scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0') : ''
+  )
 
   const [fromPopOpen, setFromPopOpen] = useState(false)
   const [toPopOpen, setToPopOpen] = useState(false)
@@ -895,317 +912,578 @@ export default function DashboardZoonosisView() {
     [apiFilterBase],
   )
 
+  // Compact Filter active advanced count
+  const activeAdvancedCount = useMemo(() => {
+    let n = 0
+    if (!scope?.province_id && draft.level !== 'nasional') n += 1
+    if (!scope?.province_id && draft.id_prop && draft.id_prop !== '0') n += 1
+    if (!scope?.kabkota_id && draft.id_kota && draft.id_kota !== '0') n += 1
+    if (draft.status) n += 1
+    if (draft.sumber) n += 1
+    return n
+  }, [draft.level, draft.id_prop, draft.id_kota, draft.status, draft.sumber, scope?.province_id, scope?.kabkota_id])
+
+  // Unified SATUSEHAT Trend KPI Cards for Dashboard Zoonosis
+  const zoonTrendKpiCards = useMemo<TrendKpiItem[]>(() => {
+    const blocks = SUMMARY_DISEASE_CARDS.map(
+      (c) => summaryData?.[c.key] as SummaryDiseaseBlock | undefined,
+    )
+    const sumTotal = blocks.reduce((acc, b) => acc + toNum(b?.total), 0)
+    const sumKonf = blocks.reduce((acc, b) => acc + toNum(b?.konfirmasi), 0)
+    const sumEbs = blocks.reduce((acc, b) => acc + toNum(b?.ebs?.alert || b?.ebs_linked), 0)
+    const sumLab = blocks.reduce((acc, b) => acc + toNum(b?.diperiksa_lab), 0)
+    const sumMgl = blocks.reduce((acc, b) => acc + toNum(b?.meninggal_semua), 0)
+
+    const totalSeries: SparkPoint[] = trendChartData.map((d) => ({ label: d.label, value: d.total }))
+    const konfSeries: SparkPoint[] = trendChartData.map((d) => ({ label: d.label, value: d.konfirmasi }))
+    const probKonfSeries: SparkPoint[] = trendChartData.map((d) => ({
+      label: d.label,
+      value: d.s1 + d.s2,
+    }))
+    const suspekSeries: SparkPoint[] = trendChartData.map((d) => ({ label: d.label, value: d.s0 }))
+    const mglSeries: SparkPoint[] = trendChartData.map((d) => ({ label: d.label, value: d.meninggal }))
+
+    const cfrAll = sumTotal > 0 ? ((sumMgl / sumTotal) * 100).toFixed(2) : '0.00'
+
+    return [
+      {
+        id: 'zoon-total-pe',
+        label: 'Total Kasus PE Zoonosis',
+        value: sumTotal,
+        unit: 'kasus PE',
+        icon: Activity,
+        iconBg: '#e1fbfa',
+        iconColor: '#0d6b67',
+        extraNote: '5 penyakit zoonosis',
+        ...buildSeriesTrend(totalSeries),
+      },
+      {
+        id: 'zoon-konfirmasi',
+        label: 'Kasus Terkonfirmasi',
+        value: sumKonf,
+        unit: 'kasus',
+        icon: CheckCircle2,
+        iconBg: '#e6f7f0',
+        iconColor: '#047b5d',
+        extraNote: `${pctText(sumKonf, sumTotal)} dari total`,
+        ...buildSeriesTrend(konfSeries),
+      },
+      {
+        id: 'zoon-ebs',
+        label: 'Sinyal / Tautan EBS',
+        value: sumEbs,
+        unit: 'laporan',
+        icon: Radio,
+        iconBg: '#ebf3ff',
+        iconColor: '#1e81e8',
+        extraNote: `${nf(clusters.length)} klaster`,
+        ...buildSeriesTrend(probKonfSeries.some((x) => x.value > 0) ? probKonfSeries : totalSeries),
+      },
+      {
+        id: 'zoon-lab',
+        label: 'Diperiksa Laboratorium',
+        value: sumLab,
+        unit: 'spesimen',
+        icon: FlaskConical,
+        iconBg: '#fff3e0',
+        iconColor: '#d97706',
+        extraNote: `${pctText(sumLab, sumTotal)} cakupan lab`,
+        ...buildSeriesTrend(suspekSeries.some((x) => x.value > 0) ? suspekSeries : totalSeries),
+      },
+      {
+        id: 'zoon-meninggal',
+        label: 'Kematian Zoonosis',
+        value: sumMgl,
+        unit: 'kasus',
+        icon: HeartPulse,
+        iconBg: '#fdecec',
+        iconColor: '#d93025',
+        extraNote: `CFR ${cfrAll}%`,
+        ...buildSeriesTrend(mglSeries),
+      },
+    ]
+  }, [summaryData, trendChartData, clusters.length])
+
+  const activeMapProvCode = scope?.province_code
+    ? scope.province_code.padStart(2, '0')
+    : mapDrillProvCode
+
+  const activeMapProvName = useMemo(() => {
+    if (scope?.province_name) return scope.province_name
+    if (applied.id_prop && applied.id_prop !== '0') {
+      return propOptions.find((p) => p.value === applied.id_prop)?.label || ''
+    }
+    if (activeMapProvCode) {
+      const hit =
+        mapCards['8']?.countsDict?.[activeMapProvCode]?.nama ||
+        mapCards['26']?.countsDict?.[activeMapProvCode]?.nama ||
+        mapCards['14']?.countsDict?.[activeMapProvCode]?.nama ||
+        mapCards['11']?.countsDict?.[activeMapProvCode]?.nama
+      if (hit) return hit
+    }
+    return ''
+  }, [scope?.province_name, applied.id_prop, propOptions, activeMapProvCode, mapCards])
+
+  const handleUnifiedMapSelectProv = useCallback(
+    (provCode: string) => {
+      if (scope?.province_id) return
+      const clean = provCode.padStart(2, '0')
+      setMapDrillProvCode(clean)
+      setMapDrillKabCode('')
+      const areaName =
+        mapCards['8']?.countsDict?.[clean]?.nama ||
+        mapCards['26']?.countsDict?.[clean]?.nama ||
+        mapCards['14']?.countsDict?.[clean]?.nama ||
+        mapCards['11']?.countsDict?.[clean]?.nama
+      if (areaName && Array.isArray(metadata?.list_prop)) {
+        const needle = normalizeGeoName(areaName)
+        const mp = metadata.list_prop.find(
+          (p) => normalizeGeoName(p.propinsi) === needle || normalizeGeoName(p.propinsi).includes(needle),
+        )
+        if (mp) {
+          const next: ZoonosisFilterState = {
+            ...draft,
+            level: 'provinsi',
+            id_prop: String(mp.id),
+            id_kota: '0',
+          }
+          setDraft(next)
+          setApplied(next)
+        }
+      }
+    },
+    [scope?.province_id, mapCards, metadata?.list_prop, draft],
+  )
+
+  const handleUnifiedMapResetNational = useCallback(() => {
+    if (scope?.province_id) return
+    setMapDrillProvCode('')
+    setMapDrillKabCode('')
+    const next: ZoonosisFilterState = {
+      ...draft,
+      level: 'nasional',
+      id_prop: '0',
+      id_kota: '0',
+    }
+    setDraft(next)
+    setApplied(next)
+  }, [scope?.province_id, draft])
+
+  const activeDiseaseLabel = useMemo(
+    () => PENYAKIT_OPTIONS.find((o) => o.value === applied.penyakit)?.label || 'Semua Penyakit',
+    [applied.penyakit],
+  )
+
   return (
     <div className="space-y-5" data-testid="dashboard-zoonosis-view">
-      {/* 1. Top Filter Bar — SATUSEHAT Design System */}
+      {/* 1. Compact & Collapsible Filter Card (Default Open) — SATUSEHAT Design System */}
       <TtdkCard
         variant="bordered"
         rounded="md"
-        size="sm"
+        size="md"
         className="bg-white"
-        bodyStyle={{ padding: '16px 20px' }}
+        headerBorder={filterOpen}
         data-testid="zoonosis-filter-card"
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-            {/* Mode */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">Mode</label>
-              <TtdkSelectbox
-                size="sm"
-                rounded="md"
-                block
-                aria-label="Mode Periode"
-                options={MODE_OPTIONS}
-                value={draft.mode}
-                onChange={(v: any) => handleModeChange((v as FilterMode) || 'tanggal')}
-              />
-            </div>
-
-            {/* Dari Tanggal */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">Dari Tanggal</label>
-              <TtdkPopover
-                open={fromPopOpen}
-                onOpenChange={setFromPopOpen}
-                arrow
-                content={{ side: 'bottom', align: 'start', sideOffset: 6 }}
-                panel={
-                  <div className="p-2">
-                    <TtdkCalendar
-                      locale="id-ID"
-                      size="sm"
-                      rounded="md"
-                      variant="flat"
-                      value={draft.tgl1}
-                      max={draft.tgl2}
-                      onValueChange={(val: unknown) => {
-                        const d = normalizeCalendarDate(val, draft.tgl1)
-                        setDraft((p) => ({ ...p, tgl1: d, tgl2: d > p.tgl2 ? d : p.tgl2 }))
-                        setFromPopOpen(false)
-                      }}
-                    />
-                  </div>
-                }
-              >
-                <div className="cursor-pointer">
-                  <TtdkInput
-                    readOnly
-                    size="sm"
-                    rounded="md"
-                    aria-label="Dari Tanggal"
-                    value={formatDisplayDate(draft.tgl1)}
-                    iconRight={<CalendarIcon className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />}
-                  />
-                </div>
-              </TtdkPopover>
-            </div>
-
-            {/* Sampai */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">Sampai</label>
-              <TtdkPopover
-                open={toPopOpen}
-                onOpenChange={setToPopOpen}
-                arrow
-                content={{ side: 'bottom', align: 'start', sideOffset: 6 }}
-                panel={
-                  <div className="p-2">
-                    <TtdkCalendar
-                      locale="id-ID"
-                      size="sm"
-                      rounded="md"
-                      variant="flat"
-                      value={draft.tgl2}
-                      min={draft.tgl1}
-                      onValueChange={(val: unknown) => {
-                        const d = normalizeCalendarDate(val, draft.tgl2)
-                        setDraft((p) => ({ ...p, tgl2: d, tgl1: d < p.tgl1 ? d : p.tgl1 }))
-                        setToPopOpen(false)
-                      }}
-                    />
-                  </div>
-                }
-              >
-                <div className="cursor-pointer">
-                  <TtdkInput
-                    readOnly
-                    size="sm"
-                    rounded="md"
-                    aria-label="Sampai Tanggal"
-                    value={formatDisplayDate(draft.tgl2)}
-                    iconRight={<CalendarIcon className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />}
-                  />
-                </div>
-              </TtdkPopover>
-            </div>
-
-            {/* Level */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">Level</label>
-              <TtdkSelectbox
-                size="sm"
-                rounded="md"
-                block
-                disabled={scope?.level === 'kabkota'}
-                aria-label="Level Wilayah"
-                options={levelOptions}
-                value={draft.level}
-                onChange={(v: any) => {
-                  const lv = (v as GeoLevel) || 'nasional'
-                  setDraft((p) => ({
-                    ...p,
-                    level: lv,
-                    id_prop: lv === 'nasional' ? '0' : p.id_prop,
-                    id_kota: lv !== 'kabkota' ? '0' : p.id_kota,
-                  }))
-                }}
-              />
-            </div>
-
-            {/* Penyakit Zoonosis */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">Penyakit Zoonosis</label>
-              <TtdkSelectbox
-                size="sm"
-                rounded="md"
-                block
-                aria-label="Penyakit Zoonosis"
-                options={PENYAKIT_OPTIONS}
-                value={draft.penyakit}
-                onChange={(v: any) => setDraft((p) => ({ ...p, penyakit: String(v || '') }))}
-              />
-            </div>
-
-            {/* Status Kasus */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">Status Kasus</label>
-              <TtdkSelectbox
-                size="sm"
-                rounded="md"
-                block
-                aria-label="Status Kasus"
-                options={STATUS_OPTIONS}
-                value={draft.status}
-                onChange={(v: any) => setDraft((p) => ({ ...p, status: String(v || '') }))}
-              />
-            </div>
-
-            {/* Sumber Data */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">Sumber Data</label>
-              <TtdkSelectbox
-                size="sm"
-                rounded="md"
-                block
-                aria-label="Sumber Data"
-                options={SUMBER_OPTIONS}
-                value={draft.sumber}
-                onChange={(v: any) => setDraft((p) => ({ ...p, sumber: String(v || '') }))}
-              />
+        title={
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+              <Filter className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+                  Filter Dashboard Zoonosis
+                </TtdkText>
+                <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                  {formatDisplayDate(applied.tgl1)} s.d. {formatDisplayDate(applied.tgl2)}
+                </TtdkBadge>
+                {!filterOpen && (
+                  <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                    {activeDiseaseLabel} · {activeMapProvName || 'Nasional'}
+                  </TtdkBadge>
+                )}
+              </div>
+              <p className="truncate text-xs font-normal text-[#62686f]">
+                Pemantauan GHPR/Rabies, Flu Burung (AI), Antraks, Leptospirosis, CFR, Laboratorium, EBS 7-1-7, dan Klaster
+              </p>
             </div>
           </div>
-
-          {/* Conditional Province / KabKota pickers when Level != Nasional */}
-          {draft.level !== 'nasional' && (
-            <div className="grid grid-cols-1 gap-3 border-t border-[#f1f2f3] pt-3 sm:grid-cols-2 lg:grid-cols-3">
+        }
+        extra={
+          <TtdkButton
+            type="button"
+            variant="neutral"
+            appearance="outline"
+            size="sm"
+            rounded="md"
+            onClick={() => setFilterOpen((v) => !v)}
+            data-testid="zoonosis-filter-toggle"
+            iconLeft={
+              filterOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )
+            }
+          >
+            {filterOpen ? 'Sembunyikan Filter' : 'Buka Filter'}
+          </TtdkButton>
+        }
+      >
+        {filterOpen ? (
+          <div className="space-y-3.5">
+            {/* Compact Primary Row (4 Core Inputs) */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {/* Mode */}
               <div className="space-y-1">
-                <label className="block text-[12px] font-semibold text-[#141313]">Provinsi</label>
+                <label className="block text-[12px] font-semibold text-[#141313]">Mode Periode</label>
                 <TtdkSelectbox
-                  searchable
-                  clearable={!scope?.province_id}
-                  disabled={Boolean(scope?.province_id)}
                   size="sm"
                   rounded="md"
                   block
-                  placeholder="- Pilih Provinsi -"
-                  searchPlaceholder="Cari provinsi..."
-                  options={propOptions}
-                  value={draft.id_prop === '0' ? '' : draft.id_prop}
-                  onChange={(v: any) =>
-                    setDraft((p) => ({ ...p, id_prop: String(v || '0'), id_kota: '0' }))
-                  }
+                  aria-label="Mode Periode"
+                  options={MODE_OPTIONS}
+                  value={draft.mode}
+                  onChange={(v: any) => handleModeChange((v as FilterMode) || 'tanggal')}
                 />
               </div>
 
-              {draft.level === 'kabkota' && (
-                <div className="space-y-1">
-                  <label className="block text-[12px] font-semibold text-[#141313]">Kab/Kota</label>
-                  <TtdkSelectbox
-                    searchable
-                    clearable={!scope?.kabkota_id}
-                    disabled={Boolean(scope?.kabkota_id) || !draft.id_prop || draft.id_prop === '0'}
-                    size="sm"
-                    rounded="md"
-                    block
-                    placeholder="- Pilih Kab/Kota -"
-                    searchPlaceholder="Cari kab/kota..."
-                    options={cityOptions}
-                    value={draft.id_kota === '0' ? '' : draft.id_kota}
-                    onChange={(v: any) => setDraft((p) => ({ ...p, id_kota: String(v || '0') }))}
-                  />
-                </div>
-              )}
-            </div>
-          )}
+              {/* Dari Tanggal */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">Dari Tanggal</label>
+                <TtdkPopover
+                  open={fromPopOpen}
+                  onOpenChange={setFromPopOpen}
+                  arrow
+                  content={{ side: 'bottom', align: 'start', sideOffset: 6 }}
+                  panel={
+                    <div className="p-2">
+                      <TtdkCalendar
+                        locale="id-ID"
+                        size="sm"
+                        rounded="md"
+                        variant="flat"
+                        value={draft.tgl1}
+                        max={draft.tgl2}
+                        onValueChange={(val: unknown) => {
+                          const d = normalizeCalendarDate(val, draft.tgl1)
+                          setDraft((p) => ({ ...p, tgl1: d, tgl2: d > p.tgl2 ? d : p.tgl2 }))
+                          setFromPopOpen(false)
+                        }}
+                      />
+                    </div>
+                  }
+                >
+                  <div className="cursor-pointer">
+                    <TtdkInput
+                      readOnly
+                      size="sm"
+                      rounded="md"
+                      aria-label="Dari Tanggal"
+                      value={formatDisplayDate(draft.tgl1)}
+                      iconRight={<CalendarIcon className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />}
+                    />
+                  </div>
+                </TtdkPopover>
+              </div>
 
-          {/* Action Toolbar — compact SATUSEHAT size="sm" buttons */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e4e5e7] pt-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <TtdkButton
-                type="button"
-                variant="primary"
-                appearance="solid"
-                size="sm"
-                rounded="md"
-                loading={summaryLoading}
-                onClick={handleApplyFilter}
-                data-testid="zoonosis-apply-btn"
-                iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
+              {/* Sampai */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">Sampai Tanggal</label>
+                <TtdkPopover
+                  open={toPopOpen}
+                  onOpenChange={setToPopOpen}
+                  arrow
+                  content={{ side: 'bottom', align: 'start', sideOffset: 6 }}
+                  panel={
+                    <div className="p-2">
+                      <TtdkCalendar
+                        locale="id-ID"
+                        size="sm"
+                        rounded="md"
+                        variant="flat"
+                        value={draft.tgl2}
+                        min={draft.tgl1}
+                        onValueChange={(val: unknown) => {
+                          const d = normalizeCalendarDate(val, draft.tgl2)
+                          setDraft((p) => ({ ...p, tgl2: d, tgl1: d < p.tgl1 ? d : p.tgl1 }))
+                          setToPopOpen(false)
+                        }}
+                      />
+                    </div>
+                  }
+                >
+                  <div className="cursor-pointer">
+                    <TtdkInput
+                      readOnly
+                      size="sm"
+                      rounded="md"
+                      aria-label="Sampai Tanggal"
+                      value={formatDisplayDate(draft.tgl2)}
+                      iconRight={<CalendarIcon className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />}
+                    />
+                  </div>
+                </TtdkPopover>
+              </div>
+
+              {/* Penyakit Zoonosis */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">Penyakit Zoonosis</label>
+                <TtdkSelectbox
+                  size="sm"
+                  rounded="md"
+                  block
+                  aria-label="Penyakit Zoonosis"
+                  options={PENYAKIT_OPTIONS}
+                  value={draft.penyakit}
+                  onChange={(v: any) => setDraft((p) => ({ ...p, penyakit: String(v || '') }))}
+                />
+              </div>
+            </div>
+
+            {/* Expandable Advanced Filter Section */}
+            {showMoreFilters && (
+              <div
+                className="space-y-3 rounded-xl border border-[#e4e5e7] bg-[#f9fafb] p-3.5"
+                data-testid="zoonosis-advanced-filters"
               >
-                Muat Data
-              </TtdkButton>
-              <TtdkButton
-                type="button"
-                variant="neutral"
-                appearance="outline"
-                size="sm"
-                rounded="md"
-                onClick={handleResetFilter}
-                data-testid="zoonosis-reset-btn"
-                iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
-              >
-                Reset
-              </TtdkButton>
-              <Link href="/pe" className="inline-flex">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {/* Level */}
+                  <div className="space-y-1">
+                    <label className="block text-[12px] font-semibold text-[#141313]">Level Wilayah</label>
+                    <TtdkSelectbox
+                      size="sm"
+                      rounded="md"
+                      block
+                      disabled={scope?.level === 'kabkota'}
+                      aria-label="Level Wilayah"
+                      options={levelOptions}
+                      value={draft.level}
+                      onChange={(v: any) => {
+                        const lv = (v as GeoLevel) || 'nasional'
+                        setDraft((p) => ({
+                          ...p,
+                          level: lv,
+                          id_prop: lv === 'nasional' ? '0' : p.id_prop,
+                          id_kota: lv !== 'kabkota' ? '0' : p.id_kota,
+                        }))
+                        if (lv === 'nasional' && !scope?.province_id) {
+                          setMapDrillProvCode('')
+                          setMapDrillKabCode('')
+                        }
+                      }}
+                    />
+                  </div>
+
+                  {/* Status Kasus */}
+                  <div className="space-y-1">
+                    <label className="block text-[12px] font-semibold text-[#141313]">Status Kasus</label>
+                    <TtdkSelectbox
+                      size="sm"
+                      rounded="md"
+                      block
+                      aria-label="Status Kasus"
+                      options={STATUS_OPTIONS}
+                      value={draft.status}
+                      onChange={(v: any) => setDraft((p) => ({ ...p, status: String(v || '') }))}
+                    />
+                  </div>
+
+                  {/* Sumber Data */}
+                  <div className="space-y-1">
+                    <label className="block text-[12px] font-semibold text-[#141313]">Sumber Data</label>
+                    <TtdkSelectbox
+                      size="sm"
+                      rounded="md"
+                      block
+                      aria-label="Sumber Data"
+                      options={SUMBER_OPTIONS}
+                      value={draft.sumber}
+                      onChange={(v: any) => setDraft((p) => ({ ...p, sumber: String(v || '') }))}
+                    />
+                  </div>
+                </div>
+
+                {/* Conditional Province / KabKota pickers when Level != Nasional */}
+                {draft.level !== 'nasional' && (
+                  <div className="grid grid-cols-1 gap-3 border-t border-[#e4e5e7] pt-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label className="block text-[12px] font-semibold text-[#141313]">Provinsi</label>
+                      <TtdkSelectbox
+                        searchable
+                        clearable={!scope?.province_id}
+                        disabled={Boolean(scope?.province_id)}
+                        size="sm"
+                        rounded="md"
+                        block
+                        placeholder="- Pilih Provinsi -"
+                        searchPlaceholder="Cari provinsi..."
+                        options={propOptions}
+                        value={draft.id_prop === '0' ? '' : draft.id_prop}
+                        onChange={(v: any) =>
+                          setDraft((p) => ({ ...p, id_prop: String(v || '0'), id_kota: '0' }))
+                        }
+                      />
+                    </div>
+
+                    {draft.level === 'kabkota' && (
+                      <div className="space-y-1">
+                        <label className="block text-[12px] font-semibold text-[#141313]">Kab/Kota</label>
+                        <TtdkSelectbox
+                          searchable
+                          clearable={!scope?.kabkota_id}
+                          disabled={Boolean(scope?.kabkota_id) || !draft.id_prop || draft.id_prop === '0'}
+                          size="sm"
+                          rounded="md"
+                          block
+                          placeholder="- Pilih Kab/Kota -"
+                          searchPlaceholder="Cari kab/kota..."
+                          options={cityOptions}
+                          value={draft.id_kota === '0' ? '' : draft.id_kota}
+                          onChange={(v: any) => setDraft((p) => ({ ...p, id_kota: String(v || '0') }))}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Action Toolbar — compact SATUSEHAT size="sm" buttons (all preserved + Filter Lanjutan) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#eef0f2] pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkButton
+                  type="button"
+                  variant="primary"
+                  appearance="solid"
+                  size="sm"
+                  rounded="md"
+                  loading={summaryLoading}
+                  onClick={handleApplyFilter}
+                  data-testid="zoonosis-apply-btn"
+                  iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  Muat Data
+                </TtdkButton>
                 <TtdkButton
                   type="button"
                   variant="neutral"
                   appearance="outline"
                   size="sm"
                   rounded="md"
-                  iconLeft={<FileText className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={handleResetFilter}
+                  data-testid="zoonosis-reset-btn"
+                  iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
                 >
-                  Daftar PE
+                  Reset
                 </TtdkButton>
-              </Link>
-              <Link href="/klaster" className="inline-flex">
+                <Link href="/pe" className="inline-flex">
+                  <TtdkButton
+                    type="button"
+                    variant="neutral"
+                    appearance="outline"
+                    size="sm"
+                    rounded="md"
+                    iconLeft={<FileText className="h-3.5 w-3.5" aria-hidden="true" />}
+                  >
+                    Daftar PE
+                  </TtdkButton>
+                </Link>
+                <Link href="/klaster" className="inline-flex">
+                  <TtdkButton
+                    type="button"
+                    variant="warning"
+                    appearance="soft"
+                    size="sm"
+                    rounded="md"
+                    iconLeft={<Waypoints className="h-3.5 w-3.5" aria-hidden="true" />}
+                  >
+                    Klaster
+                  </TtdkButton>
+                </Link>
                 <TtdkButton
                   type="button"
-                  variant="warning"
+                  variant="primary"
                   appearance="soft"
                   size="sm"
                   rounded="md"
-                  iconLeft={<Waypoints className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={handleExportCsv}
+                  disabled={!summaryData}
+                  iconLeft={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
                 >
-                  Klaster
+                  CSV
                 </TtdkButton>
-              </Link>
+                <TtdkButton
+                  type="button"
+                  variant="primary"
+                  appearance="soft"
+                  size="sm"
+                  rounded="md"
+                  onClick={handleExportXls}
+                  disabled={!summaryData}
+                  iconLeft={<FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  XLS
+                </TtdkButton>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFilters((v) => !v)}
+                  data-testid="zoonosis-more-filters-toggle"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0d6b67] transition hover:bg-[#e1fbfa]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {showMoreFilters ? 'Sembunyikan Filter Lanjutan' : 'Tampilkan Filter Lanjutan'}
+                  </span>
+                  {activeAdvancedCount > 0 && (
+                    <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#0d6b67] px-1 text-[10px] font-bold text-white">
+                      {activeAdvancedCount}
+                    </span>
+                  )}
+                  {showMoreFilters ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
               <TtdkButton
                 type="button"
-                variant="primary"
-                appearance="soft"
+                variant={compactMode ? 'primary' : 'neutral'}
+                appearance={compactMode ? 'soft' : 'outline'}
                 size="sm"
                 rounded="md"
-                onClick={handleExportCsv}
-                disabled={!summaryData}
-                iconLeft={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => setCompactMode((v) => !v)}
+                iconLeft={
+                  compactMode ? (
+                    <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  )
+                }
               >
-                CSV
-              </TtdkButton>
-              <TtdkButton
-                type="button"
-                variant="primary"
-                appearance="soft"
-                size="sm"
-                rounded="md"
-                onClick={handleExportXls}
-                disabled={!summaryData}
-                iconLeft={<FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />}
-              >
-                XLS
+                {compactMode ? 'Tampilan Lengkap' : 'Ringkas'}
               </TtdkButton>
             </div>
-
-            <TtdkButton
-              type="button"
-              variant={compactMode ? 'primary' : 'neutral'}
-              appearance={compactMode ? 'soft' : 'outline'}
-              size="sm"
-              rounded="md"
-              onClick={() => setCompactMode((v) => !v)}
-              iconLeft={
-                compactMode ? (
-                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                )
-              }
-            >
-              {compactMode ? 'Tampilan Lengkap' : 'Ringkas'}
-            </TtdkButton>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#62686f]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-[#141313]">Filter aktif:</span>
+              <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                {formatDisplayDate(applied.tgl1)} s.d. {formatDisplayDate(applied.tgl2)}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                {activeDiseaseLabel}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                Wilayah: {activeMapProvName || 'Nasional'}
+              </TtdkBadge>
+            </div>
+          </div>
+        )}
       </TtdkCard>
 
       {/* 2. Quick Anchor Navigation Strip ("Melompat ke:") */}
@@ -1240,7 +1518,52 @@ export default function DashboardZoonosisView() {
         </TtdkAlert>
       )}
 
-      {/* 3. Section 1: Ringkasan Kasus per Penyakit (5 Cards) */}
+      {/* 3A. SATUSEHAT KPI Cards dengan Tren Periode Sebelumnya (Ringkasan Indikator Zoonosis) */}
+      <section className="space-y-3" data-testid="zoonosis-trend-kpi-cards">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TtdkText as="h2" size="sm" weight="bold" style={{ color: 'var(--ttdk-text-icon-primary)' }}>
+              Ringkasan Indikator Surveilans Zoonosis
+            </TtdkText>
+            <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+              Periode {formatDisplayDate(applied.tgl1)} s.d. {formatDisplayDate(applied.tgl2)}
+            </TtdkBadge>
+          </div>
+          <span className="text-xs text-[#62686f]">
+            Cakupan: <strong className="font-semibold text-[#141313]">{activeMapProvName || 'Seluruh Indonesia'}</strong> ·
+            Perbandingan tren terhadap periode sebelumnya
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {zoonTrendKpiCards.map((item) => (
+            <TrendKpiCard
+              key={item.id}
+              item={item}
+              loading={summaryLoading && !summaryData}
+              idPrefix="zoon-kpi"
+            />
+          ))}
+        </div>
+      </section>
+
+      {/* 3B. Unified Interactive 3-Pane Map Layer Zoonosis (Ringkasan | Hotspot | Detail wilayah + Pengaturan Peta) */}
+      <ZoonosisMapSection
+        mapCards={mapCards}
+        summaryData={summaryData}
+        trendRows={trendRows}
+        clusters={clusters}
+        selectedProvCode={activeMapProvCode}
+        selectedKabCode={mapDrillKabCode}
+        selectedProvName={activeMapProvName}
+        lockedProv={Boolean(scope?.province_id)}
+        periodLabel={`${formatDisplayDate(applied.tgl1)} s.d. ${formatDisplayDate(applied.tgl2)}`}
+        onSelectProvinceCode={handleUnifiedMapSelectProv}
+        onSelectKabkotaCode={setMapDrillKabCode}
+        onResetNational={handleUnifiedMapResetNational}
+      />
+
+      {/* 3C (Preserved 100%): Ringkasan Kasus per Penyakit (5 Disease Cards) */}
       <section id="zoon-ringkasan" className="scroll-mt-24 space-y-3" data-testid="zoonosis-ringkasan-cards">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">

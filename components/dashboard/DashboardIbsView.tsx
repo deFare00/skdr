@@ -6,10 +6,13 @@ import {
   BarChart3,
   Calendar as CalendarIcon,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Filter,
   LineChart as LineChartIcon,
   Play,
   RotateCcw,
+  SlidersHorizontal,
 } from 'lucide-react'
 import {
   Bar,
@@ -26,6 +29,8 @@ import {
   YAxis,
 } from 'recharts'
 import IbsDiseaseTrendGrid from '@/components/dashboard/IbsDiseaseTrendGrid'
+import IbsKpiCards from '@/components/dashboard/IbsKpiCards'
+import IbsMapSection from '@/components/dashboard/IbsMapSection'
 import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
 import {
   SatusehatEmpty,
@@ -43,6 +48,7 @@ import { getMmwrEpiWeek, getWeeksInYear } from '@/lib/epi-week'
 import { FALLBACK_IBS_SEED } from '@/lib/parameter-penyakit'
 import { peFetch } from '@/lib/pe-api'
 import { useAuth } from '@/lib/skdr-auth'
+import type { SpasialResp } from '@/lib/spasial-api'
 import {
   RECHARTS_AXIS_TICK,
   RECHARTS_GRID_STROKE,
@@ -75,6 +81,7 @@ export interface IbsFilterState {
 interface SelectOpt {
   label: string
   value: string
+  code?: string
   latitude?: number | null
   longitude?: number | null
 }
@@ -258,6 +265,20 @@ export default function DashboardIbsView() {
   const [yearStartPopOpen, setYearStartPopOpen] = useState(false)
   const [yearEndPopOpen, setYearEndPopOpen] = useState(false)
 
+  // Compact & collapsible Filter UX (default open; advanced filters collapsed until requested)
+  const [filterOpen, setFilterOpen] = useState(true)
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+
+  // Live IBS Spasial data powering KPI Cards (with previous-period trend sparklines) & Map Layer
+  const [spasialData, setSpasialData] = useState<SpasialResp | null>(null)
+  const [spasialLoading, setSpasialLoading] = useState(true)
+  const [mapDrillProvCode, setMapDrillProvCode] = useState<string>(() =>
+    scope?.province_code ? scope.province_code.padStart(2, '0') : ''
+  )
+  const [mapDrillKabCode, setMapDrillKabCode] = useState<string>(() =>
+    scope?.kemendagri_code ? scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0') : ''
+  )
+
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [validationMsg, setValidationMsg] = useState<string | null>(null)
@@ -338,12 +359,21 @@ export default function DashboardIbsView() {
         if (!active) return
         if (provRes.status === 'fulfilled' && Array.isArray(provRes.value?.data)) {
           setProvinces(
-            provRes.value.data.map((p: { id: number; name: string; latitude?: number | null; longitude?: number | null }) => ({
-              value: String(p.id),
-              label: p.name,
-              latitude: typeof p.latitude === 'number' ? p.latitude : null,
-              longitude: typeof p.longitude === 'number' ? p.longitude : null,
-            }))
+            provRes.value.data.map(
+              (p: {
+                id: number
+                code?: string | null
+                name: string
+                latitude?: number | null
+                longitude?: number | null
+              }) => ({
+                value: String(p.id),
+                code: p.code ? String(p.code).replace(/\D/g, '').padStart(2, '0') : undefined,
+                label: p.name,
+                latitude: typeof p.latitude === 'number' ? p.latitude : null,
+                longitude: typeof p.longitude === 'number' ? p.longitude : null,
+              })
+            )
           )
         }
         if (opsiRes.status === 'fulfilled' && Array.isArray(opsiRes.value?.penyakit)) {
@@ -395,12 +425,24 @@ export default function DashboardIbsView() {
         if (!active) return
         const rows = Array.isArray(res?.data) ? res.data : []
         setKabkotaList(
-          rows.map((k: { id: number; name: string; latitude?: number | null; longitude?: number | null }) => ({
-            value: String(k.id),
-            label: k.name,
-            latitude: typeof k.latitude === 'number' ? k.latitude : null,
-            longitude: typeof k.longitude === 'number' ? k.longitude : null,
-          }))
+          rows.map(
+            (k: {
+              id: number
+              code?: string | null
+              kemendagri_code?: string | null
+              name: string
+              latitude?: number | null
+              longitude?: number | null
+            }) => ({
+              value: String(k.id),
+              code: (k.code || k.kemendagri_code)
+                ? String(k.code || k.kemendagri_code).replace(/\D/g, '').padStart(4, '0')
+                : undefined,
+              label: k.name,
+              latitude: typeof k.latitude === 'number' ? k.latitude : null,
+              longitude: typeof k.longitude === 'number' ? k.longitude : null,
+            })
+          )
         )
       })
       .catch(() => {
@@ -681,6 +723,19 @@ export default function DashboardIbsView() {
     setDraft(normalized)
     setApplied(normalized)
     setAppliedPenyakitTouched(penyakitTouched)
+
+    // Sync map drilldown state with applied filter province/kabkota
+    const matchedProv = provinces.find((p) => p.value === normalized.provinsi)
+    const matchedKab = kabkotaList.find((k) => k.value === normalized.kabkota)
+    setMapDrillProvCode(
+      matchedProv?.code ||
+        (scope?.province_code ? scope.province_code.padStart(2, '0') : '')
+    )
+    setMapDrillKabCode(
+      matchedKab?.code ||
+        (scope?.kemendagri_code ? scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0') : '')
+    )
+
     executeQuery(normalized)
   }
 
@@ -700,7 +755,160 @@ export default function DashboardIbsView() {
     setRawPoints([])
     setRawDistRows([])
     setError(null)
+    setMapDrillProvCode(scope?.province_code ? scope.province_code.padStart(2, '0') : '')
+    setMapDrillKabCode(
+      scope?.kemendagri_code ? scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0') : ''
+    )
   }
+
+  // Sync account-locked region scope to map drilldown
+  useEffect(() => {
+    if (scope?.province_code) {
+      setMapDrillProvCode(scope.province_code.padStart(2, '0'))
+    }
+    if (scope?.kemendagri_code) {
+      setMapDrillKabCode(scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0'))
+    }
+  }, [scope?.province_code, scope?.kemendagri_code])
+
+  // Load live IBS Spasial data for KPI Cards (with previous-period trend sparklines) & Map Layer
+  const activeFilterForOverview = applied || {
+    ...DEFAULT_FILTER,
+    provinsi: lockedProvId,
+    kabkota: lockedKabId,
+  }
+
+  const effectiveMapProvId = useMemo(() => {
+    if (lockedProvId) return lockedProvId
+    if (mapDrillProvCode) {
+      const match = provinces.find((p) => p.code === mapDrillProvCode)
+      if (match) return match.value
+    }
+    return activeFilterForOverview.provinsi || ''
+  }, [lockedProvId, mapDrillProvCode, provinces, activeFilterForOverview.provinsi])
+
+  const effectiveMapProvName = useMemo(() => {
+    if (scope?.province_name && mapDrillProvCode === scope.province_code?.padStart(2, '0')) {
+      return scope.province_name
+    }
+    if (mapDrillProvCode) {
+      const match = provinces.find((p) => p.code === mapDrillProvCode)
+      if (match) return match.label
+    }
+    if (effectiveMapProvId) {
+      const match = provinces.find((p) => p.value === effectiveMapProvId)
+      if (match) return match.label
+    }
+    return ''
+  }, [scope?.province_name, scope?.province_code, mapDrillProvCode, provinces, effectiveMapProvId])
+
+  useEffect(() => {
+    let alive = true
+    setSpasialLoading(true)
+    const sy = Math.min(activeFilterForOverview.sy, activeFilterForOverview.ey)
+    const ey = Math.max(activeFilterForOverview.sy, activeFilterForOverview.ey)
+    const sw = sy === ey ? Math.min(activeFilterForOverview.sw, activeFilterForOverview.ew) : activeFilterForOverview.sw
+    const ew = sy === ey ? Math.max(activeFilterForOverview.sw, activeFilterForOverview.ew) : activeFilterForOverview.ew
+
+    const qs = new URLSearchParams({
+      sumber: 'ibs',
+      sy: String(sy),
+      sw: String(sw),
+      ey: String(ey),
+      ew: String(ew),
+    })
+    if (effectiveMapProvId) qs.set('prov', effectiveMapProvId)
+    if (activeFilterForOverview.kabkota) qs.set('kab', activeFilterForOverview.kabkota)
+    if (activeFilterForOverview.kecamatan) qs.set('kec', activeFilterForOverview.kecamatan)
+    if (activeFilterForOverview.kelompok !== '-') qs.set('kelompok', activeFilterForOverview.kelompok)
+    if (applied && activeFilterForOverview.penyakit.length > 0) {
+      qs.set('penyakit', activeFilterForOverview.penyakit.join(','))
+    }
+
+    peFetch<SpasialResp>(`/api/v1/analisa/spasial?${qs.toString()}`)
+      .then((res) => {
+        if (alive) setSpasialData(res || null)
+      })
+      .catch(() => {
+        if (alive) setSpasialData(null)
+      })
+      .finally(() => {
+        if (alive) setSpasialLoading(false)
+      })
+
+    return () => {
+      alive = false
+    }
+  }, [
+    applied,
+    activeFilterForOverview.sy,
+    activeFilterForOverview.ey,
+    activeFilterForOverview.sw,
+    activeFilterForOverview.ew,
+    activeFilterForOverview.kabkota,
+    activeFilterForOverview.kecamatan,
+    activeFilterForOverview.kelompok,
+    activeFilterForOverview.penyakit,
+    effectiveMapProvId,
+  ])
+
+  const handleMapSelectProvCode = useCallback(
+    (code: string) => {
+      if (lockedProvId) return
+      const padded = code ? code.padStart(2, '0') : ''
+      setMapDrillProvCode(padded)
+      setMapDrillKabCode('')
+    },
+    [lockedProvId]
+  )
+
+  const handleMapSelectKabCode = useCallback(
+    (code: string) => {
+      if (lockedKabId) return
+      setMapDrillKabCode(code ? code.padStart(4, '0') : '')
+    },
+    [lockedKabId]
+  )
+
+  const handleMapResetNational = useCallback(() => {
+    if (lockedProvId) return
+    setMapDrillProvCode('')
+    setMapDrillKabCode('')
+  }, [lockedProvId])
+
+  const activeAdvancedCount = useMemo(() => {
+    let n = 0
+    if (draft.kelompok !== '-') n += 1
+    if (draft.kabkota && !lockedKabId) n += 1
+    if (draft.kecamatan) n += 1
+    if (draft.unit) n += 1
+    if (draft.modeTahun !== DEFAULT_FILTER.modeTahun) n += 1
+    if (draft.tipeGrafik !== DEFAULT_FILTER.tipeGrafik) n += 1
+    if (draft.showDataLabel !== DEFAULT_FILTER.showDataLabel) n += 1
+    return n
+  }, [draft, lockedKabId])
+
+  const overviewPeriodLabel = useMemo(() => {
+    const sy = Math.min(activeFilterForOverview.sy, activeFilterForOverview.ey)
+    const ey = Math.max(activeFilterForOverview.sy, activeFilterForOverview.ey)
+    const sw = sy === ey ? Math.min(activeFilterForOverview.sw, activeFilterForOverview.ew) : activeFilterForOverview.sw
+    const ew = sy === ey ? Math.max(activeFilterForOverview.sw, activeFilterForOverview.ew) : activeFilterForOverview.ew
+    return sy === ey ? `M${sw}–M${ew} ${sy}` : `M${sw}/${sy}–M${ew}/${ey}`
+  }, [activeFilterForOverview.sy, activeFilterForOverview.ey, activeFilterForOverview.sw, activeFilterForOverview.ew])
+
+  const overviewDiseaseLabel = useMemo(() => {
+    if (!applied) return 'Semua Penyakit IBS'
+    const names = applied.penyakit.map(
+      (code) => diseaseCatalog.find((d) => d.code === code)?.name || code
+    )
+    return formatDiseaseTitleList(names)
+  }, [applied, diseaseCatalog])
+
+  const overviewRegionLabel = useMemo(() => {
+    if (scope?.kabkota_name) return `${scope.kabkota_name} (${scope.province_name})`
+    if (effectiveMapProvName) return `Provinsi ${effectiveMapProvName}`
+    return 'Nasional (38 Provinsi)'
+  }, [scope?.kabkota_name, scope?.province_name, effectiveMapProvName])
 
   // Keep Tipe Grafik, Data Label, & Mode Tahun synchronized on already-applied view for smooth interactive inspection
   const activeModeTahun = applied ? draft.modeTahun : DEFAULT_FILTER.modeTahun
@@ -865,24 +1073,43 @@ export default function DashboardIbsView() {
 
   return (
     <div className="space-y-6" data-testid="dashboard-ibs-view">
-      {/* Filter Card — SATUSEHAT Design System */}
+      {/* Filter Card — Compact & Collapsible (Default Terbuka) — SATUSEHAT Design System */}
       <TtdkCard
         variant="bordered"
         rounded="md"
-        size="md"
+        size="sm"
         className="bg-white"
-        headerBorder
+        headerBorder={filterOpen}
+        bodyStyle={filterOpen ? { padding: '14px 16px' } : { display: 'none' }}
+        data-testid="ibs-filter-card"
         title={
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
               <Filter className="h-4 w-4" aria-hidden="true" />
             </span>
-            <div>
-              <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
-                Filter Dashboard IBS
-              </TtdkText>
-              <p className="text-xs font-normal text-[#62686f]">
-                Pilih indikator penyakit (multi-select), cakupan wilayah, periode tahun &amp; minggu epidemiologi, serta mode tampilan grafik tren.
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+                  Filter Dashboard IBS
+                </TtdkText>
+                {!filterOpen && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                      {overviewPeriodLabel}
+                    </TtdkBadge>
+                    <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                      {draft.penyakit.length} penyakit
+                    </TtdkBadge>
+                    {activeAdvancedCount > 0 && (
+                      <TtdkBadge variant="info" appearance="soft" size="sm" rounded="full">
+                        +{activeAdvancedCount} filter lanjutan
+                      </TtdkBadge>
+                    )}
+                  </div>
+                )}
+              </div>
+              <p className="truncate text-xs font-normal text-[#62686f]">
+                Filter ringkas penyakit, wilayah, dan rentang minggu epidemiologi IBS.
               </p>
             </div>
           </div>
@@ -895,480 +1122,558 @@ export default function DashboardIbsView() {
               appearance="outline"
               size="sm"
               rounded="md"
-              onClick={handleReset}
-              iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
-              data-testid="ibs-reset-btn"
+              onClick={() => setFilterOpen((v) => !v)}
+              aria-expanded={filterOpen}
+              iconLeft={
+                filterOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                )
+              }
+              data-testid="ibs-toggle-filter-btn"
             >
-              Reset
+              {filterOpen ? 'Sembunyikan Filter' : 'Buka Filter'}
             </TtdkButton>
-            <TtdkButton
-              type="button"
-              variant="primary"
-              appearance="solid"
-              size="sm"
-              rounded="md"
-              loading={loading}
-              onClick={handleApply}
-              iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
-              data-testid="ibs-apply-btn"
-            >
-              Proses
-            </TtdkButton>
+            {filterOpen && (
+              <>
+                <TtdkButton
+                  type="button"
+                  variant="neutral"
+                  appearance="outline"
+                  size="sm"
+                  rounded="md"
+                  onClick={handleReset}
+                  iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+                  data-testid="ibs-reset-btn"
+                >
+                  Reset
+                </TtdkButton>
+                <TtdkButton
+                  type="button"
+                  variant="primary"
+                  appearance="solid"
+                  size="sm"
+                  rounded="md"
+                  loading={loading}
+                  onClick={handleApply}
+                  iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
+                  data-testid="ibs-apply-btn"
+                >
+                  Proses
+                </TtdkButton>
+              </>
+            )}
           </div>
         }
       >
-        <div className="space-y-5">
-          {validationMsg && (
-            <TtdkAlert variant="warning" appearance="soft" title="Filter belum lengkap">
-              {validationMsg}
-            </TtdkAlert>
-          )}
+        {filterOpen && (
+          <div className="space-y-3.5" data-testid="ibs-filter-body">
+            {validationMsg && (
+              <TtdkAlert variant="warning" appearance="soft" title="Filter belum lengkap">
+                {validationMsg}
+              </TtdkAlert>
+            )}
 
-          {/* Row 1: Penyakit (Multiple Select), Kelompok, Provinsi */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <TtdkSelectbox
-                label="Penyakit"
-                helperText="Mendukung pilihan lebih dari satu penyakit (multiple select)"
-                multiple
-                searchable
-                clearable
-                block
-                size="md"
-                rounded="md"
-                placeholder="Pilih penyakit IBS..."
-                searchPlaceholder="Cari nama penyakit..."
-                applyText="Terapkan"
-                resetText="Kosongkan"
-                options={diseaseOptions}
-                value={draft.penyakit}
-                onChange={(vals: any) => {
-                  const arr = Array.isArray(vals) ? vals.map(String) : []
-                  setDraft((prev) => ({ ...prev, penyakit: arr }))
-                  setPenyakitTouched(true)
-                  if (arr.length > 0) setValidationMsg(null)
-                }}
-              />
-            </div>
+            {/* Compact Primary Row: 4 Core Inputs Only */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <div>
+                <TtdkSelectbox
+                  label="Penyakit"
+                  multiple
+                  searchable
+                  clearable
+                  block
+                  size="sm"
+                  rounded="md"
+                  placeholder="Pilih penyakit IBS..."
+                  searchPlaceholder="Cari nama penyakit..."
+                  applyText="Terapkan"
+                  resetText="Kosongkan"
+                  options={diseaseOptions}
+                  value={draft.penyakit}
+                  onChange={(vals: any) => {
+                    const arr = Array.isArray(vals) ? vals.map(String) : []
+                    setDraft((prev) => ({ ...prev, penyakit: arr }))
+                    setPenyakitTouched(true)
+                    if (arr.length > 0) setValidationMsg(null)
+                  }}
+                />
+              </div>
 
-            <div>
-              <TtdkSelectbox
-                label="Kelompok"
-                size="md"
-                rounded="md"
-                block
-                options={KELOMPOK_OPTIONS}
-                value={draft.kelompok}
-                onChange={(val: any) => {
-                  const nextKel = (String(val || '-') as KelompokValue) || '-'
-                  setDraft((prev) => ({
-                    ...prev,
-                    kelompok: KELOMPOK_OPTIONS.some((o) => o.value === nextKel) ? nextKel : '-',
-                  }))
-                }}
-              />
-            </div>
+              <div>
+                <TtdkSelectbox
+                  label="Provinsi"
+                  searchable
+                  clearable={!lockedProvId}
+                  disabled={Boolean(lockedProvId)}
+                  block
+                  size="sm"
+                  rounded="md"
+                  loading={geoLoading.prov}
+                  placeholder="Semua Provinsi"
+                  searchPlaceholder="Cari provinsi..."
+                  options={
+                    lockedProvId && !provinces.some((p) => p.value === lockedProvId) && scope?.province_name
+                      ? [{ value: lockedProvId, code: scope.province_code, label: scope.province_name }, ...provinces]
+                      : provinces
+                  }
+                  value={draft.provinsi}
+                  onChange={(val: any) => {
+                    if (lockedProvId) return
+                    const nextProv = String(val || '')
+                    setDraft((prev) => ({
+                      ...prev,
+                      provinsi: nextProv,
+                      kabkota: '',
+                      kecamatan: '',
+                      unit: '',
+                    }))
+                  }}
+                />
+              </div>
 
-            <div>
-              <TtdkSelectbox
-                label="Provinsi"
-                helperText={lockedProvId ? `Terkunci pada akun ${scope?.province_name}` : undefined}
-                searchable
-                clearable={!lockedProvId}
-                disabled={Boolean(lockedProvId)}
-                block
-                size="md"
-                rounded="md"
-                loading={geoLoading.prov}
-                placeholder="Semua Provinsi"
-                searchPlaceholder="Cari provinsi..."
-                options={
-                  lockedProvId && !provinces.some((p) => p.value === lockedProvId) && scope?.province_name
-                    ? [{ value: lockedProvId, label: scope.province_name }, ...provinces]
-                    : provinces
-                }
-                value={draft.provinsi}
-                onChange={(val: any) => {
-                  if (lockedProvId) return
-                  const nextProv = String(val || '')
-                  setDraft((prev) => ({
-                    ...prev,
-                    provinsi: nextProv,
-                    kabkota: '',
-                    kecamatan: '',
-                    unit: '',
-                  }))
-                }}
-              />
-            </div>
-
-            {/* Row 2: Kab/Kota, Kecamatan, Unit Pelapor */}
-            <div>
-              <TtdkSelectbox
-                label="Kab/Kota"
-                helperText={lockedKabId ? `Terkunci pada akun ${scope?.kabkota_name}` : undefined}
-                searchable
-                clearable={!lockedKabId}
-                block
-                size="md"
-                rounded="md"
-                loading={geoLoading.kab}
-                disabled={!draft.provinsi || Boolean(lockedKabId)}
-                placeholder={draft.provinsi ? 'Semua Kab/Kota' : 'Pilih Provinsi terlebih dahulu'}
-                searchPlaceholder="Cari kab/kota..."
-                options={
-                  lockedKabId && !kabkotaList.some((k) => k.value === lockedKabId) && scope?.kabkota_name
-                    ? [{ value: lockedKabId, label: scope.kabkota_name }, ...kabkotaList]
-                    : kabkotaList
-                }
-                value={draft.kabkota}
-                onChange={(val: any) => {
-                  if (lockedKabId) return
-                  const nextKab = String(val || '')
-                  setDraft((prev) => ({
-                    ...prev,
-                    kabkota: nextKab,
-                    kecamatan: '',
-                    unit: '',
-                  }))
-                }}
-              />
-            </div>
-
-            <div>
-              <TtdkSelectbox
-                label="Kecamatan"
-                searchable
-                clearable
-                block
-                size="md"
-                rounded="md"
-                loading={geoLoading.kec}
-                disabled={!draft.kabkota}
-                placeholder={draft.kabkota ? 'Semua Kecamatan' : 'Pilih Kab/Kota terlebih dahulu'}
-                searchPlaceholder="Cari kecamatan..."
-                options={kecamatanList}
-                value={draft.kecamatan}
-                onChange={(val: any) => {
-                  const nextKec = String(val || '')
-                  setDraft((prev) => ({
-                    ...prev,
-                    kecamatan: nextKec,
-                    unit: '',
-                  }))
-                }}
-              />
-            </div>
-
-            <div>
-              <TtdkSelectbox
-                label="Unit Pelapor"
-                searchable
-                clearable
-                block
-                size="md"
-                rounded="md"
-                loading={geoLoading.unit}
-                disabled={!draft.provinsi && !draft.kabkota && !draft.kecamatan}
-                placeholder={
-                  draft.provinsi || draft.kabkota || draft.kecamatan
-                    ? 'Semua Unit Pelapor'
-                    : 'Pilih wilayah terlebih dahulu'
-                }
-                searchPlaceholder="Cari unit pelapor..."
-                options={unitList}
-                value={draft.unit}
-                onChange={(val: any) => {
-                  setDraft((prev) => ({ ...prev, unit: String(val || '') }))
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Row 3: Tahun Date Range Year & Minggu Date Range Week */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* Tahun (Date Range Year) */}
-            <div className="space-y-1.5">
-              <label className="block text-[14px] font-semibold text-[#141313]">
-                Tahun
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <TtdkSelectbox
-                      size="md"
-                      rounded="md"
-                      block
-                      aria-label="Tahun Awal"
-                      options={yearOptions}
-                      value={String(draft.sy)}
-                      onChange={(v: any) => {
-                        const sy = Number(v) || 2026
-                        setDraft((prev) => {
-                          const ey = Math.max(prev.ey, sy)
-                          const maxEw = getWeeksInYear(ey)
-                          return {
-                            ...prev,
-                            sy,
-                            ey,
-                            ew: Math.min(prev.ew, maxEw),
-                          }
-                        })
-                      }}
-                    />
-                  </div>
-                  <TtdkPopover
-                    open={yearStartPopOpen}
-                    onOpenChange={setYearStartPopOpen}
-                    arrow
-                    content={{ side: 'bottom', align: 'start', sideOffset: 6 }}
-                    panel={
-                      <div className="p-2">
-                        <TtdkCalendar
-                          viewMode="year"
-                          year={draft.sy}
-                          onYearChange={(_m, y) => {
-                            setDraft((prev) => ({
-                              ...prev,
-                              sy: y,
-                              ey: Math.max(prev.ey, y),
-                            }))
-                            setYearStartPopOpen(false)
-                          }}
-                        />
-                      </div>
-                    }
-                  >
-                    <TtdkButton
-                      type="button"
-                      variant="neutral"
-                      appearance="outline"
-                      size="md"
-                      rounded="md"
-                      aria-label="Kalender Tahun Awal"
-                      title="Pilih Tahun Awal via Kalender"
-                      style={{ width: '48px', minWidth: '48px', height: '48px', padding: 0 }}
+              {/* Compact Tahun (Date Range Year) */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Rentang Tahun
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-1">
+                    <div className="min-w-0 flex-1">
+                      <TtdkSelectbox
+                        size="sm"
+                        rounded="md"
+                        block
+                        aria-label="Tahun Awal"
+                        options={yearOptions}
+                        value={String(draft.sy)}
+                        onChange={(v: any) => {
+                          const sy = Number(v) || 2026
+                          setDraft((prev) => {
+                            const ey = Math.max(prev.ey, sy)
+                            const maxEw = getWeeksInYear(ey)
+                            return { ...prev, sy, ey, ew: Math.min(prev.ew, maxEw) }
+                          })
+                        }}
+                      />
+                    </div>
+                    <TtdkPopover
+                      open={yearStartPopOpen}
+                      onOpenChange={setYearStartPopOpen}
+                      arrow
+                      content={{ side: 'bottom', align: 'start', sideOffset: 6 }}
+                      panel={
+                        <div className="p-2">
+                          <TtdkCalendar
+                            viewMode="year"
+                            year={draft.sy}
+                            onYearChange={(_m, y) => {
+                              setDraft((prev) => ({
+                                ...prev,
+                                sy: y,
+                                ey: Math.max(prev.ey, y),
+                              }))
+                              setYearStartPopOpen(false)
+                            }}
+                          />
+                        </div>
+                      }
                     >
-                      <CalendarIcon className="h-4 w-4 text-[#62686f]" aria-hidden="true" />
-                    </TtdkButton>
-                  </TtdkPopover>
+                      <TtdkButton
+                        type="button"
+                        variant="neutral"
+                        appearance="outline"
+                        size="sm"
+                        rounded="md"
+                        aria-label="Kalender Tahun Awal"
+                        title="Pilih Tahun Awal"
+                        style={{ width: '36px', minWidth: '36px', height: '36px', padding: 0 }}
+                      >
+                        <CalendarIcon className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />
+                      </TtdkButton>
+                    </TtdkPopover>
+                  </div>
+
+                  <span className="shrink-0 text-[11px] font-semibold text-[#62686f]">s.d.</span>
+
+                  <div className="flex min-w-0 flex-1 items-center gap-1">
+                    <div className="min-w-0 flex-1">
+                      <TtdkSelectbox
+                        size="sm"
+                        rounded="md"
+                        block
+                        aria-label="Tahun Akhir"
+                        options={yearEndOptions}
+                        value={String(draft.ey)}
+                        onChange={(v: any) => {
+                          const ey = Math.max(draft.sy, Number(v) || draft.sy)
+                          setDraft((prev) => ({
+                            ...prev,
+                            ey,
+                            ew: prev.sy === ey ? Math.max(prev.sw, prev.ew) : prev.ew,
+                          }))
+                        }}
+                      />
+                    </div>
+                    <TtdkPopover
+                      open={yearEndPopOpen}
+                      onOpenChange={setYearEndPopOpen}
+                      arrow
+                      content={{ side: 'bottom', align: 'end', sideOffset: 6 }}
+                      panel={
+                        <div className="p-2">
+                          <TtdkCalendar
+                            viewMode="year"
+                            year={draft.ey}
+                            onYearChange={(_m, y) => {
+                              const ey = Math.max(draft.sy, y)
+                              setDraft((prev) => ({
+                                ...prev,
+                                ey,
+                                ew: prev.sy === ey ? Math.max(prev.sw, prev.ew) : prev.ew,
+                              }))
+                              setYearEndPopOpen(false)
+                            }}
+                          />
+                        </div>
+                      }
+                    >
+                      <TtdkButton
+                        type="button"
+                        variant="neutral"
+                        appearance="outline"
+                        size="sm"
+                        rounded="md"
+                        aria-label="Kalender Tahun Akhir"
+                        title="Pilih Tahun Akhir"
+                        style={{ width: '36px', minWidth: '36px', height: '36px', padding: 0 }}
+                      >
+                        <CalendarIcon className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />
+                      </TtdkButton>
+                    </TtdkPopover>
+                  </div>
                 </div>
+              </div>
 
-                <span className="shrink-0 text-xs font-semibold text-[#62686f]">s.d.</span>
-
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              {/* Compact Minggu (Date Range Week) */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Rentang Minggu Epidemiologi
+                </label>
+                <div className="flex items-center gap-1.5">
                   <div className="min-w-0 flex-1">
                     <TtdkSelectbox
-                      size="md"
+                      searchable
+                      size="sm"
                       rounded="md"
                       block
-                      aria-label="Tahun Akhir"
-                      options={yearEndOptions}
-                      value={String(draft.ey)}
+                      aria-label="Minggu Awal"
+                      searchPlaceholder="Cari minggu..."
+                      options={weekStartOptions}
+                      value={String(draft.sw)}
                       onChange={(v: any) => {
-                        const ey = Math.max(draft.sy, Number(v) || draft.sy)
+                        const sw = Number(v) || 1
                         setDraft((prev) => ({
                           ...prev,
-                          ey,
-                          ew: prev.sy === ey ? Math.max(prev.sw, prev.ew) : prev.ew,
+                          sw,
+                          ew: prev.sy === prev.ey ? Math.max(prev.ew, sw) : prev.ew,
                         }))
                       }}
                     />
                   </div>
-                  <TtdkPopover
-                    open={yearEndPopOpen}
-                    onOpenChange={setYearEndPopOpen}
-                    arrow
-                    content={{ side: 'bottom', align: 'end', sideOffset: 6 }}
-                    panel={
-                      <div className="p-2">
-                        <TtdkCalendar
-                          viewMode="year"
-                          year={draft.ey}
-                          onYearChange={(_m, y) => {
-                            const ey = Math.max(draft.sy, y)
-                            setDraft((prev) => ({
-                              ...prev,
-                              ey,
-                              ew: prev.sy === ey ? Math.max(prev.sw, prev.ew) : prev.ew,
-                            }))
-                            setYearEndPopOpen(false)
-                          }}
-                        />
-                      </div>
-                    }
-                  >
-                    <TtdkButton
-                      type="button"
-                      variant="neutral"
-                      appearance="outline"
-                      size="md"
+                  <span className="shrink-0 text-[11px] font-semibold text-[#62686f]">s.d.</span>
+                  <div className="min-w-0 flex-1">
+                    <TtdkSelectbox
+                      searchable
+                      size="sm"
                       rounded="md"
-                      aria-label="Kalender Tahun Akhir"
-                      title="Pilih Tahun Akhir via Kalender"
-                      style={{ width: '48px', minWidth: '48px', height: '48px', padding: 0 }}
-                    >
-                      <CalendarIcon className="h-4 w-4 text-[#62686f]" aria-hidden="true" />
-                    </TtdkButton>
-                  </TtdkPopover>
+                      block
+                      aria-label="Minggu Akhir"
+                      searchPlaceholder="Cari minggu..."
+                      options={weekEndOptions}
+                      value={String(draft.ew)}
+                      onChange={(v: any) => {
+                        const ew = Number(v) || draft.ew
+                        setDraft((prev) => ({
+                          ...prev,
+                          ew: prev.sy === prev.ey ? Math.max(prev.sw, ew) : ew,
+                        }))
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
-              <p className="text-[12px] text-[#62686f]">Rentang tahun awal s.d. tahun akhir (Date Range Year)</p>
             </div>
 
-            {/* Minggu (Date Range Week) */}
-            <div className="space-y-1.5">
-              <label className="block text-[14px] font-semibold text-[#141313]">
-                Minggu
-              </label>
+            {/* Advanced Filter Disclosure Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#f1f2f3] pt-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <TtdkSelectbox
-                    searchable
-                    size="md"
-                    rounded="md"
-                    block
-                    aria-label="Minggu Awal"
-                    searchPlaceholder="Cari minggu..."
-                    options={weekStartOptions}
-                    value={String(draft.sw)}
-                    onChange={(v: any) => {
-                      const sw = Number(v) || 1
-                      setDraft((prev) => ({
-                        ...prev,
-                        sw,
-                        ew: prev.sy === prev.ey ? Math.max(prev.ew, sw) : prev.ew,
-                      }))
-                    }}
-                  />
+                <TtdkButton
+                  type="button"
+                  variant="primary"
+                  appearance="ghost"
+                  size="sm"
+                  rounded="md"
+                  onClick={() => setShowMoreFilters((v) => !v)}
+                  aria-expanded={showMoreFilters}
+                  iconLeft={<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />}
+                  iconRight={
+                    showMoreFilters ? (
+                      <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    )
+                  }
+                  data-testid="ibs-more-filters-btn"
+                >
+                  {showMoreFilters ? 'Sembunyikan Filter Lanjutan' : 'Tampilkan Filter Lanjutan'}
+                </TtdkButton>
+                {activeAdvancedCount > 0 && (
+                  <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                    {activeAdvancedCount} filter lanjutan aktif
+                  </TtdkBadge>
+                )}
+              </div>
+
+              <span className="text-[11px] text-[#62686f]">
+                {showMoreFilters
+                  ? 'Atur kelompok fasyankes, detail wilayah, unit pelapor, serta preferensi grafik.'
+                  : 'Butuh filter lebih detail? Klik untuk membuka Kelompok, Kab/Kota, Kecamatan, Unit Pelapor & Opsi Grafik.'}
+              </span>
+            </div>
+
+            {/* Collapsible Advanced Filters Section */}
+            {showMoreFilters && (
+              <div
+                className="space-y-3.5 rounded-xl border border-[#e4e5e7] bg-[#f7f8f9] p-3.5"
+                data-testid="ibs-advanced-filters"
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <TtdkSelectbox
+                      label="Kelompok"
+                      size="sm"
+                      rounded="md"
+                      block
+                      options={KELOMPOK_OPTIONS}
+                      value={draft.kelompok}
+                      onChange={(val: any) => {
+                        const nextKel = (String(val || '-') as KelompokValue) || '-'
+                        setDraft((prev) => ({
+                          ...prev,
+                          kelompok: KELOMPOK_OPTIONS.some((o) => o.value === nextKel) ? nextKel : '-',
+                        }))
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <TtdkSelectbox
+                      label="Kab/Kota"
+                      searchable
+                      clearable={!lockedKabId}
+                      block
+                      size="sm"
+                      rounded="md"
+                      loading={geoLoading.kab}
+                      disabled={!draft.provinsi || Boolean(lockedKabId)}
+                      placeholder={draft.provinsi ? 'Semua Kab/Kota' : 'Pilih Provinsi dahulu'}
+                      searchPlaceholder="Cari kab/kota..."
+                      options={
+                        lockedKabId && !kabkotaList.some((k) => k.value === lockedKabId) && scope?.kabkota_name
+                          ? [{ value: lockedKabId, code: scope.kemendagri_code?.replace(/\D/g, ''), label: scope.kabkota_name }, ...kabkotaList]
+                          : kabkotaList
+                      }
+                      value={draft.kabkota}
+                      onChange={(val: any) => {
+                        if (lockedKabId) return
+                        const nextKab = String(val || '')
+                        setDraft((prev) => ({
+                          ...prev,
+                          kabkota: nextKab,
+                          kecamatan: '',
+                          unit: '',
+                        }))
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <TtdkSelectbox
+                      label="Kecamatan"
+                      searchable
+                      clearable
+                      block
+                      size="sm"
+                      rounded="md"
+                      loading={geoLoading.kec}
+                      disabled={!draft.kabkota}
+                      placeholder={draft.kabkota ? 'Semua Kecamatan' : 'Pilih Kab/Kota dahulu'}
+                      searchPlaceholder="Cari kecamatan..."
+                      options={kecamatanList}
+                      value={draft.kecamatan}
+                      onChange={(val: any) => {
+                        const nextKec = String(val || '')
+                        setDraft((prev) => ({
+                          ...prev,
+                          kecamatan: nextKec,
+                          unit: '',
+                        }))
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <TtdkSelectbox
+                      label="Unit Pelapor"
+                      searchable
+                      clearable
+                      block
+                      size="sm"
+                      rounded="md"
+                      loading={geoLoading.unit}
+                      disabled={!draft.provinsi && !draft.kabkota && !draft.kecamatan}
+                      placeholder={
+                        draft.provinsi || draft.kabkota || draft.kecamatan
+                          ? 'Semua Unit Pelapor'
+                          : 'Pilih wilayah dahulu'
+                      }
+                      searchPlaceholder="Cari unit pelapor..."
+                      options={unitList}
+                      value={draft.unit}
+                      onChange={(val: any) => {
+                        setDraft((prev) => ({ ...prev, unit: String(val || '') }))
+                      }}
+                    />
+                  </div>
                 </div>
-                <span className="shrink-0 text-xs font-semibold text-[#62686f]">s.d.</span>
-                <div className="min-w-0 flex-1">
-                  <TtdkSelectbox
-                    searchable
-                    size="md"
-                    rounded="md"
-                    block
-                    aria-label="Minggu Akhir"
-                    searchPlaceholder="Cari minggu..."
-                    options={weekEndOptions}
-                    value={String(draft.ew)}
-                    onChange={(v: any) => {
-                      const ew = Number(v) || draft.ew
-                      setDraft((prev) => ({
-                        ...prev,
-                        ew: prev.sy === prev.ey ? Math.max(prev.sw, ew) : ew,
-                      }))
-                    }}
-                  />
+
+                {/* Radio Groups — Mode Tahun, Tipe Grafik, Tampilkan Data Label */}
+                <div className="grid grid-cols-1 gap-3.5 border-t border-[#e4e5e7] pt-3 md:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <div className="text-[12px] font-semibold text-[#141313]">Mode Periode Tahun</div>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <TtdkRadio
+                        name="ibs-mode-tahun"
+                        value="perbandingan"
+                        label="Perbandingan Tahun"
+                        size="sm"
+                        variant="primary"
+                        checked={draft.modeTahun === 'perbandingan'}
+                        onChange={(checked) => {
+                          if (checked) setDraft((prev) => ({ ...prev, modeTahun: 'perbandingan' }))
+                        }}
+                      />
+                      <TtdkRadio
+                        name="ibs-mode-tahun"
+                        value="periode"
+                        label="Periode"
+                        size="sm"
+                        variant="primary"
+                        checked={draft.modeTahun === 'periode'}
+                        onChange={(checked) => {
+                          if (checked) setDraft((prev) => ({ ...prev, modeTahun: 'periode' }))
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[12px] font-semibold text-[#141313]">Tipe Grafik</div>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <TtdkRadio
+                        name="ibs-tipe-grafik"
+                        value="line"
+                        label="Line"
+                        size="sm"
+                        variant="primary"
+                        checked={draft.tipeGrafik === 'line'}
+                        onChange={(checked) => {
+                          if (checked) setDraft((prev) => ({ ...prev, tipeGrafik: 'line' }))
+                        }}
+                      />
+                      <TtdkRadio
+                        name="ibs-tipe-grafik"
+                        value="column"
+                        label="Column"
+                        size="sm"
+                        variant="primary"
+                        checked={draft.tipeGrafik === 'column'}
+                        onChange={(checked) => {
+                          if (checked) setDraft((prev) => ({ ...prev, tipeGrafik: 'column' }))
+                        }}
+                      />
+                      <TtdkRadio
+                        name="ibs-tipe-grafik"
+                        value="bar"
+                        label="Bar"
+                        size="sm"
+                        variant="primary"
+                        checked={draft.tipeGrafik === 'bar'}
+                        onChange={(checked) => {
+                          if (checked) setDraft((prev) => ({ ...prev, tipeGrafik: 'bar' }))
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[12px] font-semibold text-[#141313]">Tampilkan Data Label</div>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <TtdkRadio
+                        name="ibs-data-label"
+                        value="ya"
+                        label="Ya"
+                        size="sm"
+                        variant="primary"
+                        checked={draft.showDataLabel === 'ya'}
+                        onChange={(checked) => {
+                          if (checked) setDraft((prev) => ({ ...prev, showDataLabel: 'ya' }))
+                        }}
+                      />
+                      <TtdkRadio
+                        name="ibs-data-label"
+                        value="tidak"
+                        label="Tidak"
+                        size="sm"
+                        variant="primary"
+                        checked={draft.showDataLabel === 'tidak'}
+                        onChange={(checked) => {
+                          if (checked) setDraft((prev) => ({ ...prev, showDataLabel: 'tidak' }))
+                        }}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
-              <p className="text-[12px] text-[#62686f]">Rentang minggu epidemiologi awal s.d. akhir (Date Range Week)</p>
-            </div>
+            )}
           </div>
-
-          {/* Row 4: Radio Groups — Tahun, Tipe Grafik, Tampilkan Data Label */}
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-[#e4e5e7] bg-[#f7f8f9] p-4 md:grid-cols-3">
-            {/* Radio 1: Tahun (Perbandingan Tahun vs Periode) */}
-            <div className="space-y-2.5">
-              <div className="text-[13px] font-semibold text-[#141313]">Tahun</div>
-              <div className="flex flex-wrap items-center gap-4">
-                <TtdkRadio
-                  name="ibs-mode-tahun"
-                  value="perbandingan"
-                  label="Perbandingan Tahun"
-                  size="md"
-                  variant="primary"
-                  checked={draft.modeTahun === 'perbandingan'}
-                  onChange={(checked) => {
-                    if (checked) setDraft((prev) => ({ ...prev, modeTahun: 'perbandingan' }))
-                  }}
-                />
-                <TtdkRadio
-                  name="ibs-mode-tahun"
-                  value="periode"
-                  label="Periode"
-                  size="md"
-                  variant="primary"
-                  checked={draft.modeTahun === 'periode'}
-                  onChange={(checked) => {
-                    if (checked) setDraft((prev) => ({ ...prev, modeTahun: 'periode' }))
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Radio 2: Tipe Grafik (Line, Column, Bar) */}
-            <div className="space-y-2.5">
-              <div className="text-[13px] font-semibold text-[#141313]">Tipe Grafik</div>
-              <div className="flex flex-wrap items-center gap-4">
-                <TtdkRadio
-                  name="ibs-tipe-grafik"
-                  value="line"
-                  label="Line"
-                  size="md"
-                  variant="primary"
-                  checked={draft.tipeGrafik === 'line'}
-                  onChange={(checked) => {
-                    if (checked) setDraft((prev) => ({ ...prev, tipeGrafik: 'line' }))
-                  }}
-                />
-                <TtdkRadio
-                  name="ibs-tipe-grafik"
-                  value="column"
-                  label="Column"
-                  size="md"
-                  variant="primary"
-                  checked={draft.tipeGrafik === 'column'}
-                  onChange={(checked) => {
-                    if (checked) setDraft((prev) => ({ ...prev, tipeGrafik: 'column' }))
-                  }}
-                />
-                <TtdkRadio
-                  name="ibs-tipe-grafik"
-                  value="bar"
-                  label="Bar"
-                  size="md"
-                  variant="primary"
-                  checked={draft.tipeGrafik === 'bar'}
-                  onChange={(checked) => {
-                    if (checked) setDraft((prev) => ({ ...prev, tipeGrafik: 'bar' }))
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Radio 3: Tampilkan Data Label (Ya vs Tidak) */}
-            <div className="space-y-2.5">
-              <div className="text-[13px] font-semibold text-[#141313]">Tampilkan Data Label</div>
-              <div className="flex flex-wrap items-center gap-4">
-                <TtdkRadio
-                  name="ibs-data-label"
-                  value="ya"
-                  label="Ya"
-                  size="md"
-                  variant="primary"
-                  checked={draft.showDataLabel === 'ya'}
-                  onChange={(checked) => {
-                    if (checked) setDraft((prev) => ({ ...prev, showDataLabel: 'ya' }))
-                  }}
-                />
-                <TtdkRadio
-                  name="ibs-data-label"
-                  value="tidak"
-                  label="Tidak"
-                  size="md"
-                  variant="primary"
-                  checked={draft.showDataLabel === 'tidak'}
-                  onChange={(checked) => {
-                    if (checked) setDraft((prev) => ({ ...prev, showDataLabel: 'tidak' }))
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+        )}
       </TtdkCard>
+
+      {/* Bagian 2: KPI Cards IBS dengan Indikator Kenaikan / Penurunan & Sparkline */}
+      <IbsKpiCards
+        spasialData={spasialData}
+        loading={spasialLoading}
+        periodLabel={overviewPeriodLabel}
+        regionLabel={overviewRegionLabel}
+      />
+
+      {/* Bagian 3: Peta Sebaran & Pengaturan Layer IBS (Sama dengan Dashboard SKDR & Pemetaan Risiko) */}
+      <IbsMapSection
+        spasialData={spasialData}
+        loading={spasialLoading}
+        selectedProvCode={mapDrillProvCode}
+        selectedKabCode={mapDrillKabCode}
+        selectedProvName={effectiveMapProvName}
+        lockedProv={Boolean(lockedProvId)}
+        periodLabel={overviewPeriodLabel}
+        diseaseSummaryLabel={overviewDiseaseLabel}
+        onSelectProvinceCode={handleMapSelectProvCode}
+        onSelectKabkotaCode={handleMapSelectKabCode}
+        onResetNational={handleMapResetNational}
+      />
 
       {/* Hasil Visualisasi Tren & Distribusi IBS */}
       {!applied ? (

@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  Activity,
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -9,15 +11,21 @@ import {
   Bell,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Download,
+  FileCheck2,
   FileText,
   Filter,
+  HeartPulse,
   Info,
   Play,
   RotateCcw,
   Search,
+  ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   X,
 } from 'lucide-react'
 import {
@@ -32,6 +40,13 @@ import {
   YAxis,
 } from 'recharts'
 import Modal from '@/components/Modal'
+import EbsMapSection from '@/components/dashboard/EbsMapSection'
+import TrendKpiCard, {
+  buildSeriesTrend,
+  fmtKpiNumber,
+  type SparkPoint,
+  type TrendKpiItem,
+} from '@/components/dashboard/TrendKpiCard'
 import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
 import {
   SatusehatEmpty,
@@ -53,6 +68,7 @@ import { MONTHS_ID, getWeeksInYear } from '@/lib/epi-week'
 import { peFetch } from '@/lib/pe-api'
 import { PUBLIC_BASE_PATH } from '@/lib/public-path'
 import { useAuth } from '@/lib/skdr-auth'
+import type { SpasialResp } from '@/lib/spasial-api'
 import {
   RECHARTS_AXIS_TICK,
   RECHARTS_GRID_STROKE,
@@ -162,6 +178,7 @@ interface FilterState {
 interface SelectOpt {
   label: string
   value: string
+  code?: string
 }
 
 const MODE_OPTIONS: SelectOpt[] = [
@@ -235,6 +252,20 @@ export default function DashboardEbsView() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  // Compact collapsible Filter UX (default open; advanced filters collapsed until requested)
+  const [filterOpen, setFilterOpen] = useState(true)
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+
+  // Live EBS Spasial data powering Trend KPI Cards & 3-pane Map Layer
+  const [spasialData, setSpasialData] = useState<SpasialResp | null>(null)
+  const [spasialLoading, setSpasialLoading] = useState(true)
+  const [mapDrillProvCode, setMapDrillProvCode] = useState<string>(() =>
+    scope?.province_code ? scope.province_code.padStart(2, '0') : ''
+  )
+  const [mapDrillKabCode, setMapDrillKabCode] = useState<string>(() =>
+    scope?.kemendagri_code ? scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0') : ''
+  )
+
   const [tableSearch, setTableSearch] = useState('')
   const [sortCol, setSortCol] = useState<SortCol>('pctNotifikasi')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
@@ -258,12 +289,18 @@ export default function DashboardEbsView() {
   useEffect(() => {
     let active = true
     Promise.allSettled([
-      peFetch<{ data?: { id: number; name: string }[] }>('/api/v1/master/provinces'),
+      peFetch<{ data?: { id: number; name: string; code?: string }[] }>('/api/v1/master/provinces'),
       peFetch<{ penyakit?: { value: string; label: string }[] }>('/api/v1/analisa/opsi?sumber=ebs'),
     ]).then(([provRes, opsiRes]) => {
       if (!active) return
       if (provRes.status === 'fulfilled' && Array.isArray(provRes.value?.data)) {
-        setProvinces(provRes.value.data.map((p) => ({ value: String(p.id), label: p.name })))
+        setProvinces(
+          provRes.value.data.map((p) => ({
+            value: String(p.id),
+            label: p.name,
+            code: p.code ? String(p.code).replace(/\D/g, '').padStart(2, '0') : undefined,
+          }))
+        )
       }
       if (opsiRes.status === 'fulfilled' && Array.isArray(opsiRes.value?.penyakit)) {
         const list: SelectOpt[] = [{ label: 'Semua', value: '' }]
@@ -291,13 +328,19 @@ export default function DashboardEbsView() {
         active = false
       }
     }
-    peFetch<{ data?: { id: number; name: string }[] }>(
+    peFetch<{ data?: { id: number; name: string; code?: string }[] }>(
       `/api/v1/master/kabkota?province_id=${encodeURIComponent(draft.provinsi)}`
     )
       .then((res) => {
         if (!active) return
         const list = Array.isArray(res?.data) ? res.data : []
-        setKabkotaList(list.map((k) => ({ value: String(k.id), label: k.name })))
+        setKabkotaList(
+          list.map((k) => ({
+            value: String(k.id),
+            label: k.name,
+            code: k.code ? String(k.code).replace(/\D/g, '').padStart(4, '0') : undefined,
+          }))
+        )
       })
       .catch(() => {
         if (active) setKabkotaList([])
@@ -356,6 +399,264 @@ export default function DashboardEbsView() {
     loadData(draft)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedProv, lockedKab])
+
+  // Sync map drilldown code with account scope or active province filter
+  useEffect(() => {
+    if (scope?.province_code) {
+      setMapDrillProvCode(scope.province_code.padStart(2, '0'))
+    } else if (draft.level !== 'nasional' && draft.provinsi) {
+      const match = provinces.find((p) => p.value === draft.provinsi)
+      if (match?.code) setMapDrillProvCode(match.code)
+    }
+    if (scope?.kemendagri_code) {
+      setMapDrillKabCode(scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0'))
+    }
+  }, [scope?.province_code, scope?.kemendagri_code, draft.level, draft.provinsi, provinces])
+
+  const activeMapProvCode = useMemo(() => {
+    if (scope?.province_code) return scope.province_code.padStart(2, '0')
+    if (mapDrillProvCode) return mapDrillProvCode
+    if (draft.level !== 'nasional' && draft.provinsi) {
+      const m = provinces.find((p) => p.value === draft.provinsi)
+      if (m?.code) return m.code
+    }
+    return ''
+  }, [scope?.province_code, mapDrillProvCode, draft.level, draft.provinsi, provinces])
+
+  const activeMapProvId = useMemo(() => {
+    if (lockedProv) return lockedProv
+    if (activeMapProvCode) {
+      const m = provinces.find((p) => p.code === activeMapProvCode)
+      if (m?.value) return m.value
+    }
+    if (draft.level !== 'nasional' && draft.provinsi) return draft.provinsi
+    return ''
+  }, [lockedProv, activeMapProvCode, provinces, draft.level, draft.provinsi])
+
+  const activeMapProvName = useMemo(() => {
+    if (scope?.province_name) return scope.province_name
+    if (activeMapProvCode) {
+      const m = provinces.find((p) => p.code === activeMapProvCode)
+      if (m?.label) return m.label
+    }
+    if (draft.level !== 'nasional' && draft.provinsi) {
+      const m = provinces.find((p) => p.value === draft.provinsi)
+      if (m?.label) return m.label
+    }
+    return ''
+  }, [scope?.province_name, activeMapProvCode, provinces, draft.level, draft.provinsi])
+
+  // Load live EBS spatial summary & epidemic curve for Trend KPI Cards + Map Layer
+  useEffect(() => {
+    let active = true
+    setSpasialLoading(true)
+    const yr = data?.period?.tahun || draft.tahun || 2026
+    const endW =
+      draft.mode === 'tahun'
+        ? 48
+        : Math.max(8, Math.min(52, data?.period?.ew || data?.period?.resolvedMinggu || 48))
+
+    const qs = new URLSearchParams({
+      sumber: 'ebs',
+      sy: String(yr),
+      ey: String(yr),
+      sw: '1',
+      ew: String(endW),
+    })
+    if (activeMapProvId) qs.set('prov', activeMapProvId)
+    else if (activeMapProvCode) qs.set('prov', activeMapProvCode)
+
+    peFetch<SpasialResp>(`/api/v1/analisa/spasial?${qs.toString()}`)
+      .then((res) => {
+        if (!active) return
+        if (res && typeof res === 'object' && Array.isArray(res.wilayah)) {
+          setSpasialData(res)
+        } else {
+          setSpasialData(null)
+        }
+      })
+      .catch(() => {
+        if (active) setSpasialData(null)
+      })
+      .finally(() => {
+        if (active) setSpasialLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [
+    draft.tahun,
+    draft.mode,
+    data?.period?.tahun,
+    data?.period?.ew,
+    data?.period?.resolvedMinggu,
+    activeMapProvId,
+    activeMapProvCode,
+  ])
+
+  const ebsTrendKpiCards = useMemo<TrendKpiItem[]>(() => {
+    const r = spasialData?.ringkasan || {}
+    const kurva: Array<{
+      label?: string
+      kasus?: number
+      alert?: number
+      kematian?: number
+      klb?: number
+    }> = Array.isArray(r.kurva) ? r.kurva : []
+    const weeksMeta = Array.isArray(spasialData?.minggu) ? spasialData!.minggu : []
+    const wilayahList = Array.isArray(spasialData?.wilayah) ? spasialData!.wilayah : []
+
+    const weeklyLaporan: SparkPoint[] = weeksMeta.map((wm, idx) => {
+      let sumL = 0
+      for (const w of wilayahList) sumL += Number(w.seri?.l?.[idx] || 0)
+      return { label: wm.label || `M${idx + 1}`, value: sumL }
+    })
+    const kasusSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.kasus || 0),
+    }))
+    const alertSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.alert || 0),
+    }))
+    const klbSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.klb || 0),
+    }))
+    const kematianSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.kematian || 0),
+    }))
+
+    const lapTrend = buildSeriesTrend(
+      weeklyLaporan.some((x) => x.value > 0) ? weeklyLaporan : kasusSeries,
+      r.chg?.laporan,
+    )
+    const kasusTrend = buildSeriesTrend(kasusSeries, r.chg?.kasus)
+    const alertTrend = buildSeriesTrend(alertSeries, r.chg?.alert)
+    const klbTrend = buildSeriesTrend(klbSeries, r.chg?.klb)
+    const kematianTrend = buildSeriesTrend(kematianSeries, r.chg?.kematian)
+
+    const activeWilayahCount = wilayahList.filter(
+      (w) => (w.laporan || 0) > 0 || (w.kasus || 0) > 0,
+    ).length
+    const cfrPct = Number(r.cfr ?? 0)
+
+    return [
+      {
+        id: 'ebs-laporan',
+        label: 'Total Laporan EBS',
+        value: Number(r.laporan ?? data?.totalLaporan ?? 0),
+        unit: 'laporan',
+        icon: FileCheck2,
+        iconBg: '#e1fbfa',
+        iconColor: '#0d6b67',
+        extraNote: `${fmtKpiNumber(activeWilayahCount)} wilayah`,
+        ...lapTrend,
+      },
+      {
+        id: 'ebs-kasus',
+        label: 'Total Kasus EBS',
+        value: Number(r.kasus ?? 0),
+        unit: 'kasus',
+        icon: Activity,
+        iconBg: '#ebf3ff',
+        iconColor: '#1e81e8',
+        extraNote: `${fmtKpiNumber(Number(r.unit || 0))} unit`,
+        ...kasusTrend,
+      },
+      {
+        id: 'ebs-alert',
+        label: 'Sinyal / Alert EBS',
+        value: Number(r.alert ?? 0),
+        unit: 'sinyal',
+        icon: AlertTriangle,
+        iconBg: '#fff3e0',
+        iconColor: '#d97706',
+        extraNote: 'Sinyal kejadian',
+        ...alertTrend,
+      },
+      {
+        id: 'ebs-klb',
+        label: 'Kejadian Berstatus KLB',
+        value: Number(r.klb ?? 0),
+        unit: 'KLB',
+        icon: ShieldAlert,
+        iconBg: '#fdecec',
+        iconColor: '#d93025',
+        extraNote: 'Kriteria KLB',
+        ...klbTrend,
+      },
+      {
+        id: 'ebs-kematian',
+        label: 'Kematian EBS',
+        value: Number(r.kematian ?? 0),
+        unit: 'kasus',
+        icon: HeartPulse,
+        iconBg: '#f1f2f3',
+        iconColor: '#4a4f53',
+        extraNote: `CFR ${cfrPct.toFixed(2)}%`,
+        ...kematianTrend,
+      },
+    ]
+  }, [spasialData, data?.totalLaporan])
+
+  const activeAdvancedCount = useMemo(() => {
+    let n = 0
+    if (draft.t3Mode !== 'pe') n += 1
+    if (!lockedProv && !lockedKab && draft.level !== 'nasional') n += 1
+    if (!lockedProv && draft.provinsi) n += 1
+    if (!lockedKab && draft.kabkota) n += 1
+    return n
+  }, [draft.t3Mode, draft.level, draft.provinsi, draft.kabkota, lockedProv, lockedKab])
+
+  const ebsPeriodSummaryLabel = useMemo(() => {
+    if (data?.period?.tgl1 && data?.period?.tgl2) {
+      return `M${data.period.sw}${data.period.ew !== data.period.sw ? `–M${data.period.ew}` : ''} ${data.period.tahun}`
+    }
+    return `Tahun ${draft.tahun}`
+  }, [data?.period, draft.tahun])
+
+  const activeDiseaseLabel = useMemo(() => {
+    if (!draft.penyakit) return 'Semua Penyakit'
+    return diseaseOpts.find((d) => d.value === draft.penyakit)?.label || draft.penyakit
+  }, [draft.penyakit, diseaseOpts])
+
+  const handleMapSelectProvince = useCallback(
+    (provCode: string) => {
+      if (lockedProv) return
+      const clean = provCode.padStart(2, '0')
+      setMapDrillProvCode(clean)
+      setMapDrillKabCode('')
+      const m = provinces.find((p) => p.code === clean)
+      if (m) {
+        const next: FilterState = {
+          ...draft,
+          level: 'provinsi',
+          provinsi: m.value,
+          kabkota: '',
+        }
+        setDraft(next)
+        void loadData(next)
+      }
+    },
+    [lockedProv, provinces, draft, loadData],
+  )
+
+  const handleMapResetNational = useCallback(() => {
+    if (lockedProv) return
+    setMapDrillProvCode('')
+    setMapDrillKabCode('')
+    const next: FilterState = {
+      ...draft,
+      level: 'nasional',
+      provinsi: '',
+      kabkota: '',
+    }
+    setDraft(next)
+    void loadData(next)
+  }, [lockedProv, draft, loadData])
 
   const handleApply = () => {
     loadData(draft)
@@ -569,23 +870,34 @@ export default function DashboardEbsView() {
 
   return (
     <div className="space-y-6" data-testid="dashboard-ebs-view">
-      {/* Filter Card — SATUSEHAT Design System */}
+      {/* Compact & Collapsible Filter Card — SATUSEHAT Design System */}
       <TtdkCard
         variant="bordered"
         rounded="md"
         size="md"
         className="bg-white"
-        headerBorder
+        headerBorder={filterOpen}
+        data-testid="ebs-filter-card"
         title={
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
               <Filter className="h-4 w-4" aria-hidden="true" />
             </span>
-            <div>
-              <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
-                Analisa Kinerja EBS — WHO 7-1-7 Framework
-              </TtdkText>
-              <p className="text-xs font-normal text-[#62686f]">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+                  Filter Analisa Kinerja EBS — WHO 7-1-7
+                </TtdkText>
+                <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                  {ebsPeriodSummaryLabel}
+                </TtdkBadge>
+                {!filterOpen && (
+                  <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                    {activeDiseaseLabel} · {activeMapProvName || 'Nasional'}
+                  </TtdkBadge>
+                )}
+              </div>
+              <p className="truncate text-xs font-normal text-[#62686f]">
                 Mengukur kecepatan Deteksi (≤7 hari), Notifikasi (≤1 hari), dan Respon (≤7 hari) laporan EBS (form_ebs_new).
               </p>
             </div>
@@ -625,263 +937,394 @@ export default function DashboardEbsView() {
                 WHO 7-1-7 Form EBS
               </button>
             </div>
+
+            <TtdkButton
+              type="button"
+              variant="neutral"
+              appearance="outline"
+              size="sm"
+              rounded="md"
+              onClick={() => setFilterOpen((v) => !v)}
+              data-testid="ebs-filter-toggle"
+              iconLeft={
+                filterOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                )
+              }
+            >
+              {filterOpen ? 'Sembunyikan Filter' : 'Buka Filter'}
+            </TtdkButton>
           </div>
         }
       >
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-6">
-            <TtdkSelectbox
-              label="Mode"
-              size="sm"
-              rounded="md"
-              block
-              options={MODE_OPTIONS}
-              value={draft.mode}
-              onChange={(v: any) =>
-                setDraft((prev) => ({ ...prev, mode: (v as FilterMode) || 'minggu' }))
-              }
-            />
-
-            {draft.mode === 'minggu' && (
+        {filterOpen ? (
+          <div className="space-y-3.5">
+            {/* Compact Primary Filter Row (4 Core Inputs) */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <TtdkSelectbox
-                label="Minggu"
-                size="sm"
-                rounded="md"
-                searchable
-                block
-                options={weekOptions}
-                value={draft.minggu === 'auto' ? String(data?.period?.resolvedMinggu || 12) : draft.minggu}
-                onChange={(v: any) => setDraft((prev) => ({ ...prev, minggu: String(v || '12') }))}
-              />
-            )}
-
-            {draft.mode === 'rentang' && (
-              <>
-                <TtdkSelectbox
-                  label="Minggu Awal"
-                  size="sm"
-                  rounded="md"
-                  searchable
-                  block
-                  options={weekOptions}
-                  value={draft.minggu === 'auto' ? String(data?.period?.sw || 1) : draft.minggu}
-                  onChange={(v: any) => setDraft((prev) => ({ ...prev, minggu: String(v || '1') }))}
-                />
-                <TtdkSelectbox
-                  label="Minggu Akhir"
-                  size="sm"
-                  rounded="md"
-                  searchable
-                  block
-                  options={weekOptions}
-                  value={
-                    draft.mingguAkhir === 'auto'
-                      ? String(data?.period?.ew || 12)
-                      : draft.mingguAkhir
-                  }
-                  onChange={(v: any) =>
-                    setDraft((prev) => ({ ...prev, mingguAkhir: String(v || '12') }))
-                  }
-                />
-              </>
-            )}
-
-            {draft.mode === 'bulan' && (
-              <TtdkSelectbox
-                label="Bulan"
+                label="Mode Periode"
                 size="sm"
                 rounded="md"
                 block
-                options={MONTH_OPTIONS}
-                value={draft.bulan}
-                onChange={(v: any) => setDraft((prev) => ({ ...prev, bulan: String(v || '4') }))}
-              />
-            )}
-
-            <TtdkSelectbox
-              label="Tahun"
-              size="sm"
-              rounded="md"
-              block
-              options={yearOptions}
-              value={String(draft.tahun)}
-              onChange={(v: any) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  tahun: Number(v) || 2026,
-                  minggu: 'auto',
-                  mingguAkhir: 'auto',
-                }))
-              }
-            />
-
-            <TtdkSelectbox
-              label="T3 Respon"
-              size="sm"
-              rounded="md"
-              block
-              options={T3_OPTIONS.map((o) => ({ label: o.label, value: o.value }))}
-              value={draft.t3Mode}
-              onChange={(v: any) =>
-                setDraft((prev) => ({ ...prev, t3Mode: (v as T3Mode) || 'pe' }))
-              }
-            />
-
-            <TtdkSelectbox
-              label="Penyakit"
-              size="sm"
-              rounded="md"
-              searchable
-              block
-              options={diseaseOpts}
-              value={draft.penyakit}
-              onChange={(v: any) => setDraft((prev) => ({ ...prev, penyakit: String(v || '') }))}
-            />
-
-            <TtdkSelectbox
-              label="Level"
-              size="sm"
-              rounded="md"
-              block
-              disabled={Boolean(lockedProv || lockedKab)}
-              options={levelOptions}
-              value={draft.level}
-              onChange={(v: any) => {
-                const lv = (v as GeoLevel) || 'nasional'
-                setDraft((prev) => ({
-                  ...prev,
-                  level: lv,
-                  provinsi: lv === 'nasional' ? '' : prev.provinsi,
-                  kabkota: lv !== 'kabkota' ? '' : prev.kabkota,
-                }))
-              }}
-            />
-
-            {!lockedProv && draft.level !== 'nasional' && (
-              <TtdkSelectbox
-                label="Provinsi"
-                size="sm"
-                rounded="md"
-                searchable
-                block
-                placeholder="Pilih Provinsi..."
-                options={provinces}
-                value={draft.provinsi}
+                options={MODE_OPTIONS}
+                value={draft.mode}
                 onChange={(v: any) =>
-                  setDraft((prev) => ({ ...prev, provinsi: String(v || ''), kabkota: '' }))
+                  setDraft((prev) => ({ ...prev, mode: (v as FilterMode) || 'minggu' }))
                 }
               />
-            )}
 
-            {!lockedKab && draft.level === 'kabkota' && (
+              {draft.mode === 'minggu' && (
+                <TtdkSelectbox
+                  label="Minggu Epidemiologi"
+                  size="sm"
+                  rounded="md"
+                  searchable
+                  block
+                  options={weekOptions}
+                  value={draft.minggu === 'auto' ? String(data?.period?.resolvedMinggu || 12) : draft.minggu}
+                  onChange={(v: any) => setDraft((prev) => ({ ...prev, minggu: String(v || '12') }))}
+                />
+              )}
+
+              {draft.mode === 'rentang' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <TtdkSelectbox
+                    label="Minggu Awal"
+                    size="sm"
+                    rounded="md"
+                    searchable
+                    block
+                    options={weekOptions}
+                    value={draft.minggu === 'auto' ? String(data?.period?.sw || 1) : draft.minggu}
+                    onChange={(v: any) => setDraft((prev) => ({ ...prev, minggu: String(v || '1') }))}
+                  />
+                  <TtdkSelectbox
+                    label="Minggu Akhir"
+                    size="sm"
+                    rounded="md"
+                    searchable
+                    block
+                    options={weekOptions}
+                    value={
+                      draft.mingguAkhir === 'auto'
+                        ? String(data?.period?.ew || 12)
+                        : draft.mingguAkhir
+                    }
+                    onChange={(v: any) =>
+                      setDraft((prev) => ({ ...prev, mingguAkhir: String(v || '12') }))
+                    }
+                  />
+                </div>
+              )}
+
+              {draft.mode === 'bulan' && (
+                <TtdkSelectbox
+                  label="Bulan"
+                  size="sm"
+                  rounded="md"
+                  block
+                  options={MONTH_OPTIONS}
+                  value={draft.bulan}
+                  onChange={(v: any) => setDraft((prev) => ({ ...prev, bulan: String(v || '4') }))}
+                />
+              )}
+
               <TtdkSelectbox
-                label="Kab/Kota"
+                label="Tahun"
+                size="sm"
+                rounded="md"
+                block
+                options={yearOptions}
+                value={String(draft.tahun)}
+                onChange={(v: any) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    tahun: Number(v) || 2026,
+                    minggu: 'auto',
+                    mingguAkhir: 'auto',
+                  }))
+                }
+              />
+
+              <TtdkSelectbox
+                label="Penyakit / Rumor"
                 size="sm"
                 rounded="md"
                 searchable
                 block
-                placeholder="Pilih Kab/Kota..."
-                options={kabkotaList}
-                value={draft.kabkota}
-                onChange={(v: any) => setDraft((prev) => ({ ...prev, kabkota: String(v || '') }))}
+                options={diseaseOpts}
+                value={draft.penyakit}
+                onChange={(v: any) => setDraft((prev) => ({ ...prev, penyakit: String(v || '') }))}
               />
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <TtdkButton
-                type="button"
-                variant="primary"
-                appearance="solid"
-                size="sm"
-                rounded="md"
-                loading={loading}
-                onClick={handleApply}
-                iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
-                data-testid="ebs-apply-btn"
-              >
-                Tampilkan
-              </TtdkButton>
-              <TtdkButton
-                type="button"
-                variant="neutral"
-                appearance="outline"
-                size="sm"
-                rounded="md"
-                disabled={!data?.rows?.length}
-                onClick={handleExportCsv}
-                iconLeft={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
-                data-testid="ebs-export-btn"
-              >
-                Export CSV
-              </TtdkButton>
-              <TtdkButton
-                type="button"
-                variant="neutral"
-                appearance="outline"
-                size="sm"
-                rounded="md"
-                onClick={handleReset}
-                iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
-              >
-                Reset
-              </TtdkButton>
             </div>
 
-            {data?.period && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#62686f]">
-                <span className="inline-flex items-center gap-1.5 font-medium text-[#141313]">
-                  <Calendar className="h-3.5 w-3.5 text-[#0d6b67]" aria-hidden="true" />
-                  Periode: <strong className="tabular-nums">{data.period.tgl1}</strong> s/d{' '}
-                  <strong className="tabular-nums">{data.period.tgl2}</strong>
+            {/* Expandable Advanced Filter Section */}
+            {showMoreFilters && (
+              <div
+                className="space-y-3 rounded-xl border border-[#e4e5e7] bg-[#f9fafb] p-3.5"
+                data-testid="ebs-advanced-filters"
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <TtdkSelectbox
+                    label="T3 Respon"
+                    size="sm"
+                    rounded="md"
+                    block
+                    options={T3_OPTIONS.map((o) => ({ label: o.label, value: o.value }))}
+                    value={draft.t3Mode}
+                    onChange={(v: any) =>
+                      setDraft((prev) => ({ ...prev, t3Mode: (v as T3Mode) || 'pe' }))
+                    }
+                  />
+
+                  <TtdkSelectbox
+                    label="Level Wilayah"
+                    size="sm"
+                    rounded="md"
+                    block
+                    disabled={Boolean(lockedProv || lockedKab)}
+                    options={levelOptions}
+                    value={draft.level}
+                    onChange={(v: any) => {
+                      const lv = (v as GeoLevel) || 'nasional'
+                      setDraft((prev) => ({
+                        ...prev,
+                        level: lv,
+                        provinsi: lv === 'nasional' ? '' : prev.provinsi,
+                        kabkota: lv !== 'kabkota' ? '' : prev.kabkota,
+                      }))
+                      if (lv === 'nasional' && !lockedProv) {
+                        setMapDrillProvCode('')
+                        setMapDrillKabCode('')
+                      }
+                    }}
+                  />
+
+                  {!lockedProv && draft.level !== 'nasional' && (
+                    <TtdkSelectbox
+                      label="Provinsi"
+                      size="sm"
+                      rounded="md"
+                      searchable
+                      block
+                      placeholder="Pilih Provinsi..."
+                      options={provinces}
+                      value={draft.provinsi}
+                      onChange={(v: any) =>
+                        setDraft((prev) => ({ ...prev, provinsi: String(v || ''), kabkota: '' }))
+                      }
+                    />
+                  )}
+
+                  {!lockedKab && draft.level === 'kabkota' && (
+                    <TtdkSelectbox
+                      label="Kab/Kota"
+                      size="sm"
+                      rounded="md"
+                      searchable
+                      block
+                      placeholder="Pilih Kab/Kota..."
+                      options={kabkotaList}
+                      value={draft.kabkota}
+                      onChange={(v: any) =>
+                        setDraft((prev) => ({ ...prev, kabkota: String(v || '') }))
+                      }
+                    />
+                  )}
+                </div>
+
+                <TtdkAlert variant="info" appearance="soft" title="Definisi Perhitungan T3">
+                  <div className="text-xs">
+                    <span>{activeT3Meta.desc}</span>
+                  </div>
+                </TtdkAlert>
+              </div>
+            )}
+
+            {/* Action Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#eef0f2] pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkButton
+                  type="button"
+                  variant="primary"
+                  appearance="solid"
+                  size="sm"
+                  rounded="md"
+                  loading={loading}
+                  onClick={handleApply}
+                  iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
+                  data-testid="ebs-apply-btn"
+                >
+                  Tampilkan
+                </TtdkButton>
+                <TtdkButton
+                  type="button"
+                  variant="neutral"
+                  appearance="outline"
+                  size="sm"
+                  rounded="md"
+                  onClick={handleReset}
+                  iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  Reset
+                </TtdkButton>
+                <TtdkButton
+                  type="button"
+                  variant="neutral"
+                  appearance="outline"
+                  size="sm"
+                  rounded="md"
+                  disabled={!data?.rows?.length}
+                  onClick={handleExportCsv}
+                  iconLeft={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
+                  data-testid="ebs-export-btn"
+                >
+                  Export CSV
+                </TtdkButton>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFilters((v) => !v)}
+                  data-testid="ebs-more-filters-toggle"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0d6b67] transition hover:bg-[#e1fbfa]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {showMoreFilters ? 'Sembunyikan Filter Lanjutan' : 'Tampilkan Filter Lanjutan'}
+                  </span>
+                  {activeAdvancedCount > 0 && (
+                    <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#0d6b67] px-1 text-[10px] font-bold text-white">
+                      {activeAdvancedCount}
+                    </span>
+                  )}
+                  {showMoreFilters ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              {data?.period && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#62686f]">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#141313]">
+                    <Calendar className="h-3.5 w-3.5 text-[#0d6b67]" aria-hidden="true" />
+                    Periode: <strong className="tabular-nums">{data.period.tgl1}</strong> s/d{' '}
+                    <strong className="tabular-nums">{data.period.tgl2}</strong>
+                  </span>
+                  <span className="text-[#c9cbc8]">|</span>
+                  <span>
+                    Total Laporan EBS:{' '}
+                    <strong className="font-bold tabular-nums text-[#141313]">
+                      {fmtInt(data.totalLaporan)}
+                    </strong>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {data?.sourceNote && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e4e5e7] bg-[#f7f8f9] px-3.5 py-2 text-xs text-[#4a4f53]">
+                <span className="flex items-center gap-1.5">
+                  <Info className="h-3.5 w-3.5 shrink-0 text-[#0d6b67]" aria-hidden="true" />
+                  {data.sourceNote}
                 </span>
-                <span className="text-[#c9cbc8]">|</span>
-                <span>
-                  Total Laporan EBS:{' '}
-                  <strong className="font-bold tabular-nums text-[#141313]">
-                    {fmtInt(data.totalLaporan)}
-                  </strong>
-                </span>
+                {data?.zoonosis717?.total && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = { ...draft, sumber: 'form_ebs_zoonosis' as SumberEvaluasi }
+                      setDraft(next)
+                      loadData(next)
+                    }}
+                    className="font-semibold text-[#0d6b67] hover:underline"
+                  >
+                    Lihat WHO 7-1-7 Form EBS Zoonosis ({fmtPct(data.zoonosis717.total.t1?.pct)} Deteksi ·{' '}
+                    {fmtPct(data.zoonosis717.total.c717?.pct)} 7-1-7 Lengkap) →
+                  </button>
+                )}
               </div>
             )}
           </div>
-
-          <TtdkAlert variant="info" appearance="soft" title="Definisi Perhitungan T3">
-            <div className="text-xs">
-              <span>{activeT3Meta.desc}</span>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#62686f]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-[#141313]">Filter aktif:</span>
+              <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                {ebsPeriodSummaryLabel}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                {activeDiseaseLabel}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                T3: {activeT3Meta.label}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                Wilayah: {activeMapProvName || 'Nasional'}
+              </TtdkBadge>
             </div>
-          </TtdkAlert>
-
-          {data?.sourceNote && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e4e5e7] bg-[#f7f8f9] px-3.5 py-2 text-xs text-[#4a4f53]">
-              <span className="flex items-center gap-1.5">
-                <Info className="h-3.5 w-3.5 shrink-0 text-[#0d6b67]" aria-hidden="true" />
-                {data.sourceNote}
+            {data?.period && (
+              <span>
+                Total Laporan EBS:{' '}
+                <strong className="font-bold tabular-nums text-[#141313]">
+                  {fmtInt(data.totalLaporan)}
+                </strong>
               </span>
-              {data?.zoonosis717?.total && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = { ...draft, sumber: 'form_ebs_zoonosis' as SumberEvaluasi }
-                    setDraft(next)
-                    loadData(next)
-                  }}
-                  className="font-semibold text-[#0d6b67] hover:underline"
-                >
-                  Lihat WHO 7-1-7 Form EBS Zoonosis ({fmtPct(data.zoonosis717.total.t1?.pct)} Deteksi ·{' '}
-                  {fmtPct(data.zoonosis717.total.c717?.pct)} 7-1-7 Lengkap) →
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </TtdkCard>
 
       {error && <ErrorState message={error} onRetry={handleApply} />}
 
-      {/* 4 KPI Cards — WHO 7-1-7 Framework (SATUSEHAT Design System) */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="ebs-717-kpis">
+      {/* KPI Cards Section 1: Ringkasan Indikator Surveilans EBS dengan Tren Periode Sebelumnya */}
+      <section className="space-y-3" data-testid="ebs-trend-kpi-cards">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+              Ringkasan Indikator Surveilans EBS
+            </TtdkText>
+            <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+              {ebsPeriodSummaryLabel}
+            </TtdkBadge>
+          </div>
+          <span className="text-xs text-[#62686f]">
+            Cakupan: <strong className="font-semibold text-[#141313]">{activeMapProvName || 'Seluruh Indonesia'}</strong> ·
+            Perbandingan tren terhadap periode sebelumnya
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {ebsTrendKpiCards.map((item) => (
+            <TrendKpiCard
+              key={item.id}
+              item={item}
+              loading={spasialLoading && !spasialData}
+              idPrefix="ebs-kpi"
+            />
+          ))}
+        </div>
+      </section>
+
+      {/* KPI Cards Section 2 (Preserved 100%): 4 KPI Cards WHO 7-1-7 Framework */}
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+              Capaian Kinerja WHO 7-1-7
+            </TtdkText>
+            <TtdkBadge variant="info" appearance="soft" size="sm" rounded="full">
+              {draft.sumber === 'form_ebs_zoonosis' ? 'WHO 7-1-7 Form EBS' : 'Semua EBS SKDR'}
+            </TtdkBadge>
+          </div>
+          <span className="text-xs text-[#62686f]">
+            Target standar: Deteksi ≤7 hari · Notifikasi ≤1 hari · Respon ≤7 hari
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="ebs-717-kpis">
         {/* Card 1: 1. DETEKSI (<= 7 hari) */}
         <TtdkCard
           variant="bordered"
@@ -1020,7 +1463,23 @@ export default function DashboardEbsView() {
             </div>
           </div>
         </TtdkCard>
-      </div>
+        </div>
+      </section>
+
+      {/* Interactive 3-Pane Map Layer EBS (Ringkasan | Hotspot | Detail wilayah + Pengaturan Peta) */}
+      <EbsMapSection
+        spasialData={spasialData}
+        loading={spasialLoading}
+        selectedProvCode={activeMapProvCode}
+        selectedKabCode={mapDrillKabCode}
+        selectedProvName={activeMapProvName}
+        lockedProv={Boolean(lockedProv)}
+        periodLabel={ebsPeriodSummaryLabel}
+        diseaseLabel={activeDiseaseLabel}
+        onSelectProvinceCode={handleMapSelectProvince}
+        onSelectKabkotaCode={setMapDrillKabCode}
+        onResetNational={handleMapResetNational}
+      />
 
       {/* Table: Rekap Per Wilayah */}
       <TtdkCard

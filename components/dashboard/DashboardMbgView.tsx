@@ -9,7 +9,10 @@ import {
   Building2,
   Calendar as CalendarIcon,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
+  Filter,
   HeartPulse,
   MapPin,
   Minus,
@@ -18,6 +21,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
   Users,
   Utensils,
 } from 'lucide-react'
@@ -34,6 +38,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import MbgMapSection from '@/components/dashboard/MbgMapSection'
+import TrendKpiCard, {
+  buildSeriesTrend,
+  type SparkPoint,
+  type TrendKpiItem,
+} from '@/components/dashboard/TrendKpiCard'
 import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
 import {
   SatusehatEmpty,
@@ -86,6 +96,7 @@ interface MbgFilterState {
 interface SelectOpt {
   label: string
   value: string
+  code?: string
 }
 
 interface ChartDatum {
@@ -342,8 +353,16 @@ export default function DashboardMbgView() {
   const [error, setError] = useState('')
 
   const [collapsed, setCollapsed] = useState(false)
+  const [filterOpen, setFilterOpen] = useState(true)
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
   const [fromPopOpen, setFromPopOpen] = useState(false)
   const [toPopOpen, setToPopOpen] = useState(false)
+  const [mapDrillProvCode, setMapDrillProvCode] = useState<string>(() =>
+    scope?.province_code ? scope.province_code.padStart(2, '0') : ''
+  )
+  const [mapDrillKabCode, setMapDrillKabCode] = useState<string>(() =>
+    scope?.kemendagri_code ? scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0') : ''
+  )
 
   // Cascading region master options
   const [provMaster, setProvMaster] = useState<SelectOpt[]>([])
@@ -368,7 +387,11 @@ export default function DashboardMbgView() {
         const rows = Array.isArray(res?.data) ? res.data : []
         const mapped = rows
           .filter((r) => r?.id != null && r?.name)
-          .map((r) => ({ value: String(r.id), label: String(r.name) }))
+          .map((r) => ({
+            value: String(r.id),
+            label: String(r.name),
+            code: r?.code ? String(r.code).replace(/\D/g, '').padStart(2, '0') : undefined,
+          }))
           .sort((a, b) => a.label.localeCompare(b.label, 'id'))
         setProvMaster(mapped)
       })
@@ -395,7 +418,11 @@ export default function DashboardMbgView() {
         const rows = Array.isArray(res?.data) ? res.data : []
         const mapped = rows
           .filter((r) => r?.id != null && r?.name)
-          .map((r) => ({ value: String(r.id), label: String(r.name) }))
+          .map((r) => ({
+            value: String(r.id),
+            label: String(r.name),
+            code: r?.code ? String(r.code).replace(/\D/g, '').padStart(4, '0') : undefined,
+          }))
           .sort((a, b) => a.label.localeCompare(b.label, 'id'))
         setKabMaster(mapped)
       })
@@ -556,159 +583,299 @@ export default function DashboardMbgView() {
     const next = buildInitialFilter(scope)
     setDraft(next)
     setApplied(next)
+    setMapDrillProvCode(scope?.province_code ? scope.province_code.padStart(2, '0') : '')
+    setMapDrillKabCode(
+      scope?.kemendagri_code ? scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0') : '',
+    )
   }
+
+  // Sync map drilldown code with account scope or applied province filter
+  useEffect(() => {
+    if (scope?.province_code) {
+      setMapDrillProvCode(scope.province_code.padStart(2, '0'))
+    } else if (applied.provinsi) {
+      const m = provMaster.find((p) => p.value === applied.provinsi)
+      if (m?.code) setMapDrillProvCode(m.code)
+    } else {
+      setMapDrillProvCode('')
+    }
+    if (scope?.kemendagri_code) {
+      setMapDrillKabCode(scope.kemendagri_code.replace(/\D/g, '').padStart(4, '0'))
+    } else if (applied.kabkota) {
+      const mk = kabMaster.find((k) => k.value === applied.kabkota)
+      if (mk?.code) setMapDrillKabCode(mk.code)
+    } else {
+      setMapDrillKabCode('')
+    }
+  }, [scope?.province_code, scope?.kemendagri_code, applied.provinsi, applied.kabkota, provMaster, kabMaster])
+
+  const activeMapProvCode = scope?.province_code
+    ? scope.province_code.padStart(2, '0')
+    : mapDrillProvCode
+
+  const activeMapProvName = useMemo(() => {
+    if (scope?.province_name) return scope.province_name
+    if (applied.provinsi) {
+      return provinceOptions.find((p) => p.value === applied.provinsi)?.label || ''
+    }
+    if (activeMapProvCode) {
+      return provMaster.find((p) => p.code === activeMapProvCode)?.label || ''
+    }
+    return ''
+  }, [scope?.province_name, applied.provinsi, provinceOptions, activeMapProvCode, provMaster])
+
+  const handleMapSelectProvince = useCallback(
+    (provCode: string) => {
+      if (scope?.province_id) return
+      const clean = provCode.padStart(2, '0')
+      setMapDrillProvCode(clean)
+      setMapDrillKabCode('')
+      const m = provMaster.find((p) => p.code === clean)
+      if (m) {
+        const next: MbgFilterState = {
+          ...draft,
+          provinsi: m.value,
+          kabkota: '',
+          kecamatan: '',
+        }
+        setDraft(next)
+        setApplied(next)
+      }
+    },
+    [scope?.province_id, provMaster, draft],
+  )
+
+  const handleMapResetNational = useCallback(() => {
+    if (scope?.province_id) return
+    setMapDrillProvCode('')
+    setMapDrillKabCode('')
+    const next: MbgFilterState = {
+      ...draft,
+      provinsi: '',
+      kabkota: '',
+      kecamatan: '',
+    }
+    setDraft(next)
+    setApplied(next)
+  }, [scope?.province_id, draft])
+
+  const activeAdvancedCount = useMemo(() => {
+    let n = 0
+    if (!scope?.kabkota_id && draft.kabkota) n += 1
+    if (draft.kecamatan) n += 1
+    if (draft.tipeGrafik !== 'column') n += 1
+    if (draft.showDataLabel !== 'ya') n += 1
+    if (draft.urut !== 'nama') n += 1
+    return n
+  }, [draft.kabkota, draft.kecamatan, draft.tipeGrafik, draft.showDataLabel, draft.urut, scope?.kabkota_id])
 
   const kerKpi = kerData?.kpis
   const giziKpi = giziData?.kpis
 
-  // Row 1: Kerpang MBG KPI Cards (5 cards)
-  const kerpangCards: MbgKpiCardProps[] = useMemo(() => {
+  // Row 1: Kerpang MBG KPI Cards (5 SATUSEHAT TrendKpiCards with sparklines & period-over-period comparison)
+  const kerpangTrendCards: TrendKpiItem[] = useMemo(() => {
     const cfrText = kerKpi?.cfr_pct != null ? `CFR ${kerKpi.cfr_pct.toFixed(2)}%` : 'CFR 0,00%'
+    const weekly = kerData?.weekly_trend || []
+    const hmWeeks = kerData?.heatmap?.weeks || []
+    const hmProvs = kerData?.heatmap?.by_province || []
+
+    const activeProvSeries: SparkPoint[] =
+      hmWeeks.length > 0 && hmProvs.length > 0
+        ? hmWeeks.map((wm, idx) => ({
+            label: wm.label || `M${idx + 1}`,
+            value: hmProvs.reduce(
+              (acc, p) => acc + ((p.values_kejadian?.[idx] || 0) > 0 ? 1 : 0),
+              0,
+            ),
+          }))
+        : weekly.map((w) => ({
+            label: w.label || `M${w.week}`,
+            value: w.kejadian > 0 ? 1 : 0,
+          }))
+
+    const kejadianSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.kejadian || 0),
+    }))
+    const kasusSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.kasus || 0),
+    }))
+    const meninggalSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.meninggal || 0),
+    }))
+    const kabTrendSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.kejadian || 0),
+    }))
+
     return [
       {
+        id: 'kerpang-provinsi',
         label: 'Provinsi',
-        value: kerKpi?.provinsi_unik,
+        value: kerKpi?.provinsi_unik ?? 0,
         unit: 'provinsi',
-        detail: 'Provinsi terdampak Kerpang MBG',
-        badgeText: 'Wilayah',
-        badgeVariant: 'primary',
         icon: MapPin,
         iconBg: '#e1fbfa',
         iconColor: '#0d6b67',
-        loading: kerLoading,
+        extraNote: 'Terdampak Kerpang',
         href: '/dashboard/mbg/keracunan',
+        ...buildSeriesTrend(activeProvSeries),
       },
       {
+        id: 'kerpang-kabkota',
         label: 'Kab/Kota',
-        value: kerKpi?.kabkota_unik,
+        value: kerKpi?.kabkota_unik ?? 0,
         unit: 'kab/kota',
-        detail: `${fmtId(kerKpi?.sppg_unik)} SPPG terkait kejadian`,
-        badgeText: 'Kab/Kota',
-        badgeVariant: 'info',
         icon: Building2,
         iconBg: '#ebf3ff',
         iconColor: '#1e81e8',
-        loading: kerLoading,
+        extraNote: `${fmtId(kerKpi?.sppg_unik)} SPPG`,
         href: '/dashboard/mbg/keracunan',
+        ...buildSeriesTrend(kabTrendSeries),
       },
       {
+        id: 'kerpang-kejadian',
         label: 'Kejadian',
-        value: kerKpi?.total_kejadian,
+        value: kerKpi?.total_kejadian ?? 0,
         unit: 'kejadian',
-        detail: `${fmtId(kerKpi?.dilaporkan)} dilaporkan · ${fmtId(kerKpi?.ditutup)} ditutup`,
-        badgeText: 'KLB MBG',
-        badgeVariant: 'warning',
         icon: ShieldAlert,
         iconBg: '#fff3e0',
         iconColor: '#f88000',
-        loading: kerLoading,
+        extraNote: `${fmtId(kerKpi?.dilaporkan)} lapor · ${fmtId(kerKpi?.ditutup)} tutup`,
         href: '/keracunan-mbg',
+        ...buildSeriesTrend(kejadianSeries),
       },
       {
+        id: 'kerpang-kasus',
         label: 'Kasus',
-        value: kerKpi?.total_kasus,
+        value: kerKpi?.total_kasus ?? 0,
         unit: 'orang',
-        detail: `${fmtId(kerKpi?.rawat_inap)} rawat inap · ${fmtId(kerKpi?.total_sekolah_terdampak)} sekolah`,
-        badgeText: 'Terdampak',
-        badgeVariant: 'danger',
         icon: Users,
         iconBg: '#fdecec',
         iconColor: '#d93025',
-        loading: kerLoading,
+        extraNote: `${fmtId(kerKpi?.rawat_inap)} ranap · ${fmtId(kerKpi?.total_sekolah_terdampak)} sekolah`,
         href: '/dashboard/mbg/keracunan',
+        ...buildSeriesTrend(kasusSeries),
       },
       {
+        id: 'kerpang-kematian',
         label: 'Kematian',
-        value: kerKpi?.total_meninggal,
+        value: kerKpi?.total_meninggal ?? 0,
         unit: 'kasus',
-        detail: `${cfrText} · ${fmtId(kerKpi?.sembuh)} sembuh`,
-        badgeText: 'Fatalitas',
-        badgeVariant: kerKpi && kerKpi.total_meninggal > 0 ? 'danger' : 'neutral',
         icon: HeartPulse,
         iconBg: '#f1f2f3',
         iconColor: '#4a4f53',
-        loading: kerLoading,
+        extraNote: `${cfrText} · ${fmtId(kerKpi?.sembuh)} sembuh`,
         href: '/dashboard/mbg/keracunan',
+        ...buildSeriesTrend(meninggalSeries),
       },
     ]
-  }, [kerKpi, kerLoading])
+  }, [kerKpi, kerData?.weekly_trend, kerData?.heatmap])
 
-  // Row 2: Rekap SLHS KPI Cards (5 cards)
-  const slhsCards: MbgKpiCardProps[] = useMemo(() => {
+  // Row 2: Rekap SLHS KPI Cards (5 SATUSEHAT TrendKpiCards with sparklines & period-over-period comparison)
+  const slhsTrendCards: TrendKpiItem[] = useMemo(() => {
     const totalPeriksa = giziKpi?.total_kunjungan ?? 0
     const baik = giziKpi?.rekap12_baik ?? 0
     const belumBaik = giziKpi?.rekap12_belum_baik ?? 0
     const pctBaik = totalPeriksa > 0 ? ((baik / totalPeriksa) * 100).toFixed(1) : '0.0'
     const pctBelum = totalPeriksa > 0 ? ((belumBaik / totalPeriksa) * 100).toFixed(1) : '0.0'
 
+    const weekly = giziData?.weekly_trend || []
+    const hmWeeks = giziData?.heatmap?.weeks || []
+    const hmProvs = giziData?.heatmap?.by_province || []
+
+    const activeProvSeries: SparkPoint[] =
+      hmWeeks.length > 0 && hmProvs.length > 0
+        ? hmWeeks.map((wm, idx) => ({
+            label: wm.label || `M${idx + 1}`,
+            value: hmProvs.reduce(
+              (acc, p) => acc + ((p.values_kunjungan?.[idx] || 0) > 0 ? 1 : 0),
+              0,
+            ),
+          }))
+        : weekly.map((w) => ({
+            label: w.label || `M${w.week}`,
+            value: w.kunjungan > 0 ? 1 : 0,
+          }))
+
+    const kunjunganSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.kunjungan || 0),
+    }))
+    const baikSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.rekap12_baik || 0),
+    }))
+    const belumSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.rekap12_belum_baik || 0),
+    }))
+
     return [
       {
+        id: 'slhs-provinsi',
         label: 'Provinsi',
-        value: giziKpi?.provinsi_unik,
+        value: giziKpi?.provinsi_unik ?? 0,
         unit: 'provinsi',
-        detail: 'Provinsi cakupan pengawasan SLHS',
-        badgeText: 'Wilayah',
-        badgeVariant: 'primary',
         icon: MapPin,
         iconBg: '#e1fbfa',
         iconColor: '#0d6b67',
-        loading: giziLoading,
+        extraNote: 'Cakupan SLHS',
         href: '/dashboard/mbg/pengawasan',
+        ...buildSeriesTrend(activeProvSeries),
       },
       {
+        id: 'slhs-kabkota',
         label: 'Kab/Kota',
-        value: giziKpi?.kabkota_unik,
+        value: giziKpi?.kabkota_unik ?? 0,
         unit: 'kab/kota',
-        detail: `${fmtId(giziKpi?.sppg_unik)} SPPG · ${fmtId(giziKpi?.puskesmas_unik)} Puskesmas`,
-        badgeText: 'Kab/Kota',
-        badgeVariant: 'info',
         icon: Building2,
         iconBg: '#ebf3ff',
         iconColor: '#1e81e8',
-        loading: giziLoading,
+        extraNote: `${fmtId(giziKpi?.sppg_unik)} SPPG`,
         href: '/dashboard/mbg/pengawasan',
+        ...buildSeriesTrend(kunjunganSeries),
       },
       {
+        id: 'slhs-pemeriksaan',
         label: 'Pemeriksaan',
-        value: giziKpi?.total_kunjungan,
+        value: giziKpi?.total_kunjungan ?? 0,
         unit: 'pemeriksaan',
-        detail: `${fmtId(giziKpi?.dikirim)} dikirim · ${fmtId(giziKpi?.draf)} draf`,
-        badgeText: 'Audit SLHS',
-        badgeVariant: 'primary',
         icon: ClipboardCheck,
         iconBg: '#e1fbfa',
         iconColor: '#128f8a',
-        loading: giziLoading,
+        extraNote: `${fmtId(giziKpi?.dikirim)} kirim · ${fmtId(giziKpi?.draf)} draf`,
         href: '/pengawasan-gizi',
+        ...buildSeriesTrend(kunjunganSeries),
       },
       {
+        id: 'slhs-rekomendasikan',
         label: 'Rekomendasikan',
-        value: giziKpi?.rekap12_baik,
+        value: giziKpi?.rekap12_baik ?? 0,
         unit: 'unit laik',
-        detail: `${pctBaik}% memenuhi standar SLHS`,
-        badgeText: 'Laik',
-        badgeVariant: 'success',
         icon: CheckCircle2,
         iconBg: '#e6f7f0',
         iconColor: '#047b5d',
-        loading: giziLoading,
+        extraNote: `${pctBaik}% laik SLHS`,
         href: '/dashboard/mbg/pengawasan',
+        ...buildSeriesTrend(baikSeries),
       },
       {
+        id: 'slhs-pembinaan',
         label: 'Tidak Direkomendasikan',
-        value: giziKpi?.rekap12_belum_baik,
+        value: giziKpi?.rekap12_belum_baik ?? 0,
         unit: 'pembinaan',
-        detail: `${pctBelum}% memerlukan tindak lanjut`,
-        badgeText: 'Pembinaan',
-        badgeVariant: 'warning',
         icon: AlertTriangle,
         iconBg: '#fff3e0',
         iconColor: '#f88000',
-        loading: giziLoading,
+        extraNote: `${pctBelum}% tindak lanjut`,
         href: '/dashboard/mbg/pengawasan',
+        ...buildSeriesTrend(belumSeries),
       },
     ]
-  }, [giziKpi, giziLoading])
+  }, [giziKpi, giziData?.weekly_trend, giziData?.heatmap])
 
   // Build chart data based on applied filter settings
   const chartData: ChartDatum[] = useMemo(() => {
@@ -899,7 +1066,457 @@ export default function DashboardMbgView() {
 
   return (
     <div className="space-y-6" data-testid="dashboard-mbg-view">
-      {/* Section 1: Kerpang MBG KPI Cards */}
+      {/* Section 1: Compact & Collapsible Filter Card (Default Open) — SATUSEHAT Design System */}
+      <TtdkCard
+        variant="bordered"
+        rounded="md"
+        size="md"
+        className="bg-white"
+        headerBorder={filterOpen}
+        data-testid="mbg-filter-card"
+        title={
+          <div className="flex items-center gap-2.5">
+            <span
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+              style={{ backgroundColor: SATUSEHAT_SEMANTIC.brandSubtle, color: SATUSEHAT_SEMANTIC.brandDeep }}
+            >
+              <Filter className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+                  Filter Dashboard Program MBG
+                </TtdkText>
+                <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                  {activeMetric.label}
+                </TtdkBadge>
+                {!filterOpen && (
+                  <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                    {formatDisplayDate(applied.from)} s.d. {formatDisplayDate(applied.to)} · {regionTitleText}
+                  </TtdkBadge>
+                )}
+              </div>
+              <p className="truncate text-xs font-normal text-[#62686f]">
+                Saring indikator Keracunan Pangan MBG &amp; Rekap SLHS menurut wilayah, periode, dan tipe visualisasi
+              </p>
+            </div>
+          </div>
+        }
+        extra={
+          <TtdkButton
+            type="button"
+            variant="neutral"
+            appearance="outline"
+            size="sm"
+            rounded="md"
+            onClick={() => setFilterOpen((v) => !v)}
+            data-testid="mbg-filter-toggle"
+            iconLeft={
+              filterOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )
+            }
+          >
+            {filterOpen ? 'Sembunyikan Filter' : 'Buka Filter'}
+          </TtdkButton>
+        }
+      >
+        {filterOpen ? (
+          <div className="space-y-3.5" data-testid="mbg-filter-form">
+            {/* Compact Primary Row (4 Core Inputs) */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {/* 1. Jenis Analisa * */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Jenis Analisa <span className="text-[#d93025]">*</span>
+                </label>
+                <TtdkSelectbox
+                  size="sm"
+                  rounded="md"
+                  block
+                  aria-label="Jenis Analisa"
+                  options={JENIS_ANALISA_OPTIONS}
+                  value={draft.jenisAnalisa}
+                  onChange={(v: any) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      jenisAnalisa: (v as MbgJenisAnalisa) || 'kejadian',
+                    }))
+                  }
+                />
+              </div>
+
+              {/* 2. Provinsi */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Provinsi
+                </label>
+                <TtdkSelectbox
+                  searchable
+                  clearable={!scope?.province_id}
+                  disabled={Boolean(scope?.province_id)}
+                  size="sm"
+                  rounded="md"
+                  block
+                  placeholder="Semua Provinsi (Nasional)"
+                  searchPlaceholder="Cari provinsi..."
+                  aria-label="Provinsi"
+                  options={provinceOptions}
+                  value={draft.provinsi}
+                  onChange={(v: any) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      provinsi: String(v || ''),
+                      kabkota: '',
+                      kecamatan: '',
+                    }))
+                  }
+                />
+              </div>
+
+              {/* 3. Tahun * (Granularitas Periode) */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Granularitas Periode <span className="text-[#d93025]">*</span>
+                </label>
+                <TtdkSelectbox
+                  size="sm"
+                  rounded="md"
+                  block
+                  aria-label="Periode Pengelompokan Tahun"
+                  options={GRANULARITY_OPTIONS}
+                  value={draft.granularity}
+                  onChange={(v: any) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      granularity: (v as MbgGranularity) || 'tahun',
+                    }))
+                  }
+                />
+              </div>
+
+              {/* 4. Rentang Tanggal */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Rentang Tanggal
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <TtdkPopover
+                      open={fromPopOpen}
+                      onOpenChange={setFromPopOpen}
+                      arrow
+                      content={{ side: 'bottom', align: 'start', sideOffset: 6 }}
+                      panel={
+                        <div className="p-2">
+                          <TtdkCalendar
+                            locale="id-ID"
+                            size="sm"
+                            rounded="md"
+                            variant="flat"
+                            value={draft.from}
+                            max={draft.to}
+                            onValueChange={(val: unknown) => {
+                              const nextFrom = normalizeCalendarDate(val, draft.from)
+                              setDraft((prev) => ({
+                                ...prev,
+                                from: nextFrom,
+                                to: nextFrom > prev.to ? nextFrom : prev.to,
+                              }))
+                              setFromPopOpen(false)
+                            }}
+                          />
+                        </div>
+                      }
+                    >
+                      <div className="cursor-pointer">
+                        <TtdkInput
+                          readOnly
+                          size="sm"
+                          rounded="md"
+                          aria-label="Tanggal Mulai"
+                          placeholder="DD-MM-YYYY"
+                          value={formatDisplayDate(draft.from)}
+                          iconRight={<CalendarIcon className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />}
+                        />
+                      </div>
+                    </TtdkPopover>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-semibold text-[#62686f]">s.d.</span>
+                  <div className="min-w-0 flex-1">
+                    <TtdkPopover
+                      open={toPopOpen}
+                      onOpenChange={setToPopOpen}
+                      arrow
+                      content={{ side: 'bottom', align: 'end', sideOffset: 6 }}
+                      panel={
+                        <div className="p-2">
+                          <TtdkCalendar
+                            locale="id-ID"
+                            size="sm"
+                            rounded="md"
+                            variant="flat"
+                            value={draft.to}
+                            min={draft.from}
+                            onValueChange={(val: unknown) => {
+                              const nextTo = normalizeCalendarDate(val, draft.to)
+                              setDraft((prev) => ({
+                                ...prev,
+                                to: nextTo,
+                                from: nextTo < prev.from ? nextTo : prev.from,
+                              }))
+                              setToPopOpen(false)
+                            }}
+                          />
+                        </div>
+                      }
+                    >
+                      <div className="cursor-pointer">
+                        <TtdkInput
+                          readOnly
+                          size="sm"
+                          rounded="md"
+                          aria-label="Tanggal Akhir"
+                          placeholder="DD-MM-YYYY"
+                          value={formatDisplayDate(draft.to)}
+                          iconRight={<CalendarIcon className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />}
+                        />
+                      </div>
+                    </TtdkPopover>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Expandable Advanced Filter Panel */}
+            {showMoreFilters && (
+              <div
+                className="grid grid-cols-1 gap-3 rounded-xl border border-[#e4e5e7] bg-[#f9fafb] p-3.5 sm:grid-cols-2 lg:grid-cols-3"
+                data-testid="mbg-advanced-filters"
+              >
+                {/* Kab/Kota */}
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">Kab/Kota</label>
+                  <TtdkSelectbox
+                    searchable
+                    clearable={!scope?.kabkota_id}
+                    disabled={Boolean(scope?.kabkota_id) || !draft.provinsi}
+                    size="sm"
+                    rounded="md"
+                    block
+                    placeholder={draft.provinsi ? '- Pilih Kab/Kota -' : 'Pilih Provinsi terlebih dahulu'}
+                    searchPlaceholder="Cari kab/kota..."
+                    aria-label="Kab/Kota"
+                    options={kabkotaOptions}
+                    value={draft.kabkota}
+                    onChange={(v: any) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        kabkota: String(v || ''),
+                        kecamatan: '',
+                      }))
+                    }
+                  />
+                </div>
+
+                {/* Kecamatan */}
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">Kecamatan</label>
+                  <TtdkSelectbox
+                    searchable
+                    clearable
+                    disabled={!draft.kabkota}
+                    size="sm"
+                    rounded="md"
+                    block
+                    placeholder={draft.kabkota ? '- Pilih Kecamatan -' : 'Pilih Kab/Kota terlebih dahulu'}
+                    searchPlaceholder="Cari kecamatan..."
+                    aria-label="Kecamatan"
+                    options={kecamatanOptions}
+                    value={draft.kecamatan}
+                    onChange={(v: any) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        kecamatan: String(v || ''),
+                      }))
+                    }
+                  />
+                </div>
+
+                {/* Urut */}
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">Urutkan Grafik</label>
+                  <TtdkSelectbox
+                    size="sm"
+                    rounded="md"
+                    block
+                    aria-label="Urutkan Grafik"
+                    options={URUT_OPTIONS}
+                    value={draft.urut}
+                    onChange={(v: any) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        urut: (v as MbgSortMode) || 'nama',
+                      }))
+                    }
+                  />
+                </div>
+
+                {/* Tipe Grafik * */}
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">
+                    Tipe Grafik <span className="text-[#d93025]">*</span>
+                  </label>
+                  <div
+                    role="radiogroup"
+                    aria-label="Tipe Grafik"
+                    className="flex min-h-[38px] flex-wrap items-center gap-4 rounded-lg border border-[#e4e5e7] bg-white px-3 py-1.5"
+                  >
+                    {(
+                      [
+                        { value: 'column', label: 'Column' },
+                        { value: 'line', label: 'Line' },
+                        { value: 'bar', label: 'Bar' },
+                      ] as const
+                    ).map((opt) => (
+                      <TtdkRadio
+                        key={opt.value}
+                        name="mbg-tipe-grafik"
+                        size="sm"
+                        label={opt.label}
+                        checked={draft.tipeGrafik === opt.value}
+                        onChange={(checked: boolean) => {
+                          if (checked) {
+                            setDraft((prev) => ({ ...prev, tipeGrafik: opt.value }))
+                          }
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* Tampilkan Data Label */}
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">
+                    Tampilkan Data Label
+                  </label>
+                  <div
+                    role="radiogroup"
+                    aria-label="Tampilkan Data Label"
+                    className="flex min-h-[38px] flex-wrap items-center gap-5 rounded-lg border border-[#e4e5e7] bg-white px-3 py-1.5"
+                  >
+                    {(
+                      [
+                        { value: 'ya', label: 'Ya' },
+                        { value: 'tidak', label: 'Tidak' },
+                      ] as const
+                    ).map((opt) => (
+                      <TtdkRadio
+                        key={opt.value}
+                        name="mbg-data-label"
+                        size="sm"
+                        label={opt.label}
+                        checked={draft.showDataLabel === opt.value}
+                        onChange={(checked: boolean) => {
+                          if (checked) {
+                            setDraft((prev) => ({ ...prev, showDataLabel: opt.value }))
+                          }
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Action Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#eef0f2] pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkButton
+                  type="button"
+                  variant="primary"
+                  appearance="solid"
+                  size="sm"
+                  rounded="md"
+                  onClick={handleApply}
+                  loading={kerLoading}
+                  data-testid="mbg-filter-apply"
+                  iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  Proses
+                </TtdkButton>
+                <TtdkButton
+                  type="button"
+                  variant="neutral"
+                  appearance="outline"
+                  size="sm"
+                  rounded="md"
+                  onClick={handleReset}
+                  data-testid="mbg-filter-reset"
+                  iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  Reset
+                </TtdkButton>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFilters((v) => !v)}
+                  data-testid="mbg-more-filters-toggle"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0d6b67] transition hover:bg-[#e1fbfa]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {showMoreFilters ? 'Sembunyikan Filter Lanjutan' : 'Tampilkan Filter Lanjutan'}
+                  </span>
+                  {activeAdvancedCount > 0 && (
+                    <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#0d6b67] px-1 text-[10px] font-bold text-white">
+                      {activeAdvancedCount}
+                    </span>
+                  )}
+                  {showMoreFilters ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#62686f]">
+                <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                  Rentang: {formatDisplayDate(draft.from)} s.d. {formatDisplayDate(draft.to)}
+                </TtdkBadge>
+                {scope && (
+                  <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                    Wilayah Akun: {scope.label}
+                  </TtdkBadge>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#62686f]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-[#141313]">Filter aktif:</span>
+              <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                {activeMetric.label}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                {formatDisplayDate(applied.from)} s.d. {formatDisplayDate(applied.to)}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                Wilayah: {regionTitleText}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                Grafik: {applied.tipeGrafik.toUpperCase()}
+              </TtdkBadge>
+            </div>
+          </div>
+        )}
+      </TtdkCard>
+
+      {/* Section 2: Kerpang MBG KPI Cards (5 SATUSEHAT Trend KPI Cards with Sparklines) */}
       <section aria-label="KPI Kerpang MBG" className="space-y-3" data-testid="mbg-kpi-kerpang">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -919,14 +1536,19 @@ export default function DashboardMbgView() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
-          {kerpangCards.map((c) => (
-            <MbgKpiCard key={`kerpang-${c.label}`} {...c} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {kerpangTrendCards.map((item) => (
+            <TrendKpiCard
+              key={item.id}
+              item={item}
+              loading={kerLoading && !kerData}
+              idPrefix="mbg-kerpang"
+            />
           ))}
         </div>
       </section>
 
-      {/* Section 2: Rekap SLHS KPI Cards */}
+      {/* Section 3: Rekap SLHS KPI Cards (5 SATUSEHAT Trend KPI Cards with Sparklines) */}
       <section aria-label="KPI Rekap SLHS" className="space-y-3" data-testid="mbg-kpi-slhs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -946,9 +1568,14 @@ export default function DashboardMbgView() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
-          {slhsCards.map((c) => (
-            <MbgKpiCard key={`slhs-${c.label}`} {...c} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {slhsTrendCards.map((item) => (
+            <TrendKpiCard
+              key={item.id}
+              item={item}
+              loading={giziLoading && !giziData}
+              idPrefix="mbg-slhs"
+            />
           ))}
         </div>
       </section>
@@ -959,7 +1586,22 @@ export default function DashboardMbgView() {
         </TtdkAlert>
       )}
 
-      {/* Section 3: Panel KERACUNAN MAKAN MBG */}
+      {/* Section 4: Interactive 3-Pane Map Layer MBG (Ringkasan | Hotspot | Detail wilayah + Pengaturan Peta) */}
+      <MbgMapSection
+        kerData={kerData}
+        giziData={giziData}
+        loading={kerLoading || giziLoading}
+        selectedProvCode={activeMapProvCode}
+        selectedKabCode={mapDrillKabCode}
+        selectedProvName={activeMapProvName}
+        lockedProv={Boolean(scope?.province_id)}
+        periodLabel={`${formatDisplayDate(applied.from)} s.d. ${formatDisplayDate(applied.to)}`}
+        onSelectProvinceCode={handleMapSelectProvince}
+        onSelectKabkotaCode={setMapDrillKabCode}
+        onResetNational={handleMapResetNational}
+      />
+
+      {/* Section 5 (Preserved 100%): Panel KERACUNAN MAKAN MBG Chart Visualization */}
       <TtdkCard
         variant="bordered"
         rounded="md"
@@ -1030,361 +1672,6 @@ export default function DashboardMbgView() {
 
         {!collapsed && (
           <div className="mt-5 space-y-6">
-            {/* Filter Form — 100% SATUSEHAT Design System */}
-            <div
-              className="rounded-xl border border-[#e4e5e7] bg-[#f9fafb] p-4 sm:p-5"
-              data-testid="mbg-filter-form"
-            >
-              <div className="grid grid-cols-1 gap-x-8 gap-y-4 lg:grid-cols-2">
-                {/* 1. Jenis Analisa * */}
-                <div className="space-y-1.5">
-                  <label className="block text-[13.5px] font-semibold text-[#141313]">
-                    Jenis Analisa <span className="text-[#d93025]">*</span>
-                  </label>
-                  <TtdkSelectbox
-                    size="md"
-                    rounded="md"
-                    block
-                    aria-label="Jenis Analisa"
-                    options={JENIS_ANALISA_OPTIONS}
-                    value={draft.jenisAnalisa}
-                    onChange={(v: any) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        jenisAnalisa: (v as MbgJenisAnalisa) || 'kejadian',
-                      }))
-                    }
-                  />
-                </div>
-
-                {/* 2. Provinsi */}
-                <div className="space-y-1.5">
-                  <label className="block text-[13.5px] font-semibold text-[#141313]">
-                    Provinsi
-                  </label>
-                  <TtdkSelectbox
-                    searchable
-                    clearable={!scope?.province_id}
-                    disabled={Boolean(scope?.province_id)}
-                    size="md"
-                    rounded="md"
-                    block
-                    placeholder="- Pilih Provinsi -"
-                    searchPlaceholder="Cari provinsi..."
-                    aria-label="Provinsi"
-                    options={provinceOptions}
-                    value={draft.provinsi}
-                    onChange={(v: any) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        provinsi: String(v || ''),
-                        kabkota: '',
-                        kecamatan: '',
-                      }))
-                    }
-                  />
-                </div>
-
-                {/* 3. Kab/Kota */}
-                <div className="space-y-1.5">
-                  <label className="block text-[13.5px] font-semibold text-[#141313]">
-                    Kab/Kota
-                  </label>
-                  <TtdkSelectbox
-                    searchable
-                    clearable={!scope?.kabkota_id}
-                    disabled={Boolean(scope?.kabkota_id) || !draft.provinsi}
-                    size="md"
-                    rounded="md"
-                    block
-                    placeholder={draft.provinsi ? '- Pilih Kab/Kota -' : 'Pilih Provinsi terlebih dahulu'}
-                    searchPlaceholder="Cari kab/kota..."
-                    aria-label="Kab/Kota"
-                    options={kabkotaOptions}
-                    value={draft.kabkota}
-                    onChange={(v: any) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        kabkota: String(v || ''),
-                        kecamatan: '',
-                      }))
-                    }
-                  />
-                </div>
-
-                {/* 4. Kecamatan */}
-                <div className="space-y-1.5">
-                  <label className="block text-[13.5px] font-semibold text-[#141313]">
-                    Kecamatan
-                  </label>
-                  <TtdkSelectbox
-                    searchable
-                    clearable
-                    disabled={!draft.kabkota}
-                    size="md"
-                    rounded="md"
-                    block
-                    placeholder={draft.kabkota ? '- Pilih Kecamatan -' : 'Pilih Kab/Kota terlebih dahulu'}
-                    searchPlaceholder="Cari kecamatan..."
-                    aria-label="Kecamatan"
-                    options={kecamatanOptions}
-                    value={draft.kecamatan}
-                    onChange={(v: any) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        kecamatan: String(v || ''),
-                      }))
-                    }
-                  />
-                </div>
-
-                {/* 5. Tahun * (Granularitas Periode) */}
-                <div className="space-y-1.5">
-                  <label className="block text-[13.5px] font-semibold text-[#141313]">
-                    Tahun <span className="text-[#d93025]">*</span>
-                  </label>
-                  <TtdkSelectbox
-                    size="md"
-                    rounded="md"
-                    block
-                    aria-label="Periode Pengelompokan Tahun"
-                    options={GRANULARITY_OPTIONS}
-                    value={draft.granularity}
-                    onChange={(v: any) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        granularity: (v as MbgGranularity) || 'tahun',
-                      }))
-                    }
-                  />
-                </div>
-
-                {/* 6. Tanggal ... sampai ... (SATUSEHAT Input + Popover + Calendar) */}
-                <div className="space-y-1.5">
-                  <label className="block text-[13.5px] font-semibold text-[#141313]">
-                    Tanggal
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                    <div className="min-w-0 flex-1">
-                      <TtdkPopover
-                        open={fromPopOpen}
-                        onOpenChange={setFromPopOpen}
-                        arrow
-                        content={{ side: 'bottom', align: 'start', sideOffset: 6 }}
-                        panel={
-                          <div className="p-2">
-                            <TtdkCalendar
-                              locale="id-ID"
-                              size="sm"
-                              rounded="md"
-                              variant="flat"
-                              value={draft.from}
-                              max={draft.to}
-                              onValueChange={(val: unknown) => {
-                                const nextFrom = normalizeCalendarDate(val, draft.from)
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  from: nextFrom,
-                                  to: nextFrom > prev.to ? nextFrom : prev.to,
-                                }))
-                                setFromPopOpen(false)
-                              }}
-                            />
-                          </div>
-                        }
-                      >
-                        <div className="cursor-pointer">
-                          <TtdkInput
-                            readOnly
-                            size="md"
-                            rounded="md"
-                            aria-label="Tanggal Mulai"
-                            placeholder="DD-MM-YYYY"
-                            value={formatDisplayDate(draft.from)}
-                            iconRight={<CalendarIcon className="h-4 w-4 text-[#62686f]" aria-hidden="true" />}
-                          />
-                        </div>
-                      </TtdkPopover>
-                    </div>
-
-                    <span className="shrink-0 px-1 text-xs font-semibold text-[#62686f]">
-                      sampai
-                    </span>
-
-                    <div className="min-w-0 flex-1">
-                      <TtdkPopover
-                        open={toPopOpen}
-                        onOpenChange={setToPopOpen}
-                        arrow
-                        content={{ side: 'bottom', align: 'end', sideOffset: 6 }}
-                        panel={
-                          <div className="p-2">
-                            <TtdkCalendar
-                              locale="id-ID"
-                              size="sm"
-                              rounded="md"
-                              variant="flat"
-                              value={draft.to}
-                              min={draft.from}
-                              onValueChange={(val: unknown) => {
-                                const nextTo = normalizeCalendarDate(val, draft.to)
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  to: nextTo,
-                                  from: nextTo < prev.from ? nextTo : prev.from,
-                                }))
-                                setToPopOpen(false)
-                              }}
-                            />
-                          </div>
-                        }
-                      >
-                        <div className="cursor-pointer">
-                          <TtdkInput
-                            readOnly
-                            size="md"
-                            rounded="md"
-                            aria-label="Tanggal Akhir"
-                            placeholder="DD-MM-YYYY"
-                            value={formatDisplayDate(draft.to)}
-                            iconRight={<CalendarIcon className="h-4 w-4 text-[#62686f]" aria-hidden="true" />}
-                          />
-                        </div>
-                      </TtdkPopover>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 7. Tipe Grafik * (SATUSEHAT Radio) */}
-                <div className="space-y-1.5">
-                  <label className="block text-[13.5px] font-semibold text-[#141313]">
-                    Tipe Grafik <span className="text-[#d93025]">*</span>
-                  </label>
-                  <div
-                    role="radiogroup"
-                    aria-label="Tipe Grafik"
-                    className="flex min-h-[48px] flex-wrap items-center gap-5 rounded-lg border border-[#e4e5e7] bg-white px-4 py-2.5"
-                  >
-                    {(
-                      [
-                        { value: 'column', label: 'Column' },
-                        { value: 'line', label: 'Line' },
-                        { value: 'bar', label: 'Bar' },
-                      ] as const
-                    ).map((opt) => (
-                      <TtdkRadio
-                        key={opt.value}
-                        name="mbg-tipe-grafik"
-                        size="md"
-                        label={opt.label}
-                        checked={draft.tipeGrafik === opt.value}
-                        onChange={(checked: boolean) => {
-                          if (checked) {
-                            setDraft((prev) => ({ ...prev, tipeGrafik: opt.value }))
-                          }
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-
-                {/* 8. Tampilkan Data Label (SATUSEHAT Radio) */}
-                <div className="space-y-1.5">
-                  <label className="block text-[13.5px] font-semibold text-[#141313]">
-                    Tampilkan Data Label
-                  </label>
-                  <div
-                    role="radiogroup"
-                    aria-label="Tampilkan Data Label"
-                    className="flex min-h-[48px] flex-wrap items-center gap-6 rounded-lg border border-[#e4e5e7] bg-white px-4 py-2.5"
-                  >
-                    {(
-                      [
-                        { value: 'ya', label: 'Ya' },
-                        { value: 'tidak', label: 'Tidak' },
-                      ] as const
-                    ).map((opt) => (
-                      <TtdkRadio
-                        key={opt.value}
-                        name="mbg-data-label"
-                        size="md"
-                        label={opt.label}
-                        checked={draft.showDataLabel === opt.value}
-                        onChange={(checked: boolean) => {
-                          if (checked) {
-                            setDraft((prev) => ({ ...prev, showDataLabel: opt.value }))
-                          }
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-
-                {/* 9. Urut (Right column matching reference layout, full width on mobile) */}
-                <div className="hidden items-end lg:flex">
-                  <div className="flex flex-wrap items-center gap-2 pb-1 text-xs text-[#62686f]">
-                    <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
-                      Rentang: {formatDisplayDate(draft.from)} s.d. {formatDisplayDate(draft.to)}
-                    </TtdkBadge>
-                    {scope && (
-                      <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
-                        Wilayah Akun: {scope.label}
-                      </TtdkBadge>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-[13.5px] font-semibold text-[#141313]">
-                    Urut
-                  </label>
-                  <TtdkSelectbox
-                    size="md"
-                    rounded="md"
-                    block
-                    aria-label="Urutkan Grafik"
-                    options={URUT_OPTIONS}
-                    value={draft.urut}
-                    onChange={(v: any) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        urut: (v as MbgSortMode) || 'nama',
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-
-              {/* Filter Actions */}
-              <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[#e4e5e7] pt-3.5">
-                <TtdkButton
-                  type="button"
-                  variant="neutral"
-                  appearance="outline"
-                  size="sm"
-                  rounded="md"
-                  onClick={handleReset}
-                  data-testid="mbg-filter-reset"
-                  iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
-                >
-                  Reset
-                </TtdkButton>
-                <TtdkButton
-                  type="button"
-                  variant="primary"
-                  appearance="solid"
-                  size="sm"
-                  rounded="md"
-                  onClick={handleApply}
-                  loading={kerLoading}
-                  data-testid="mbg-filter-apply"
-                  iconLeft={<Play className="h-3.5 w-3.5" aria-hidden="true" />}
-                >
-                  Proses
-                </TtdkButton>
-              </div>
-            </div>
-
             {/* Chart Visualization Area */}
             <div className="space-y-4" data-testid="mbg-chart-section">
               <div className="flex flex-col items-center justify-between gap-2 text-center">

@@ -9,6 +9,8 @@ import {
   BarChart3,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Download,
   FileSpreadsheet,
@@ -20,6 +22,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   X,
 } from 'lucide-react'
 import {
@@ -38,6 +41,12 @@ import type {
   MapLegendItem,
   RisikoMapAnalysisProps,
 } from '@/components/dashboard/PemetaanRisikoMap'
+import TrendKpiCard, {
+  buildCompareTrend,
+  buildSeriesTrend,
+  type SparkPoint,
+  type TrendKpiItem,
+} from '@/components/dashboard/TrendKpiCard'
 import { SkeletonChart, SkeletonMap } from '@/components/ui/Skeleton'
 import {
   SatusehatEmpty,
@@ -255,8 +264,13 @@ export default function DashboardPemetaanRisikoView() {
   const [searchQuery, setSearchQuery] = useState('')
   const [sortBy, setSortBy] = useState<'risiko' | 'nama'>('risiko')
 
-  // Data states
+  // Compact & collapsible Filter UX (default open; advanced filters tucked cleanly)
+  const [filterOpen, setFilterOpen] = useState(true)
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+
+  // Data states (current year + previous year for real PIE period-over-period comparison)
   const [pieData, setPieData] = useState<PieApiPayload | null>(null)
+  const [prevPieData, setPrevPieData] = useState<PieApiPayload | null>(null)
   const [pieLoading, setPieLoading] = useState(true)
   const [pieErr, setPieErr] = useState('')
 
@@ -338,25 +352,45 @@ export default function DashboardPemetaanRisikoView() {
     }
   }, [authLoading, geoLoaded, scopeKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 3. Load Peta Risiko PIE data by year
+  // 3. Load Peta Risiko PIE data by year (+ previous year in parallel for real trend comparison)
   const loadPieData = useCallback(async (yr: number) => {
     setPieLoading(true)
     setPieErr('')
+    const prevYr = (PIE_YEARS as readonly number[]).includes(yr - 1) ? yr - 1 : null
     try {
-      const res = await fetch(`${PUBLIC_BASE_PATH}/api/risiko-pie?year=${yr}`, {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const json = (await res.json()) as PieApiPayload
+      const [currRes, prevRes] = await Promise.allSettled([
+        fetch(`${PUBLIC_BASE_PATH}/api/risiko-pie?year=${yr}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        }),
+        prevYr
+          ? fetch(`${PUBLIC_BASE_PATH}/api/risiko-pie?year=${prevYr}`, {
+              credentials: 'same-origin',
+              cache: 'no-store',
+            })
+          : Promise.resolve(null),
+      ])
+
+      if (currRes.status !== 'fulfilled' || !currRes.value.ok) {
+        throw new Error(`HTTP ${currRes.status === 'fulfilled' ? currRes.value.status : 'ERROR'}`)
+      }
+      const json = (await currRes.value.json()) as PieApiPayload
       if (json && Array.isArray(json.records)) {
         setPieData(json)
       } else {
         setPieData(null)
         setPieErr('Data Peta Risiko PIE kosong atau belum tersedia.')
       }
+
+      if (prevRes.status === 'fulfilled' && prevRes.value && prevRes.value.ok) {
+        const pJson = (await prevRes.value.json().catch(() => null)) as PieApiPayload | null
+        setPrevPieData(pJson && Array.isArray(pJson.records) ? pJson : null)
+      } else {
+        setPrevPieData(null)
+      }
     } catch (e: any) {
       setPieData(null)
+      setPrevPieData(null)
       setPieErr(e?.message || 'Gagal memuat data Peta Risiko PIE.')
     } finally {
       setPieLoading(false)
@@ -552,6 +586,37 @@ export default function DashboardPemetaanRisikoView() {
       totalRecords: filteredPieRecords.length,
     }
   }, [filteredPieRecords])
+
+  // Previous-year PIE KPI stats with identical region/disease/risk filters for true YoY comparison
+  const prevPieKpis = useMemo(() => {
+    if (!prevPieData?.records?.length) return null
+    const disObj = PIE_DISEASES.find((d) => d.id === pieDisease)
+    const disKey = disObj?.keyInApi
+    const filteredPrev = prevPieData.records.filter((r) => {
+      if (selectedProvCode && String(r.kd_prop).padStart(2, '0') !== selectedProvCode) return false
+      if (selectedKabCode && String(r.kode_kemendagri).padStart(4, '0') !== selectedKabCode) return false
+      if (disKey && r.penyakit_nama.toUpperCase() !== disKey) return false
+      if (pieRiskLevel && r.status_label !== pieRiskLevel) return false
+      return true
+    })
+    const kabMax = new Map<string, number>()
+    const provSet = new Set<string>()
+    for (const r of filteredPrev) {
+      provSet.add(String(r.kd_prop).padStart(2, '0'))
+      const kCode = String(r.kode_kemendagri || r.kode_kako).padStart(4, '0')
+      const prev = kabMax.get(kCode) || 0
+      if (r.status_score > prev) kabMax.set(kCode, r.status_score)
+    }
+    const scores = Array.from(kabMax.values())
+    return {
+      provCount: provSet.size,
+      totalKab: scores.length,
+      tinggi: scores.filter((s) => s === 3).length,
+      sedang: scores.filter((s) => s === 2).length,
+      rendah: scores.filter((s) => s === 1).length,
+      totalRecords: filteredPrev.length,
+    }
+  }, [prevPieData, selectedProvCode, selectedKabCode, pieDisease, pieRiskLevel])
 
   // PIE Chart 1: Breakdown by Disease (Tinggi / Sedang / Rendah)
   const pieByDiseaseChart = useMemo(() => {
@@ -1197,145 +1262,314 @@ export default function DashboardPemetaanRisikoView() {
     ? `Provinsi ${selectedProvMeta.name}`
     : 'Seluruh Indonesia (38 Provinsi)'
 
+  const activeAdvancedCount = useMemo(() => {
+    let n = 0
+    if (!lockedKabCode && selectedKabCode) n += 1
+    if (mode === 'pie' && pieRiskLevel) n += 1
+    if (mode === 'skdr' && skdrIndicator !== 'kasus') n += 1
+    return n
+  }, [lockedKabCode, selectedKabCode, mode, pieRiskLevel, skdrIndicator])
+
+  // SATUSEHAT Trend KPI Cards for BOTH PIE & SKDR modes
+  const riskTrendKpiCards = useMemo<TrendKpiItem[]>(() => {
+    if (mode === 'pie') {
+      const currLbl = `Thn ${year}`
+      const prevLbl = prevPieKpis ? `Thn ${year - 1}` : 'Periode lalu'
+      const wilayahCurr = selectedProvCode ? pieKpis.totalKab : pieKpis.provCount
+      const wilayahPrev = prevPieKpis
+        ? selectedProvCode
+          ? prevPieKpis.totalKab
+          : prevPieKpis.provCount
+        : null
+
+      const pctOfKab = (n: number) =>
+        pieKpis.totalKab > 0 ? `${((n / pieKpis.totalKab) * 100).toFixed(1)}% wilayah` : '0% wilayah'
+
+      return [
+        {
+          id: 'pie-cakupan',
+          label: 'Cakupan Wilayah',
+          value: wilayahCurr,
+          unit: selectedProvCode ? 'kab/kota' : 'provinsi',
+          icon: MapPin,
+          iconBg: '#e1fbfa',
+          iconColor: '#0d6b67',
+          extraNote: selectedProvCode
+            ? selectedProvMeta?.name || 'Provinsi'
+            : `${fmtId(pieKpis.totalKab)} kab/kota`,
+          ...buildCompareTrend(wilayahCurr, wilayahPrev, currLbl, prevLbl),
+        },
+        {
+          id: 'pie-tinggi',
+          label: 'Risiko Tinggi',
+          value: pieKpis.tinggi,
+          unit: 'kab/kota',
+          icon: AlertOctagon,
+          iconBg: '#fdecec',
+          iconColor: '#d93025',
+          extraNote: pctOfKab(pieKpis.tinggi),
+          ...buildCompareTrend(pieKpis.tinggi, prevPieKpis?.tinggi ?? null, currLbl, prevLbl),
+        },
+        {
+          id: 'pie-sedang',
+          label: 'Risiko Sedang',
+          value: pieKpis.sedang,
+          unit: 'kab/kota',
+          icon: AlertTriangle,
+          iconBg: '#fff3e0',
+          iconColor: '#d97706',
+          extraNote: pctOfKab(pieKpis.sedang),
+          ...buildCompareTrend(pieKpis.sedang, prevPieKpis?.sedang ?? null, currLbl, prevLbl),
+        },
+        {
+          id: 'pie-rendah',
+          label: 'Risiko Rendah',
+          value: pieKpis.rendah,
+          unit: 'kab/kota',
+          icon: ShieldCheck,
+          iconBg: '#e6f7f0',
+          iconColor: '#047b5d',
+          extraNote: pctOfKab(pieKpis.rendah),
+          ...buildCompareTrend(pieKpis.rendah, prevPieKpis?.rendah ?? null, currLbl, prevLbl),
+        },
+        {
+          id: 'pie-penilaian',
+          label: 'Total Penilaian PIE',
+          value: pieKpis.totalRecords,
+          unit: 'penilaian',
+          icon: Layers,
+          iconBg: '#ebf3ff',
+          iconColor: '#1e81e8',
+          extraNote: `5 penyakit · ${year}`,
+          ...buildCompareTrend(
+            pieKpis.totalRecords,
+            prevPieKpis?.totalRecords ?? null,
+            currLbl,
+            prevLbl,
+          ),
+        },
+      ]
+    }
+
+    // SKDR Spatial Mode KPI Cards with real weekly sparklines
+    const r = spasialData?.ringkasan || {}
+    const kurva: Array<{
+      label?: string
+      kasus?: number
+      alert?: number
+      kematian?: number
+      klb?: number
+    }> = Array.isArray(r.kurva) ? r.kurva : []
+    const weeksMeta = Array.isArray(spasialData?.minggu) ? spasialData!.minggu : []
+    const wilayahList = Array.isArray(spasialData?.wilayah) ? spasialData!.wilayah : []
+
+    const activeWilayahSeries: SparkPoint[] = weeksMeta.map((wm, idx) => ({
+      label: wm.label || `M${idx + 1}`,
+      value: wilayahList.reduce(
+        (acc, w) => acc + ((w.seri?.k?.[idx] || 0) > 0 || (w.seri?.l?.[idx] || 0) > 0 ? 1 : 0),
+        0,
+      ),
+    }))
+    const kasusSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.kasus || 0),
+    }))
+    const alertSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.alert || 0),
+    }))
+    const klbSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.klb || 0),
+    }))
+    const kematianSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.kematian || 0),
+    }))
+
+    return [
+      {
+        id: 'skdr-wilayah',
+        label: 'Wilayah Terpantau',
+        value: skdrWilayahRows.length,
+        unit: selectedProvCode ? 'kab/kota' : 'provinsi',
+        icon: Building2,
+        iconBg: '#e1fbfa',
+        iconColor: '#0d6b67',
+        extraNote: `${fmtId(r.unit)} unit pelapor`,
+        ...buildSeriesTrend(activeWilayahSeries.some((x) => x.value > 0) ? activeWilayahSeries : kasusSeries),
+      },
+      {
+        id: 'skdr-kasus',
+        label: 'Total Kasus',
+        value: Number(r.kasus ?? 0),
+        unit: 'kasus',
+        icon: Activity,
+        iconBg: '#ebf3ff',
+        iconColor: '#1e81e8',
+        extraNote: `${fmtId(r.laporan)} laporan`,
+        ...buildSeriesTrend(kasusSeries, r.chg?.kasus),
+      },
+      {
+        id: 'skdr-alert',
+        label: 'Alert / Sinyal',
+        value: Number(r.alert ?? 0),
+        unit: 'sinyal',
+        icon: AlertTriangle,
+        iconBg: '#fff3e0',
+        iconColor: '#d97706',
+        extraNote: skdrSource.toUpperCase(),
+        ...buildSeriesTrend(alertSeries, r.chg?.alert),
+      },
+      {
+        id: 'skdr-klb',
+        label: 'KLB',
+        value: Number(r.klb ?? 0),
+        unit: 'kejadian',
+        icon: ShieldAlert,
+        iconBg: '#fdecec',
+        iconColor: '#d93025',
+        extraNote: 'Verifikasi KLB',
+        ...buildSeriesTrend(klbSeries, r.chg?.klb),
+      },
+      {
+        id: 'skdr-kematian',
+        label: 'Kematian & CFR',
+        value: Number(r.kematian ?? 0),
+        unit: 'kasus',
+        icon: CheckCircle2,
+        iconBg: '#f1f2f3',
+        iconColor: '#4a4f53',
+        extraNote: `CFR ${Number(r.cfr ?? 0).toFixed(2)}%`,
+        ...buildSeriesTrend(kematianSeries, r.chg?.kematian),
+      },
+    ]
+  }, [
+    mode,
+    year,
+    selectedProvCode,
+    selectedProvMeta?.name,
+    pieKpis,
+    prevPieKpis,
+    spasialData,
+    skdrWilayahRows.length,
+    skdrSource,
+  ])
+
   return (
     <div className="space-y-5" data-testid="dashboard-pemetaan-risiko-view">
-      {/* 1. Filter Dinamis Pemetaan Risiko — SATUSEHAT Design System */}
+      {/* 1. Compact & Collapsible Filter Dinamis Pemetaan Risiko — SATUSEHAT Design System */}
       <TtdkCard
         variant="bordered"
         rounded="md"
-        size="sm"
+        size="md"
         className="bg-white"
-        bodyStyle={{ padding: '16px 20px' }}
+        headerBorder={filterOpen}
         data-testid="risiko-filter-card"
-      >
-        <div className="space-y-4">
-          {/* Mode Switcher + Toolbar Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4e5e7] pb-3.5">
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
-                  <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-                <span className="text-[13px] font-bold text-[#141313]">Lapisan Pemetaan:</span>
+        title={
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+              <Filter className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+                  Filter Pemetaan Risiko
+                </TtdkText>
+                <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                  {mode === 'pie' ? 'Risiko PIE (Kemenkes)' : 'Surveilans Spasial SKDR'} · {year}
+                </TtdkBadge>
+                {!filterOpen && (
+                  <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                    {activeScopeLabel}
+                  </TtdkBadge>
+                )}
               </div>
-              <div role="radiogroup" aria-label="Mode Pemetaan Risiko" className="flex flex-wrap items-center gap-4">
-                <TtdkRadio
-                  name="risiko-mode"
-                  size="sm"
-                  label="Risiko PIE (Kemenkes)"
-                  checked={mode === 'pie'}
-                  onChange={(c: boolean) => {
-                    if (c) setMode('pie')
-                  }}
-                />
-                <TtdkRadio
-                  name="risiko-mode"
-                  size="sm"
-                  label="Surveilans Spasial SKDR (IBS & EBS)"
-                  checked={mode === 'skdr'}
-                  onChange={(c: boolean) => {
-                    if (c) setMode('skdr')
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <TtdkButton
-                type="button"
-                variant="neutral"
-                appearance="outline"
-                size="sm"
-                rounded="md"
-                onClick={handleResetFilters}
-                data-testid="risiko-reset-btn"
-                iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
-              >
-                Reset
-              </TtdkButton>
-              <TtdkButton
-                type="button"
-                variant="neutral"
-                appearance="outline"
-                size="sm"
-                rounded="md"
-                loading={isLoading}
-                onClick={() => (mode === 'pie' ? loadPieData(year) : loadSpasialData())}
-                iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-              >
-                Muat Ulang
-              </TtdkButton>
-              <TtdkButton
-                type="button"
-                variant="primary"
-                appearance="soft"
-                size="sm"
-                rounded="md"
-                onClick={handleExportCsv}
-                iconLeft={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
-              >
-                CSV
-              </TtdkButton>
-              <TtdkButton
-                type="button"
-                variant="primary"
-                appearance="soft"
-                size="sm"
-                rounded="md"
-                onClick={handleExportXls}
-                iconLeft={<FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />}
-              >
-                XLS
-              </TtdkButton>
+              <p className="truncate text-xs font-normal text-[#62686f]">
+                Pemetaan dinamis tingkat risiko Penyakit Infeksi Emerging (PIE) &amp; spasial SKDR per provinsi dan kab/kota
+              </p>
             </div>
           </div>
+        }
+        extra={
+          <TtdkButton
+            type="button"
+            variant="neutral"
+            appearance="outline"
+            size="sm"
+            rounded="md"
+            onClick={() => setFilterOpen((v) => !v)}
+            data-testid="risiko-filter-toggle"
+            iconLeft={
+              filterOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )
+            }
+          >
+            {filterOpen ? 'Sembunyikan Filter' : 'Buka Filter'}
+          </TtdkButton>
+        }
+      >
+        {filterOpen ? (
+          <div className="space-y-3.5">
+            {/* Compact Primary Filter Row (4 Core Inputs: Lapisan, Provinsi, Penyakit/Sumber, Tahun) */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {/* Lapisan Pemetaan */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Lapisan Pemetaan
+                </label>
+                <div
+                  role="radiogroup"
+                  aria-label="Mode Pemetaan Risiko"
+                  className="flex min-h-[38px] flex-wrap items-center gap-3 rounded-lg border border-[#e4e5e7] bg-white px-3 py-1.5"
+                >
+                  <TtdkRadio
+                    name="risiko-mode"
+                    size="sm"
+                    label="Risiko PIE"
+                    checked={mode === 'pie'}
+                    onChange={(c: boolean) => {
+                      if (c) setMode('pie')
+                    }}
+                  />
+                  <TtdkRadio
+                    name="risiko-mode"
+                    size="sm"
+                    label="Spasial SKDR"
+                    checked={mode === 'skdr'}
+                    onChange={(c: boolean) => {
+                      if (c) setMode('skdr')
+                    }}
+                  />
+                </div>
+              </div>
 
-          {/* Dynamic Filter Dropdowns */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {/* Provinsi (Dynamic!) */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">
-                Provinsi
-              </label>
-              <TtdkSelectbox
-                searchable
-                clearable={!scope?.province_code}
-                disabled={Boolean(scope?.province_code)}
-                size="sm"
-                rounded="md"
-                block
-                placeholder="Semua Provinsi (Nasional)"
-                searchPlaceholder="Cari provinsi..."
-                aria-label="Pilih Provinsi"
-                options={provinceSelectOptions}
-                value={selectedProvCode}
-                onChange={(v: any) => handleSelectProvince(String(v || ''))}
-              />
-            </div>
+              {/* Provinsi (Dynamic!) */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Provinsi
+                </label>
+                <TtdkSelectbox
+                  searchable
+                  clearable={!scope?.province_code}
+                  disabled={Boolean(scope?.province_code)}
+                  size="sm"
+                  rounded="md"
+                  block
+                  placeholder="Semua Provinsi (Nasional)"
+                  searchPlaceholder="Cari provinsi..."
+                  aria-label="Pilih Provinsi"
+                  options={provinceSelectOptions}
+                  value={selectedProvCode}
+                  onChange={(v: any) => handleSelectProvince(String(v || ''))}
+                />
+              </div>
 
-            {/* Kab/Kota (Cascading from Provinsi!) */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">
-                Kab/Kota
-              </label>
-              <TtdkSelectbox
-                searchable
-                clearable={!lockedKabCode}
-                disabled={Boolean(lockedKabCode) || !selectedProvCode}
-                size="sm"
-                rounded="md"
-                block
-                placeholder={selectedProvCode ? 'Semua Kab/Kota' : 'Pilih Provinsi dahulu'}
-                searchPlaceholder="Cari kab/kota..."
-                aria-label="Pilih Kab/Kota"
-                options={kabSelectOptions}
-                value={selectedKabCode}
-                onChange={(v: any) => handleSelectKabkota(String(v || ''))}
-              />
-            </div>
-
-            {mode === 'pie' ? (
-              <>
+              {/* Penyakit PIE OR Sumber Data SKDR */}
+              {mode === 'pie' ? (
                 <div className="space-y-1">
                   <label className="block text-[12px] font-semibold text-[#141313]">
                     Penyakit Emerging (PIE)
@@ -1350,29 +1584,7 @@ export default function DashboardPemetaanRisikoView() {
                     onChange={(v: any) => setPieDisease((v as PieDiseaseOption) || 'all')}
                   />
                 </div>
-
-                <div className="space-y-1">
-                  <label className="block text-[12px] font-semibold text-[#141313]">
-                    Tingkat Risiko
-                  </label>
-                  <TtdkSelectbox
-                    size="sm"
-                    rounded="md"
-                    block
-                    aria-label="Tingkat Risiko"
-                    options={[
-                      { value: '', label: 'Semua Tingkat Risiko' },
-                      { value: 'Tinggi', label: 'Risiko Tinggi' },
-                      { value: 'Sedang', label: 'Risiko Sedang' },
-                      { value: 'Rendah', label: 'Risiko Rendah' },
-                    ]}
-                    value={pieRiskLevel}
-                    onChange={(v: any) => setPieRiskLevel((v as PieRiskFilter) || '')}
-                  />
-                </div>
-              </>
-            ) : (
-              <>
+              ) : (
                 <div className="space-y-1">
                   <label className="block text-[12px] font-semibold text-[#141313]">
                     Sumber Data SKDR
@@ -1391,77 +1603,213 @@ export default function DashboardPemetaanRisikoView() {
                     onChange={(v: any) => setSkdrSource((v as SkdrSourceFilter) || 'semua')}
                   />
                 </div>
+              )}
 
+              {/* Tahun */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Tahun
+                </label>
+                <TtdkSelectbox
+                  size="sm"
+                  rounded="md"
+                  block
+                  aria-label="Tahun Pemetaan"
+                  options={PIE_YEARS.map((y) => ({ value: String(y), label: String(y) }))}
+                  value={String(year)}
+                  onChange={(v: any) => setYear(Number(v) || 2026)}
+                />
+              </div>
+            </div>
+
+            {/* Expandable Advanced Filter Section */}
+            {showMoreFilters && (
+              <div
+                className="grid grid-cols-1 gap-3 rounded-xl border border-[#e4e5e7] bg-[#f9fafb] p-3.5 sm:grid-cols-2"
+                data-testid="risiko-advanced-filters"
+              >
+                {/* Kab/Kota (Cascading from Provinsi!) */}
                 <div className="space-y-1">
                   <label className="block text-[12px] font-semibold text-[#141313]">
-                    Indikator Peta
+                    Kab/Kota
                   </label>
                   <TtdkSelectbox
+                    searchable
+                    clearable={!lockedKabCode}
+                    disabled={Boolean(lockedKabCode) || !selectedProvCode}
                     size="sm"
                     rounded="md"
                     block
-                    aria-label="Indikator Peta SKDR"
-                    options={[
-                      { value: 'kasus', label: 'Jumlah Kasus' },
-                      { value: 'alert', label: 'Alert / Sinyal' },
-                      { value: 'klb', label: 'KLB' },
-                      { value: 'kematian', label: 'Kematian' },
-                      { value: 'cfr', label: 'CFR (%)' },
-                    ]}
-                    value={skdrIndicator}
-                    onChange={(v: any) => setSkdrIndicator((v as SkdrIndicator) || 'kasus')}
+                    placeholder={selectedProvCode ? 'Semua Kab/Kota' : 'Pilih Provinsi dahulu'}
+                    searchPlaceholder="Cari kab/kota..."
+                    aria-label="Pilih Kab/Kota"
+                    options={kabSelectOptions}
+                    value={selectedKabCode}
+                    onChange={(v: any) => handleSelectKabkota(String(v || ''))}
                   />
                 </div>
-              </>
+
+                {mode === 'pie' ? (
+                  <div className="space-y-1">
+                    <label className="block text-[12px] font-semibold text-[#141313]">
+                      Tingkat Risiko
+                    </label>
+                    <TtdkSelectbox
+                      size="sm"
+                      rounded="md"
+                      block
+                      aria-label="Tingkat Risiko"
+                      options={[
+                        { value: '', label: 'Semua Tingkat Risiko' },
+                        { value: 'Tinggi', label: 'Risiko Tinggi' },
+                        { value: 'Sedang', label: 'Risiko Sedang' },
+                        { value: 'Rendah', label: 'Risiko Rendah' },
+                      ]}
+                      value={pieRiskLevel}
+                      onChange={(v: any) => setPieRiskLevel((v as PieRiskFilter) || '')}
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <label className="block text-[12px] font-semibold text-[#141313]">
+                      Indikator Peta
+                    </label>
+                    <TtdkSelectbox
+                      size="sm"
+                      rounded="md"
+                      block
+                      aria-label="Indikator Peta SKDR"
+                      options={[
+                        { value: 'kasus', label: 'Jumlah Kasus' },
+                        { value: 'alert', label: 'Alert / Sinyal' },
+                        { value: 'klb', label: 'KLB' },
+                        { value: 'kematian', label: 'Kematian' },
+                        { value: 'cfr', label: 'CFR (%)' },
+                      ]}
+                      value={skdrIndicator}
+                      onChange={(v: any) => setSkdrIndicator((v as SkdrIndicator) || 'kasus')}
+                    />
+                  </div>
+                )}
+              </div>
             )}
 
-            {/* Tahun */}
-            <div className="space-y-1">
-              <label className="block text-[12px] font-semibold text-[#141313]">
-                Tahun
-              </label>
-              <TtdkSelectbox
-                size="sm"
-                rounded="md"
-                block
-                aria-label="Tahun Pemetaan"
-                options={PIE_YEARS.map((y) => ({ value: String(y), label: String(y) }))}
-                value={String(year)}
-                onChange={(v: any) => setYear(Number(v) || 2026)}
-              />
+            {/* Action Toolbar + Active Scope Pills */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#eef0f2] pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkButton
+                  type="button"
+                  variant="neutral"
+                  appearance="outline"
+                  size="sm"
+                  rounded="md"
+                  loading={isLoading}
+                  onClick={() => (mode === 'pie' ? loadPieData(year) : loadSpasialData())}
+                  iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  Muat Ulang
+                </TtdkButton>
+                <TtdkButton
+                  type="button"
+                  variant="neutral"
+                  appearance="outline"
+                  size="sm"
+                  rounded="md"
+                  onClick={handleResetFilters}
+                  data-testid="risiko-reset-btn"
+                  iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  Reset
+                </TtdkButton>
+                <TtdkButton
+                  type="button"
+                  variant="primary"
+                  appearance="soft"
+                  size="sm"
+                  rounded="md"
+                  onClick={handleExportCsv}
+                  iconLeft={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  CSV
+                </TtdkButton>
+                <TtdkButton
+                  type="button"
+                  variant="primary"
+                  appearance="soft"
+                  size="sm"
+                  rounded="md"
+                  onClick={handleExportXls}
+                  iconLeft={<FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  XLS
+                </TtdkButton>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFilters((v) => !v)}
+                  data-testid="risiko-more-filters-toggle"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0d6b67] transition hover:bg-[#e1fbfa]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {showMoreFilters ? 'Sembunyikan Filter Lanjutan' : 'Tampilkan Filter Lanjutan'}
+                  </span>
+                  {activeAdvancedCount > 0 && (
+                    <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#0d6b67] px-1 text-[10px] font-bold text-white">
+                      {activeAdvancedCount}
+                    </span>
+                  )}
+                  {showMoreFilters ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full" dot>
+                  Cakupan Peta: {activeScopeLabel}
+                </TtdkBadge>
+                {selectedProvCode && !scope?.province_code && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProvince('')}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#d6eeee] bg-[#f4fbfa] px-2.5 py-0.5 text-[11px] font-semibold text-[#0d6b67] transition hover:bg-[#e1fbfa]"
+                  >
+                    Provinsi: {selectedProvMeta?.name}
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+                {selectedKabCode && !lockedKabCode && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectKabkota('')}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#e4e5e7] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#141313] transition hover:bg-[#f7f8f9]"
+                  >
+                    Kab/Kota: {kabOptionsForProv.find((k) => k.code === selectedKabCode)?.name}
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-
-          {/* Active Scope Pills */}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full" dot>
-              Cakupan Peta: {activeScopeLabel}
-            </TtdkBadge>
-            <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
-              Tahun {year}
-            </TtdkBadge>
-            {selectedProvCode && !scope?.province_code && (
-              <button
-                type="button"
-                onClick={() => handleSelectProvince('')}
-                className="inline-flex items-center gap-1 rounded-full border border-[#d6eeee] bg-[#f4fbfa] px-2.5 py-0.5 text-[11px] font-semibold text-[#0d6b67] transition hover:bg-[#e1fbfa]"
-              >
-                Provinsi: {selectedProvMeta?.name}
-                <X className="h-3 w-3" aria-hidden="true" />
-              </button>
-            )}
-            {selectedKabCode && !lockedKabCode && (
-              <button
-                type="button"
-                onClick={() => handleSelectKabkota('')}
-                className="inline-flex items-center gap-1 rounded-full border border-[#e4e5e7] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#141313] transition hover:bg-[#f7f8f9]"
-              >
-                Kab/Kota: {kabOptionsForProv.find((k) => k.code === selectedKabCode)?.name}
-                <X className="h-3 w-3" aria-hidden="true" />
-              </button>
-            )}
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#62686f]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-[#141313]">Filter aktif:</span>
+              <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                {mode === 'pie' ? 'Risiko PIE' : `SKDR (${skdrSource.toUpperCase()})`}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                Tahun {year}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                {activeScopeLabel}
+              </TtdkBadge>
+            </div>
           </div>
-        </div>
+        )}
       </TtdkCard>
 
       {activeErr && (
@@ -1470,147 +1818,35 @@ export default function DashboardPemetaanRisikoView() {
         </TtdkAlert>
       )}
 
-      {/* 2. KPI Cards Row (5 cards dynamically scoped to active Province/Kab-Kota) */}
-      <section aria-label="Ringkasan KPI Pemetaan Risiko" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5" data-testid="risiko-kpi-cards">
-        {mode === 'pie' ? (
-          <>
-            <RiskKpiCard
-              label="Cakupan Wilayah"
-              value={selectedProvCode ? pieKpis.totalKab : pieKpis.provCount}
-              unit={selectedProvCode ? 'kab/kota' : 'provinsi'}
-              detail={selectedProvCode ? `Terdata di ${selectedProvMeta?.name || 'Provinsi'}` : `${fmtId(pieKpis.totalKab)} kab/kota terdata`}
-              badgeText={selectedProvCode ? 'Kab/Kota' : 'Nasional'}
-              badgeVariant="primary"
-              icon={MapPin}
-              iconBg="#e1fbfa"
-              iconColor="#0d6b67"
-              loading={pieLoading}
+      {/* 2. KPI Cards Row (5 SATUSEHAT Trend KPI Cards with Sparklines & Period Comparison) */}
+      <section aria-label="Ringkasan KPI Pemetaan Risiko" className="space-y-3" data-testid="risiko-kpi-cards">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+              {mode === 'pie'
+                ? 'Ringkasan Indikator Risiko PIE'
+                : 'Ringkasan Indikator Surveilans Spasial SKDR'}
+            </TtdkText>
+            <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+              Tahun {year}
+            </TtdkBadge>
+          </div>
+          <span className="text-xs text-[#62686f]">
+            Cakupan: <strong className="font-semibold text-[#141313]">{activeScopeLabel}</strong> ·
+            Perbandingan tren terhadap periode sebelumnya
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {riskTrendKpiCards.map((item) => (
+            <TrendKpiCard
+              key={item.id}
+              item={item}
+              loading={mode === 'pie' ? pieLoading && !pieData : spasialLoading && !spasialData}
+              idPrefix="risiko-kpi"
             />
-            <RiskKpiCard
-              label="Risiko Tinggi"
-              value={pieKpis.tinggi}
-              unit="kab/kota"
-              detail={
-                pieKpis.totalKab > 0
-                  ? `${((pieKpis.tinggi / pieKpis.totalKab) * 100).toFixed(1)}% dari wilayah terdata`
-                  : '0% wilayah terdata'
-              }
-              badgeText="Prioritas"
-              badgeVariant="danger"
-              icon={AlertOctagon}
-              iconBg="#fdecec"
-              iconColor="#d93025"
-              loading={pieLoading}
-            />
-            <RiskKpiCard
-              label="Risiko Sedang"
-              value={pieKpis.sedang}
-              unit="kab/kota"
-              detail={
-                pieKpis.totalKab > 0
-                  ? `${((pieKpis.sedang / pieKpis.totalKab) * 100).toFixed(1)}% memerlukan kewaspadaan`
-                  : '0% wilayah terdata'
-              }
-              badgeText="Waspada"
-              badgeVariant="warning"
-              icon={AlertTriangle}
-              iconBg="#fff3e0"
-              iconColor="#d97706"
-              loading={pieLoading}
-            />
-            <RiskKpiCard
-              label="Risiko Rendah"
-              value={pieKpis.rendah}
-              unit="kab/kota"
-              detail={
-                pieKpis.totalKab > 0
-                  ? `${((pieKpis.rendah / pieKpis.totalKab) * 100).toFixed(1)}% terkendali`
-                  : '0% wilayah terdata'
-              }
-              badgeText="Terkendali"
-              badgeVariant="success"
-              icon={ShieldCheck}
-              iconBg="#e6f7f0"
-              iconColor="#047b5d"
-              loading={pieLoading}
-            />
-            <RiskKpiCard
-              label="Total Penilaian PIE"
-              value={pieKpis.totalRecords}
-              unit="penilaian"
-              detail={`5 penyakit PIE · Tahun ${year}`}
-              badgeText="Kemenkes"
-              badgeVariant="info"
-              icon={Layers}
-              iconBg="#ebf3ff"
-              iconColor="#1e81e8"
-              loading={pieLoading}
-            />
-          </>
-        ) : (
-          <>
-            <RiskKpiCard
-              label="Wilayah Terpantau"
-              value={skdrWilayahRows.length}
-              unit={selectedProvCode ? 'kab/kota' : 'provinsi'}
-              detail={`${fmtId(spasialData?.ringkasan?.unit)} unit pelapor aktif`}
-              badgeText={selectedProvCode ? 'Kab/Kota' : 'Provinsi'}
-              badgeVariant="primary"
-              icon={Building2}
-              iconBg="#e1fbfa"
-              iconColor="#0d6b67"
-              loading={spasialLoading}
-            />
-            <RiskKpiCard
-              label="Total Kasus"
-              value={spasialData?.ringkasan?.kasus ?? 0}
-              unit="kasus"
-              detail={`${fmtId(spasialData?.ringkasan?.laporan)} laporan terkirim`}
-              badgeText={skdrSource.toUpperCase()}
-              badgeVariant="info"
-              icon={Activity}
-              iconBg="#ebf3ff"
-              iconColor="#1e81e8"
-              loading={spasialLoading}
-            />
-            <RiskKpiCard
-              label="Alert / Sinyal"
-              value={spasialData?.ringkasan?.alert ?? 0}
-              unit="sinyal"
-              detail="Peringatan dini melampaui ambang"
-              badgeText="Alert"
-              badgeVariant="warning"
-              icon={AlertTriangle}
-              iconBg="#fff3e0"
-              iconColor="#d97706"
-              loading={spasialLoading}
-            />
-            <RiskKpiCard
-              label="KLB"
-              value={spasialData?.ringkasan?.klb ?? 0}
-              unit="kejadian"
-              detail="Alert berstatus KLB pada rentang"
-              badgeText="KLB"
-              badgeVariant="danger"
-              icon={ShieldAlert}
-              iconBg="#fdecec"
-              iconColor="#d93025"
-              loading={spasialLoading}
-            />
-            <RiskKpiCard
-              label="Kematian & CFR"
-              value={spasialData?.ringkasan?.kematian ?? 0}
-              unit="kasus"
-              detail={`CFR ${Number(spasialData?.ringkasan?.cfr ?? 0).toFixed(2)}%`}
-              badgeText="Fatalitas"
-              badgeVariant="neutral"
-              icon={CheckCircle2}
-              iconBg="#f1f2f3"
-              iconColor="#4a4f53"
-              loading={spasialLoading}
-            />
-          </>
-        )}
+          ))}
+        </div>
       </section>
 
       {/* 3. Interactive Map (Full Width) + Dynamic Region Risk Detail Panel */}
