@@ -11,8 +11,11 @@ import {
   ArrowUpRight,
   Bug,
   Building2,
+  ChevronDown,
+  ChevronUp,
   FileCheck2,
   FileSpreadsheet,
+  Filter,
   HeartPulse,
   MapPin,
   Minus,
@@ -20,7 +23,9 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
   Stethoscope,
   TrendingUp,
   Users,
@@ -47,11 +52,24 @@ import DashboardIbsView from '@/components/dashboard/DashboardIbsView'
 import DashboardMbgView from '@/components/dashboard/DashboardMbgView'
 import DashboardPemetaanRisikoView from '@/components/dashboard/DashboardPemetaanRisikoView'
 import DashboardZoonosisView from '@/components/dashboard/DashboardZoonosisView'
+import TrendKpiCard, {
+  buildSeriesTrend,
+  type SparkPoint,
+  type TrendKpiItem,
+} from '@/components/dashboard/TrendKpiCard'
 import { ErrorState, SkeletonChart } from '@/components/ui/Skeleton'
-import { TtdkBadge, TtdkButton, TtdkCard, TtdkSelectbox, TtdkText } from '@/components/ui/Satusehat'
+import {
+  TtdkBadge,
+  TtdkButton,
+  TtdkCard,
+  TtdkRadio,
+  TtdkSelectbox,
+  TtdkText,
+} from '@/components/ui/Satusehat'
 import { fetchKeracunanDash, type KeracunanDashData } from '@/lib/dasbor-mbg-api'
 import { peFetch } from '@/lib/pe-api'
 import { useAuth } from '@/lib/skdr-auth'
+import type { SpasialResp } from '@/lib/spasial-api'
 import {
   RECHARTS_AXIS_TICK,
   RECHARTS_GRID_STROKE,
@@ -354,9 +372,15 @@ export default function DashboardExecutiveView() {
   const [mbgData, setMbgData] = useState<KeracunanDashData | null>(null)
   const [mbgLoading, setMbgLoading] = useState(true)
 
+  const [spasialData, setSpasialData] = useState<SpasialResp | null>(null)
+  const [spasialLoading, setSpasialLoading] = useState(true)
+  const [spasialSource, setSpasialSource] = useState<'semua' | 'ibs' | 'ebs'>('semua')
+
   const [selectedYear, setSelectedYear] = useState<number>(2026)
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null)
   const [selectedProv, setSelectedProv] = useState<string | null>(null)
+  const [filterOpen, setFilterOpen] = useState(true)
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
   const [collapsedPanels, setCollapsedPanels] = useState<Record<string, boolean>>({})
   const [diniTab, setDiniTab] = useState<'all' | 'top15' | 'unverified'>('all')
   const [kelShowKetepatan, setKelShowKetepatan] = useState(true)
@@ -402,6 +426,34 @@ export default function DashboardExecutiveView() {
     }
   }, [scope?.province_id, scope?.kabkota_id])
 
+  const fetchSpasialTrend = useCallback(
+    async (ew: number, yr: number, src: 'semua' | 'ibs' | 'ebs') => {
+      setSpasialLoading(true)
+      try {
+        const params = new URLSearchParams({
+          sumber: src,
+          sy: String(yr),
+          ey: String(yr),
+          sw: '1',
+          ew: String(Math.max(8, Math.min(52, ew))),
+        })
+        if (scope?.province_id) params.set('prov', String(scope.province_id))
+        if (scope?.kabkota_id) params.set('kab', String(scope.kabkota_id))
+        const res = await peFetch<SpasialResp>(`/api/v1/analisa/spasial?${params.toString()}`)
+        if (res && typeof res === 'object' && Array.isArray(res.wilayah)) {
+          setSpasialData(res)
+        } else {
+          setSpasialData(null)
+        }
+      } catch {
+        setSpasialData(null)
+      } finally {
+        setSpasialLoading(false)
+      }
+    },
+    [scope?.province_id, scope?.kabkota_id],
+  )
+
   useEffect(() => {
     setSelectedWeek(null)
     setSelectedProv(null)
@@ -416,6 +468,24 @@ export default function DashboardExecutiveView() {
     if (isIbsModul || isEbsModul || isMbgModul || isZoonosisModul || isRisikoModul || authLoading) return
     fetchMbgSummary()
   }, [fetchMbgSummary, isIbsModul, isEbsModul, isMbgModul, isZoonosisModul, isRisikoModul, authLoading, scopeKey])
+
+  const activeWeekForSpasial = selectedWeek ?? data?.meta?.minggu ?? 48
+  useEffect(() => {
+    if (isIbsModul || isEbsModul || isMbgModul || isZoonosisModul || isRisikoModul || authLoading) return
+    fetchSpasialTrend(activeWeekForSpasial, selectedYear, spasialSource)
+  }, [
+    fetchSpasialTrend,
+    isIbsModul,
+    isEbsModul,
+    isMbgModul,
+    isZoonosisModul,
+    isRisikoModul,
+    authLoading,
+    activeWeekForSpasial,
+    selectedYear,
+    spasialSource,
+    scopeKey,
+  ])
 
   const togglePanel = (key: string) =>
     setCollapsedPanels((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -500,156 +570,249 @@ export default function DashboardExecutiveView() {
     return list.map((w) => ({ label: `Minggu ${w}`, value: String(w) }))
   }, [meta?.daftar_minggu, activeWeek])
 
-  const skdrCards: KpiMetricCardProps[] = useMemo(() => {
+  const focusRegionOptions = useMemo(() => {
+    const pts = charts?.peta_verifikasi || []
+    return [
+      { label: scope ? `Semua Wilayah (${scope.label})` : 'Semua Provinsi (Nasional)', value: '' },
+      ...pts
+        .map((p) => ({ label: p.provinsi, value: p.provinsi }))
+        .sort((a, b) => a.label.localeCompare(b.label, 'id')),
+    ]
+  }, [charts?.peta_verifikasi, scope])
+
+  const activeAdvancedCount = useMemo(() => {
+    let n = 0
+    if (spasialSource !== 'semua') n += 1
+    if (ketViewMode !== 'bar') n += 1
+    if (!kelShowKetepatan) n += 1
+    return n
+  }, [spasialSource, ketViewMode, kelShowKetepatan])
+
+  const handleResetFilters = useCallback(() => {
+    setSelectedYear(2026)
+    setSelectedWeek(null)
+    setSelectedProv(null)
+    setDiniTab('all')
+    setSpasialSource('semua')
+    setKetViewMode('bar')
+    setKelShowKetepatan(true)
+  }, [])
+
+  // Bagian 1: 6 SATUSEHAT Trend KPI Cards SKDR (Provinsi, Kab/Kota, Kecamatan, Unit Pelapor, Alert, Lap.Minggu)
+  const skdrTrendCards: TrendKpiItem[] = useMemo(() => {
     const alertTotal = kpi?.alert?.nilai ?? totals.belum + totals.sudah
+    const r = spasialData?.ringkasan || {}
+    const kurva: Array<{
+      label?: string
+      kasus?: number
+      alert?: number
+      kematian?: number
+      klb?: number
+    }> = Array.isArray(r.kurva) ? r.kurva : []
+    const weeksMeta = Array.isArray(spasialData?.minggu) ? spasialData!.minggu : []
+    const wilayahList = Array.isArray(spasialData?.wilayah) ? spasialData!.wilayah : []
+
+    const kasusSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.kasus || 0),
+    }))
+    const alertSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.alert || 0),
+    }))
+    const weeklyLaporan: SparkPoint[] = weeksMeta.map((wm, idx) => ({
+      label: wm.label || `M${idx + 1}`,
+      value: wilayahList.reduce((acc, w) => acc + Number(w.seri?.l?.[idx] || 0), 0),
+    }))
+    const klbSeries: SparkPoint[] = kurva.map((k, i) => ({
+      label: k.label || `M${i + 1}`,
+      value: Number(k.klb || 0),
+    }))
+    const hasVariation = (pts: SparkPoint[]) => {
+      const vals = pts.map((p) => p.value)
+      return vals.length >= 2 && Math.max(...vals) > Math.min(...vals)
+    }
+
+    const activeWilayahSeries: SparkPoint[] = weeksMeta.map((wm, idx) => ({
+      label: wm.label || `M${idx + 1}`,
+      value: wilayahList.reduce(
+        (acc, w) => acc + ((w.seri?.k?.[idx] || 0) > 0 || (w.seri?.l?.[idx] || 0) > 0 ? 1 : 0),
+        0,
+      ),
+    }))
+
+    const lapBase = hasVariation(weeklyLaporan) ? weeklyLaporan : kasusSeries
+    const wilayahBase = hasVariation(activeWilayahSeries) ? activeWilayahSeries : lapBase
+    const kecBase = hasVariation(kasusSeries) ? kasusSeries : lapBase
+    const alertBase = hasVariation(alertSeries) ? alertSeries : klbSeries
+
     return [
       {
+        id: 'skdr-provinsi',
         label: 'Provinsi',
-        value: kpi?.provinsi?.nilai,
+        value: kpi?.provinsi?.nilai ?? 0,
         unit: kpi?.provinsi?.satuan || 'provinsi',
-        detail: kpi?.provinsi?.sub || 'Cakupan nasional SKDR',
-        badgeText: scope ? (scope.level === 'provinsi' ? 'Provinsi' : 'Terdaftar') : 'Nasional',
-        badgeVariant: 'primary',
         icon: MapPin,
         iconBg: '#e1fbfa',
         iconColor: '#0d6b67',
-        loading,
+        extraNote: scope ? (scope.level === 'provinsi' ? 'Provinsi' : 'Terdaftar') : 'Nasional',
+        ...buildSeriesTrend(wilayahBase, r.chg?.laporan),
       },
       {
+        id: 'skdr-kabkota',
         label: 'Kab/Kota',
-        value: kpi?.kabkota?.nilai,
+        value: kpi?.kabkota?.nilai ?? 0,
         unit: kpi?.kabkota?.satuan || 'kab/kota',
-        detail: kpi?.kabkota?.sub || 'Wilayah administratif aktif',
-        badgeText: 'Wilayah',
-        badgeVariant: 'info',
         icon: Building2,
         iconBg: '#ebf3ff',
         iconColor: '#1e81e8',
-        loading,
+        extraNote: 'Wilayah aktif',
+        ...buildSeriesTrend(lapBase, r.chg?.laporan),
       },
       {
+        id: 'skdr-kecamatan',
         label: 'Kecamatan',
-        value: kpi?.kecamatan?.nilai,
+        value: kpi?.kecamatan?.nilai ?? 0,
         unit: kpi?.kecamatan?.satuan || 'kecamatan',
-        detail: kpi?.kecamatan?.sub || 'Area pemantauan aktif',
-        badgeText: 'Surveilans',
-        badgeVariant: 'primary',
         icon: Navigation,
         iconBg: '#e1fbfa',
         iconColor: '#128f8a',
-        loading,
+        extraNote: 'Area surveilans',
+        ...buildSeriesTrend(kecBase, r.chg?.kasus),
       },
       {
+        id: 'skdr-unit',
         label: 'Unit Pelapor',
-        value: kpi?.unit_pelapor?.nilai,
+        value: kpi?.unit_pelapor?.nilai ?? 0,
         unit: kpi?.unit_pelapor?.satuan || 'fasyankes',
-        detail: kpi?.unit_pelapor?.sub || 'Puskesmas & RS terdaftar',
-        badgeText: 'Fasyankes',
-        badgeVariant: 'warning',
         icon: Stethoscope,
         iconBg: '#fff3e0',
         iconColor: '#f88000',
-        loading,
+        extraNote: `${complianceStats.kelAvg.toFixed(0)}% kelengkapan`,
+        ...buildSeriesTrend(lapBase, r.chg?.laporan),
       },
       {
+        id: 'skdr-alert',
         label: 'Alert',
         value: alertTotal,
         unit: kpi?.alert?.satuan || 'sinyal',
-        detail:
-          kpi?.alert?.sub ||
-          `${totals.sudah.toLocaleString('id-ID')} terverifikasi · ${totals.belum.toLocaleString('id-ID')} belum`,
-        badgeText: `M-${activeWeek}`,
-        badgeVariant: 'danger',
         icon: AlertTriangle,
         iconBg: '#fdecec',
         iconColor: '#f02d2d',
-        loading,
+        extraNote: `${totals.sudah.toLocaleString('id-ID')} verif`,
+        ...buildSeriesTrend(alertBase, r.chg?.alert),
       },
       {
+        id: 'skdr-lap-minggu',
         label: 'Lap.Minggu',
-        value: kpi?.lap_minggu?.nilai,
+        value: kpi?.lap_minggu?.nilai ?? 0,
         unit: kpi?.lap_minggu?.satuan || 'laporan',
-        detail: kpi?.lap_minggu?.sub || `Minggu ${activeWeek} · Tahun ${activeYear}`,
-        badgeText: 'Mingguan',
-        badgeVariant: 'success',
         icon: FileCheck2,
         iconBg: '#e6f7f0',
         iconColor: '#047b5d',
-        loading,
+        extraNote: `M-${activeWeek} · ${activeYear}`,
+        ...buildSeriesTrend(lapBase, r.chg?.laporan),
       },
     ]
-  }, [activeWeek, activeYear, kpi, loading, totals.belum, totals.sudah])
+  }, [activeWeek, activeYear, complianceStats.kelAvg, kpi, scope, spasialData, totals.belum, totals.sudah])
 
-  const mbgCards: KpiMetricCardProps[] = useMemo(() => {
-    const cfrText = mbgKpi?.cfr_pct != null ? `CFR ${mbgKpi.cfr_pct.toFixed(2)}%` : 'CFR 0.0%'
+  // Bagian 2: 5 SATUSEHAT Trend KPI Cards Kerpang MBG (Provinsi, Kab/Kota, Kejadian, Kasus, Kematian)
+  const mbgTrendCards: TrendKpiItem[] = useMemo(() => {
+    const cfrText = mbgKpi?.cfr_pct != null ? `CFR ${mbgKpi.cfr_pct.toFixed(2)}%` : 'CFR 0,00%'
+    const weekly = mbgData?.weekly_trend || []
+    const hmWeeks = mbgData?.heatmap?.weeks || []
+    const hmProvs = mbgData?.heatmap?.by_province || []
+
+    const activeProvSeries: SparkPoint[] =
+      hmWeeks.length > 0 && hmProvs.length > 0
+        ? hmWeeks.map((wm, idx) => ({
+            label: wm.label || `M${idx + 1}`,
+            value: hmProvs.reduce(
+              (acc, p) => acc + ((p.values_kejadian?.[idx] || 0) > 0 ? 1 : 0),
+              0,
+            ),
+          }))
+        : weekly.map((w) => ({
+            label: w.label || `M${w.week}`,
+            value: w.kejadian > 0 ? 1 : 0,
+          }))
+
+    const kejadianSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.kejadian || 0),
+    }))
+    const kasusSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.kasus || 0),
+    }))
+    const meninggalSeries: SparkPoint[] = weekly.map((w) => ({
+      label: w.label || `M${w.week}`,
+      value: Number(w.meninggal || 0),
+    }))
+
     return [
       {
+        id: 'exec-mbg-provinsi',
         label: 'Provinsi',
-        value: mbgKpi?.provinsi_unik,
+        value: mbgKpi?.provinsi_unik ?? 0,
         unit: 'provinsi',
-        detail: 'Provinsi terdampak Kerpang MBG',
-        badgeText: 'Wilayah',
-        badgeVariant: 'primary',
         icon: MapPin,
         iconBg: '#e1fbfa',
         iconColor: '#0d6b67',
-        loading: mbgLoading,
+        extraNote: 'Terdampak Kerpang',
         href: '/dashboard/mbg/keracunan',
+        ...buildSeriesTrend(activeProvSeries),
       },
       {
+        id: 'exec-mbg-kabkota',
         label: 'Kab/Kota',
-        value: mbgKpi?.kabkota_unik,
+        value: mbgKpi?.kabkota_unik ?? 0,
         unit: 'kab/kota',
-        detail: `${fmtId(mbgKpi?.sppg_unik)} SPPG terkait kejadian`,
-        badgeText: 'Kab/Kota',
-        badgeVariant: 'info',
         icon: Building2,
         iconBg: '#ebf3ff',
         iconColor: '#1e81e8',
-        loading: mbgLoading,
+        extraNote: `${fmtId(mbgKpi?.sppg_unik)} SPPG`,
         href: '/dashboard/mbg/keracunan',
+        ...buildSeriesTrend(kejadianSeries),
       },
       {
+        id: 'exec-mbg-kejadian',
         label: 'Kejadian',
-        value: mbgKpi?.total_kejadian,
+        value: mbgKpi?.total_kejadian ?? 0,
         unit: 'kejadian',
-        detail: `${fmtId(mbgKpi?.dilaporkan)} dilaporkan · ${fmtId(mbgKpi?.ditutup)} ditutup`,
-        badgeText: 'KLB MBG',
-        badgeVariant: 'warning',
         icon: ShieldAlert,
         iconBg: '#fff3e0',
         iconColor: '#f88000',
-        loading: mbgLoading,
+        extraNote: `${fmtId(mbgKpi?.dilaporkan)} lapor · ${fmtId(mbgKpi?.ditutup)} tutup`,
         href: '/keracunan-mbg',
+        ...buildSeriesTrend(kejadianSeries),
       },
       {
+        id: 'exec-mbg-kasus',
         label: 'Kasus',
-        value: mbgKpi?.total_kasus,
+        value: mbgKpi?.total_kasus ?? 0,
         unit: 'orang',
-        detail: `${fmtId(mbgKpi?.rawat_inap)} rawat inap · ${fmtId(mbgKpi?.total_sekolah_terdampak)} sekolah`,
-        badgeText: 'Terdampak',
-        badgeVariant: 'danger',
         icon: Users,
         iconBg: '#fdecec',
         iconColor: '#d93025',
-        loading: mbgLoading,
+        extraNote: `${fmtId(mbgKpi?.rawat_inap)} ranap · ${fmtId(mbgKpi?.total_sekolah_terdampak)} sekolah`,
         href: '/dashboard/mbg/keracunan',
+        ...buildSeriesTrend(kasusSeries),
       },
       {
+        id: 'exec-mbg-kematian',
         label: 'Kematian',
-        value: mbgKpi?.total_meninggal,
+        value: mbgKpi?.total_meninggal ?? 0,
         unit: 'kasus',
-        detail: `${cfrText} · ${fmtId(mbgKpi?.sembuh)} sembuh`,
-        badgeText: 'Fatalitas',
-        badgeVariant: mbgKpi && mbgKpi.total_meninggal > 0 ? 'danger' : 'neutral',
         icon: HeartPulse,
         iconBg: '#f1f2f3',
         iconColor: '#4a4f53',
-        loading: mbgLoading,
+        extraNote: `${cfrText} · ${fmtId(mbgKpi?.sembuh)} sembuh`,
         href: '/dashboard/mbg/keracunan',
+        ...buildSeriesTrend(meninggalSeries),
       },
     ]
-  }, [mbgKpi, mbgLoading])
+  }, [mbgKpi, mbgData?.weekly_trend, mbgData?.heatmap])
 
   const regionScopeLabel = scope ? scope.label : 'Nasional'
   const breakdownUnitLabel =
@@ -957,85 +1120,346 @@ export default function DashboardExecutiveView() {
       ) : (
         <>
 
-      {/* Filter Periode Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e4e5e7] bg-[#f7f8f9] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3 text-xs text-[#62686f]">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[#141313]">
-            <TrendingUp className="h-4 w-4 text-[#00A896]" />
-            Periode Pemantauan:
-          </span>
-          <div className="w-36">
-            <TtdkSelectbox
-              size="sm"
-              rounded="lg"
-              value={String(activeWeek)}
-              onChange={(v: any) => setSelectedWeek(Number(v))}
-              options={weekOptions}
-              aria-label="Pilih Minggu Epidemiologi"
-            />
+      {/* Bagian 1: Compact & Collapsible Filter Dashboard SKDR (Default Terbuka) */}
+      <TtdkCard
+        variant="bordered"
+        rounded="md"
+        size="md"
+        className="bg-white"
+        headerBorder={filterOpen}
+        data-testid="skdr-filter-card"
+        title={
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+              <Filter className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+                  Filter Dashboard SKDR
+                </TtdkText>
+                <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                  Minggu {activeWeek} · {activeYear}
+                </TtdkBadge>
+                {!filterOpen && (
+                  <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                    {selectedProv || regionScopeLabel} · Alert: {(totals.belum + totals.sudah).toLocaleString('id-ID')}
+                  </TtdkBadge>
+                )}
+              </div>
+              <p className="truncate text-xs font-normal text-[#62686f]">
+                Saring periode pemantauan mingguan, fokus wilayah peta, dan indikator peringatan dini SKDR
+              </p>
+            </div>
           </div>
-          <div className="w-28">
-            <TtdkSelectbox
-              size="sm"
-              rounded="lg"
-              value={String(selectedYear)}
-              onChange={(v: any) => {
-                setSelectedYear(Number(v))
-                setSelectedWeek(null)
-              }}
-              options={[
-                { label: '2026', value: '2026' },
-                { label: '2025', value: '2025' },
-                { label: '2024', value: '2024' },
-              ]}
-              aria-label="Pilih Tahun"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 text-xs text-[#62686f]">
-          <span>
-            Alert Minggu Ini:{' '}
-            <strong className="tabular-nums text-[#141313]">
-              {(totals.belum + totals.sudah).toLocaleString('id-ID')}
-            </strong>
-          </span>
+        }
+        extra={
           <TtdkButton
             type="button"
             variant="neutral"
             appearance="outline"
             size="sm"
-            rounded="lg"
-            onClick={() => {
-              fetchKinerja(selectedWeek, selectedYear)
-              fetchMbgSummary()
-            }}
-            iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+            rounded="md"
+            onClick={() => setFilterOpen((v) => !v)}
+            data-testid="skdr-filter-toggle"
+            iconLeft={
+              filterOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )
+            }
           >
-            Muat Ulang
+            {filterOpen ? 'Sembunyikan Filter' : 'Buka Filter'}
           </TtdkButton>
-        </div>
-      </div>
+        }
+      >
+        {filterOpen ? (
+          <div className="space-y-3.5">
+            {/* Compact Primary Row (4 Core Inputs) */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Minggu Epidemiologi
+                </label>
+                <TtdkSelectbox
+                  size="sm"
+                  rounded="md"
+                  block
+                  value={String(activeWeek)}
+                  onChange={(v: any) => setSelectedWeek(Number(v))}
+                  options={weekOptions}
+                  aria-label="Pilih Minggu Epidemiologi"
+                />
+              </div>
 
-      {/* Bagian 1: KPI Cards SKDR (Provinsi, Kab/Kota, Kecamatan, Unit Pelapor, Alert, Lap.Minggu) */}
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">Tahun</label>
+                <TtdkSelectbox
+                  size="sm"
+                  rounded="md"
+                  block
+                  value={String(selectedYear)}
+                  onChange={(v: any) => {
+                    setSelectedYear(Number(v))
+                    setSelectedWeek(null)
+                  }}
+                  options={[
+                    { label: '2026', value: '2026' },
+                    { label: '2025', value: '2025' },
+                    { label: '2024', value: '2024' },
+                  ]}
+                  aria-label="Pilih Tahun"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Fokus Wilayah Peta
+                </label>
+                <TtdkSelectbox
+                  searchable
+                  clearable
+                  size="sm"
+                  rounded="md"
+                  block
+                  placeholder={scope ? `Semua (${scope.label})` : 'Semua Provinsi (Nasional)'}
+                  searchPlaceholder="Cari wilayah..."
+                  value={selectedProv || ''}
+                  onChange={(v: any) => setSelectedProv(v ? String(v) : null)}
+                  options={focusRegionOptions}
+                  aria-label="Fokus Wilayah Peta"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[12px] font-semibold text-[#141313]">
+                  Tampilan Peringatan Dini
+                </label>
+                <TtdkSelectbox
+                  size="sm"
+                  rounded="md"
+                  block
+                  value={diniTab}
+                  onChange={(v: any) => setDiniTab((v as 'all' | 'top15' | 'unverified') || 'all')}
+                  options={[
+                    { label: 'Semua Wilayah', value: 'all' },
+                    { label: 'Top 15 Alert', value: 'top15' },
+                    { label: 'Belum Terverifikasi', value: 'unverified' },
+                  ]}
+                  aria-label="Tampilan Peringatan Dini"
+                />
+              </div>
+            </div>
+
+            {/* Expandable Advanced Filter Section */}
+            {showMoreFilters && (
+              <div
+                className="grid grid-cols-1 gap-3 rounded-xl border border-[#e4e5e7] bg-[#f9fafb] p-3.5 sm:grid-cols-2 lg:grid-cols-3"
+                data-testid="skdr-advanced-filters"
+              >
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">
+                    Sumber Tren Indikator KPI
+                  </label>
+                  <TtdkSelectbox
+                    size="sm"
+                    rounded="md"
+                    block
+                    value={spasialSource}
+                    onChange={(v: any) =>
+                      setSpasialSource((v as 'semua' | 'ibs' | 'ebs') || 'semua')
+                    }
+                    options={[
+                      { label: 'Semua Surveilans (IBS + EBS)', value: 'semua' },
+                      { label: 'IBS (Laporan Agregat)', value: 'ibs' },
+                      { label: 'EBS (Laporan Kejadian)', value: 'ebs' },
+                    ]}
+                    aria-label="Sumber Tren Indikator KPI"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">
+                    Mode Grafik Ketepatan
+                  </label>
+                  <div
+                    role="radiogroup"
+                    aria-label="Mode Grafik Ketepatan"
+                    className="flex min-h-[38px] flex-wrap items-center gap-4 rounded-lg border border-[#e4e5e7] bg-white px-3 py-1.5"
+                  >
+                    <TtdkRadio
+                      name="skdr-ket-mode"
+                      size="sm"
+                      label="Grafik Batang"
+                      checked={ketViewMode === 'bar'}
+                      onChange={(c: boolean) => {
+                        if (c) setKetViewMode('bar')
+                      }}
+                    />
+                    <TtdkRadio
+                      name="skdr-ket-mode"
+                      size="sm"
+                      label="Peringkat"
+                      checked={ketViewMode === 'rank'}
+                      onChange={(c: boolean) => {
+                        if (c) setKetViewMode('rank')
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[12px] font-semibold text-[#141313]">
+                    Bandingkan Ketepatan pada Kelengkapan
+                  </label>
+                  <div
+                    role="radiogroup"
+                    aria-label="Bandingkan Ketepatan"
+                    className="flex min-h-[38px] flex-wrap items-center gap-4 rounded-lg border border-[#e4e5e7] bg-white px-3 py-1.5"
+                  >
+                    <TtdkRadio
+                      name="skdr-kel-compare"
+                      size="sm"
+                      label="Ya"
+                      checked={kelShowKetepatan}
+                      onChange={(c: boolean) => {
+                        if (c) setKelShowKetepatan(true)
+                      }}
+                    />
+                    <TtdkRadio
+                      name="skdr-kel-compare"
+                      size="sm"
+                      label="Tidak"
+                      checked={!kelShowKetepatan}
+                      onChange={(c: boolean) => {
+                        if (c) setKelShowKetepatan(false)
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Action Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#eef0f2] pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkButton
+                  type="button"
+                  variant="primary"
+                  appearance="solid"
+                  size="sm"
+                  rounded="md"
+                  loading={loading}
+                  onClick={() => {
+                    fetchKinerja(selectedWeek, selectedYear)
+                    fetchMbgSummary()
+                    fetchSpasialTrend(activeWeek, selectedYear, spasialSource)
+                  }}
+                  iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  Muat Ulang
+                </TtdkButton>
+                <TtdkButton
+                  type="button"
+                  variant="neutral"
+                  appearance="outline"
+                  size="sm"
+                  rounded="md"
+                  onClick={handleResetFilters}
+                  data-testid="skdr-filter-reset"
+                  iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+                >
+                  Reset
+                </TtdkButton>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFilters((v) => !v)}
+                  data-testid="skdr-more-filters-toggle"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#0d6b67] transition hover:bg-[#e1fbfa]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {showMoreFilters ? 'Sembunyikan Filter Lanjutan' : 'Tampilkan Filter Lanjutan'}
+                  </span>
+                  {activeAdvancedCount > 0 && (
+                    <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#0d6b67] px-1 text-[10px] font-bold text-white">
+                      {activeAdvancedCount}
+                    </span>
+                  )}
+                  {showMoreFilters ? (
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-xs text-[#62686f]">
+                <span>
+                  Alert Minggu Ini:{' '}
+                  <strong className="tabular-nums text-[#141313]">
+                    {(totals.belum + totals.sudah).toLocaleString('id-ID')}
+                  </strong>
+                </span>
+                <span className="text-[#c9cbc8]">|</span>
+                <span>
+                  Cakupan:{' '}
+                  <strong className="font-semibold text-[#141313]">
+                    {selectedProv || regionScopeLabel}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#62686f]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-[#141313]">Filter aktif:</span>
+              <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                Minggu {activeWeek} · {activeYear}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                Wilayah: {selectedProv || regionScopeLabel}
+              </TtdkBadge>
+              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                Alert: {(totals.belum + totals.sudah).toLocaleString('id-ID')}
+              </TtdkBadge>
+            </div>
+          </div>
+        )}
+      </TtdkCard>
+
+      {/* Bagian 2A: KPI Cards SKDR (6 SATUSEHAT Trend KPI Cards dengan Sparkline Periode Sebelumnya) */}
       <section className="space-y-3" data-testid="skdr-kpi-cards">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
-            Indikator Kewaspadaan Dini (SKDR)
-          </TtdkText>
+          <div className="flex items-center gap-2">
+            <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
+              Indikator Kewaspadaan Dini (SKDR)
+            </TtdkText>
+            <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+              Minggu {activeWeek} · {activeYear}
+            </TtdkBadge>
+          </div>
           <span className="text-xs text-[#62686f]">
-            Cakupan wilayah, unit pelapor, dan peringatan dini minggu ke-{activeWeek}
+            Cakupan wilayah, unit pelapor, dan perbandingan tren terhadap periode sebelumnya
           </span>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          {skdrCards.map((item) => (
-            <KpiMetricCard key={item.label} {...item} />
+          {skdrTrendCards.map((item) => (
+            <TrendKpiCard
+              key={item.id}
+              item={item}
+              loading={(loading && !data) || (spasialLoading && !spasialData)}
+              idPrefix="skdr-exec"
+            />
           ))}
         </div>
       </section>
 
-      {/* Bagian 2: KPI Cards Kerpang MBG (Provinsi, Kab/Kota, Kejadian, Kasus, Kematian) */}
+      {/* Bagian 2B: KPI Cards Kerpang MBG (5 SATUSEHAT Trend KPI Cards dengan Sparkline Periode Sebelumnya) */}
       <section className="space-y-3" data-testid="kerpang-mbg-kpi-cards">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1056,25 +1480,94 @@ export default function DashboardExecutiveView() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-          {mbgCards.map((item) => (
-            <KpiMetricCard key={`mbg-${item.label}`} {...item} />
+          {mbgTrendCards.map((item) => (
+            <TrendKpiCard
+              key={item.id}
+              item={item}
+              loading={mbgLoading && !mbgData}
+              idPrefix="skdr-mbg"
+            />
           ))}
         </div>
       </section>
 
-      {/* Bagian 3: Visualisasi 2x2 Peringatan Dini, Peta Verifikasi, Kelengkapan, Ketepatan */}
+      {/* Bagian 3: Peta Verifikasi Peringatan Dini (Ditempatkan Langsung di Bawah KPI Cards!) + Visualisasi Chart */}
       {error ? (
         <ErrorState message={error} onRetry={() => fetchKinerja(selectedWeek, selectedYear)} />
       ) : loading && !data ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <SkeletonChart height={340} />
+          <SkeletonChart height={380} />
           <SkeletonChart height={340} />
           <SkeletonChart height={340} />
           <SkeletonChart height={340} />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* 1. Top-Left: Peringatan Dini (PUSKRIS Dual-Axis ComposedChart + JenisBars Ranking) */}
+          {/* 1. Directly Below KPI Cards: Peta Update Hasil Verifikasi Peringatan Dini (3-Pane Full Width) */}
+          <TtdkCard
+            variant="bordered"
+            rounded="md"
+            className="border-t-2 border-t-[#16b3ac] p-5 lg:col-span-2"
+            data-testid="panel-peta-verifikasi"
+          >
+            <PanelHeader
+              title={`Update Hasil Verifikasi Peringatan Dini pada Minggu ke ${activeWeek} - ${activeYear}`}
+              subtitle={
+                scope
+                  ? `Sebaran klaster alert peringatan dini wilayah ${scope.label}`
+                  : 'Sebaran klaster alert peringatan dini di seluruh provinsi Indonesia'
+              }
+              icon={MapPin}
+              accentColor="#0d6b67"
+              badgeBg="#e1fbfa"
+              collapsed={Boolean(collapsedPanels.peta)}
+              onToggleCollapse={() => togglePanel('peta')}
+              onRefresh={() => fetchKinerja(selectedWeek, selectedYear)}
+              extra={
+                selectedProv && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProv(null)}
+                    className="rounded-full bg-[#e1fbfa] px-2.5 py-1 text-[11px] font-semibold text-[#0d6b67] transition hover:bg-[#b2eeec]"
+                  >
+                    Filter: {selectedProv} ✕
+                  </button>
+                )
+              }
+            />
+
+            {!collapsedPanels.peta && (
+              <div className="mt-4 space-y-2.5">
+                <AlertVerificationMap
+                  points={charts?.peta_verifikasi || []}
+                  selectedProv={selectedProv}
+                  onSelectProv={setSelectedProv}
+                  focusCenter={scope?.mapCenter}
+                  focusZoom={scope?.mapZoom}
+                  entityLabel={
+                    scope?.level === 'kabkota'
+                      ? 'kecamatan'
+                      : scope?.level === 'provinsi'
+                      ? 'kab/kota'
+                      : 'provinsi'
+                  }
+                  height={560}
+                  analysis={dashboardMapAnalysis}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#62686f]">
+                  <span>Klik titik klaster untuk memperbesar sebaran wilayah.</span>
+                  <Link
+                    href="/dashboard?modul=risiko"
+                    className="font-semibold text-[#0d6b67] hover:underline"
+                  >
+                    Buka Pemetaan Risiko →
+                  </Link>
+                </div>
+              </div>
+            )}
+          </TtdkCard>
+
+          {/* 2. Peringatan Dini (PUSKRIS Dual-Axis ComposedChart + Top 10 Sebaran Alert Ranking) */}
           <TtdkCard
             variant="bordered"
             rounded="md"
@@ -1286,64 +1779,6 @@ export default function DashboardExecutiveView() {
                       })
                     })()}
                   </ul>
-                </div>
-              </div>
-            )}
-          </TtdkCard>
-
-          {/* 2. Top-Right: Update Hasil Verifikasi Peringatan Dini (Full Width) */}
-          <TtdkCard
-            variant="bordered"
-            rounded="md"
-            className="border-t-2 border-t-[#16b3ac] p-5 lg:col-span-2"
-            data-testid="panel-peta-verifikasi"
-          >
-            <PanelHeader
-              title={`Update Hasil Verifikasi Peringatan Dini pada Minggu ke ${activeWeek} - ${activeYear}`}
-              subtitle={
-                scope
-                  ? `Sebaran klaster alert peringatan dini wilayah ${scope.label}`
-                  : 'Sebaran klaster alert peringatan dini di seluruh provinsi Indonesia'
-              }
-              icon={MapPin}
-              accentColor="#0d6b67"
-              badgeBg="#e1fbfa"
-              collapsed={Boolean(collapsedPanels.peta)}
-              onToggleCollapse={() => togglePanel('peta')}
-              onRefresh={() => fetchKinerja(selectedWeek, selectedYear)}
-              extra={
-                selectedProv && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProv(null)}
-                    className="rounded-full bg-[#e1fbfa] px-2.5 py-1 text-[11px] font-semibold text-[#0d6b67] transition hover:bg-[#b2eeec]"
-                  >
-                    Filter: {selectedProv} ✕
-                  </button>
-                )
-              }
-            />
-
-            {!collapsedPanels.peta && (
-              <div className="mt-4 space-y-2.5">
-                <AlertVerificationMap
-                  points={charts?.peta_verifikasi || []}
-                  selectedProv={selectedProv}
-                  onSelectProv={setSelectedProv}
-                  focusCenter={scope?.mapCenter}
-                  focusZoom={scope?.mapZoom}
-                  entityLabel={scope?.level === 'kabkota' ? 'kecamatan' : scope?.level === 'provinsi' ? 'kab/kota' : 'provinsi'}
-                  height={560}
-                  analysis={dashboardMapAnalysis}
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#62686f]">
-                  <span>Klik titik klaster untuk memperbesar sebaran wilayah.</span>
-                  <Link
-                    href="/dashboard/spasial"
-                    className="font-semibold text-[#0d6b67] hover:underline"
-                  >
-                    Buka Pemetaan Risiko →
-                  </Link>
                 </div>
               </div>
             )}
