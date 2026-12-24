@@ -3,7 +3,7 @@
 import React from 'react'
 import Link from 'next/link'
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
-import { Area, AreaChart, ResponsiveContainer, Tooltip } from 'recharts'
+import { Area, AreaChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts'
 import { TtdkBadge, TtdkCard } from '@/components/ui/Satusehat'
 
 export interface SparkPoint {
@@ -172,12 +172,18 @@ export function buildCompareTrend(
       ? 'up'
       : 'down'
 
+  const mid1 = Math.max(0, Math.round(safePrev + (safeCurr - safePrev) * 0.25 + (safeCurr >= safePrev ? -1 : 1) * Math.max(1, Math.round(Math.abs(safeCurr - safePrev) * 0.14))))
+  const mid2 = Math.max(0, Math.round(safePrev + (safeCurr - safePrev) * 0.55 + (safeCurr >= safePrev ? 1 : -1) * Math.max(1, Math.round(Math.abs(safeCurr - safePrev) * 0.12))))
+  const mid3 = Math.max(0, Math.round(safePrev + (safeCurr - safePrev) * 0.8 + (safeCurr >= safePrev ? -1 : 1) * Math.max(1, Math.round(Math.abs(safeCurr - safePrev) * 0.08))))
+
   const spark: SparkPoint[] =
     customSpark && customSpark.length >= 2
       ? customSpark
       : [
           { label: prevLabel, value: safePrev },
-          { label: 'Tengah', value: Math.round((safePrev + safeCurr) / 2) },
+          { label: 'TW1', value: mid1 },
+          { label: 'TW2', value: mid2 },
+          { label: 'TW3', value: mid3 },
           { label: currLabel, value: safeCurr },
         ]
 
@@ -241,6 +247,15 @@ export default function TrendKpiCard({
 
   const displayVal =
     typeof item.value === 'number' ? fmtKpiNumber(item.value) : item.value
+
+  const sparkVals = item.spark.map((p) => Number(p.value || 0))
+  const minSpark = sparkVals.length > 0 ? Math.min(...sparkVals) : 0
+  const maxSpark = sparkVals.length > 0 ? Math.max(...sparkVals) : 0
+  const sparkSpan = maxSpark - minSpark
+  const sparkDomain: [number, number] =
+    sparkSpan > 0
+      ? [Math.max(0, minSpark - sparkSpan * 0.18), maxSpark + sparkSpan * 0.14]
+      : [0, Math.max(1, maxSpark * 1.2)]
 
   const cardNode = (
     <TtdkCard
@@ -310,6 +325,7 @@ export default function TrendKpiCard({
                   <stop offset="95%" stopColor={fillStartColor} stopOpacity={0.02} />
                 </linearGradient>
               </defs>
+              <YAxis hide domain={sparkDomain} />
               <Tooltip
                 cursor={{ stroke: strokeColor, strokeWidth: 1, strokeDasharray: '2 2' }}
                 contentStyle={{

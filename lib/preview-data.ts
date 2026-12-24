@@ -754,8 +754,69 @@ export function getPreviewMbgKeracunanPayload(
       },
       lab_sampel: [],
       sppg_incidents: [],
-      heatmap: { weeks: [], by_province: [] },
-      map: { level: reqProvId ? ('kab' as const) : ('prov' as const), parent: reqProvId, regions: [], points: [] },
+      heatmap: {
+        weeks: weekly_trend.slice(-12).map((w) => ({
+          year: w.year,
+          week: w.week,
+          start: w.week_start,
+          label: `M${String(w.week).padStart(2, '0')}/${String(w.year).slice(-2)}`,
+        })),
+        by_province: provSeedFiltered.slice(0, 12).map((p, pIdx) => {
+          const wSlice = weekly_trend.slice(-12)
+          const valsKej = wSlice.map((_, wIdx) => {
+            const activeThreshold = (pIdx + wIdx * 3) % 5
+            const mult = wIdx >= wSlice.length - 4 ? 1.18 : 0.88
+            return activeThreshold === 0 ? 0 : Math.max(1, Math.round((p.kejadian / Math.max(4, wSlice.length)) * mult))
+          })
+          const valsKas = valsKej.map((v) => v * Math.max(8, Math.round(p.kasus / Math.max(1, p.kejadian))))
+          return {
+            id: p.id,
+            name: p.name,
+            values_kejadian: valsKej,
+            values_kasus: valsKas,
+            total_kejadian: p.kejadian,
+            total_kasus: p.kasus,
+            total_meninggal: p.meninggal,
+          }
+        }),
+      },
+      map: {
+        level: reqProvId ? ('kab' as const) : ('prov' as const),
+        parent: reqProvId,
+        regions: reqProvId
+          ? kabRows.map((k, idx) => {
+              const dki = DKI_KABKOTA_META.find((d) => d.id === k.id)
+              const pSeed = PREVIEW_MBG_PROV_SEED.find((p) => p.id === reqProvId)
+              return {
+                key: String(k.id ?? idx + 1),
+                name: k.name,
+                geo: dki?.code || `${pSeed?.code || '31'}${String(idx + 1).padStart(2, '0')}`,
+                sppg_unik: Math.max(1, Math.round(k.kejadian * 0.7)),
+                kejadian: k.kejadian,
+                kasus: k.kasus,
+                meninggal: k.meninggal,
+                terpapar: k.terpapar,
+                lab_hasil: Math.round(k.kejadian * 0.6),
+                ditutup: Math.round(k.kejadian * 0.2),
+              }
+            })
+          : provSeedFiltered.map((p) => {
+              const row = provRows.find((r) => r.id === p.id)
+              return {
+                key: String(p.id),
+                name: p.name,
+                geo: p.code,
+                sppg_unik: Math.max(1, Math.round((row?.kejadian || p.kejadian) * 0.65)),
+                kejadian: row?.kejadian ?? p.kejadian,
+                kasus: row?.kasus ?? p.kasus,
+                meninggal: row?.meninggal ?? p.meninggal,
+                terpapar: row?.terpapar ?? Math.round(p.kasus * 3.1),
+                lab_hasil: Math.round((row?.kejadian ?? p.kejadian) * 0.6),
+                ditutup: Math.round((row?.kejadian ?? p.kejadian) * 0.18),
+              }
+            }),
+        points: [],
+      },
       recent_incidents: [],
       filter_options: {
         provinces: allProvincesOpts,
@@ -793,6 +854,30 @@ export function getPreviewMbgGiziPayload(
     ? Math.max(1, getPreviewKabkota(String(reqProvId)).length)
     : 195
 
+  const giziWeeks = Array.from({ length: 12 }, (_, idx) => {
+    const w = 37 + idx
+    const y = Number(to.slice(0, 4)) || 2026
+    // Kunjungan & Rekomendasikan (laik) trend upward; Tidak Direkomendasikan trends downward (improvement)
+    const waveUp = 0.78 + idx * 0.032 + Math.sin((idx + 1) * 0.85) * 0.11
+    const waveDown = 1.18 - idx * 0.03 + Math.cos((idx + 2) * 0.75) * 0.1
+    const wkKunj = Math.max(1, Math.round((totalKunjungan / 12) * waveUp))
+    const wkBaik = Math.min(wkKunj, Math.max(0, Math.round((rekap12Baik / 12) * (waveUp * 1.04))))
+    const wkBelum = Math.max(0, Math.round((rekap12BelumBaik / 12) * waveDown))
+    const wkStart = `${y}-${String(Math.min(12, Math.floor((w - 1) / 4) + 1)).padStart(2, '0')}-${String(1 + ((w - 1) % 4) * 7).padStart(2, '0')}`
+    return {
+      year: y,
+      week: w,
+      week_start: wkStart,
+      label: `M${String(w).padStart(2, '0')}/${String(y).slice(-2)}`,
+      kunjungan: wkKunj,
+      dikirim: Math.round(wkKunj * 0.94),
+      draf: Math.max(0, wkKunj - Math.round(wkKunj * 0.94)),
+      rekap12_baik: wkBaik,
+      rekap12_belum_baik: wkBelum,
+      avg_skor: Number((74 + idx * 0.5 + (idx % 3) * 0.6).toFixed(1)),
+    }
+  })
+
   return {
     success: true,
     preview_mode: true,
@@ -826,14 +911,75 @@ export function getPreviewMbgGiziPayload(
         avg_penjamah: 8.4,
       },
       f2_sop: [],
-      weekly_trend: [],
+      weekly_trend: giziWeeks,
       daily_series: [],
       temuan: [],
       skor_distribusi: [],
       sppg_form: [],
-      heatmap: { weeks: [], by_province: [], by_form: [] },
+      heatmap: {
+        weeks: giziWeeks.map((w) => ({
+          year: w.year,
+          week: w.week,
+          start: w.week_start,
+          label: w.label,
+        })),
+        by_province: provList.slice(0, 14).map((p, pIdx) => ({
+          id: p.id,
+          name: p.name,
+          values_kunjungan: giziWeeks.map((_, wIdx) =>
+            (pIdx + wIdx) % 4 === 0 && wIdx < 6
+              ? 0
+              : Math.max(1, Math.round((p.slhsPemeriksaan / 12) * (0.85 + wIdx * 0.03))),
+          ),
+          values_belum_baik: giziWeeks.map((_, wIdx) =>
+            Math.max(0, Math.round(((p.slhsPemeriksaan - p.slhsBaik) / 12) * (1.1 - wIdx * 0.03))),
+          ),
+          total_kunjungan: Math.max(1, Math.round(p.slhsPemeriksaan * kabScale * ratio)),
+          rekap12_baik: Math.max(0, Math.round(p.slhsBaik * kabScale * ratio)),
+          rekap12_belum_baik: Math.max(0, Math.round((p.slhsPemeriksaan - p.slhsBaik) * kabScale * ratio)),
+        })),
+        by_form: [],
+      },
       sppg_summary: [],
-      map: { level: reqProvId ? ('kab' as const) : ('prov' as const), parent: reqProvId, regions: [], points: [] },
+      map: {
+        level: reqProvId ? ('kab' as const) : ('prov' as const),
+        parent: reqProvId,
+        regions: reqProvId
+          ? getPreviewKabkota(String(reqProvId)).map((k, idx) => {
+              const dki = DKI_KABKOTA_META.find((d) => d.id === k.id)
+              const pSeed = PREVIEW_MBG_PROV_SEED.find((p) => p.id === reqProvId)
+              const share = Math.max(0.12, 0.34 - idx * 0.04)
+              const kunj = Math.max(1, Math.round(totalKunjungan * share))
+              const baik = Math.min(kunj, Math.round(kunj * 0.6))
+              return {
+                key: String(k.id),
+                name: k.name,
+                geo: dki?.code || `${pSeed?.code || '31'}${String(idx + 1).padStart(2, '0')}`,
+                sppg_unik: Math.max(1, Math.round(kunj * 0.42)),
+                kunjungan: kunj,
+                dikirim: Math.round(kunj * 0.94),
+                rekap12_baik: baik,
+                rekap12_belum_baik: Math.max(0, kunj - baik),
+                avg_skor: 78.4,
+              }
+            })
+          : provList.map((p) => {
+              const kunj = Math.max(1, Math.round(p.slhsPemeriksaan * ratio))
+              const baik = Math.min(kunj, Math.round(p.slhsBaik * ratio))
+              return {
+                key: String(p.id),
+                name: p.name,
+                geo: p.code,
+                sppg_unik: Math.max(1, Math.round(kunj * 0.42)),
+                kunjungan: kunj,
+                dikirim: Math.round(kunj * 0.94),
+                rekap12_baik: baik,
+                rekap12_belum_baik: Math.max(0, kunj - baik),
+                avg_skor: 78.4,
+              }
+            }),
+        points: [],
+      },
       recent_kunjungan: [],
       filter_options: {
         provinces: (scope?.province_id
@@ -1972,12 +2118,115 @@ export function getPreviewAnalisaSpasial(
       : wilayah
   const activeList = filteredWilayah.length > 0 ? filteredWilayah : wilayah
 
-  const totKasus = activeList.reduce((a, w) => a + w.kasus, 0)
-  const totMgl = activeList.reduce((a, w) => a + w.kematian, 0)
-  const totLap = activeList.reduce((a, w) => a + w.laporan, 0)
-  const totAlert = activeList.reduce((a, w) => a + w.alert, 0)
-  const totKlb = activeList.reduce((a, w) => a + w.klb, 0)
-  const totUnit = activeList.reduce((a, w) => a + w.unit, 0)
+  // Build 12-week realistic surveillance curve for KPI sparklines & Map Dock Epidemic Curve
+  const spanCount = Math.max(8, Math.min(12, ey > sy ? 12 : Math.max(8, ew - sw + 1)))
+  const endWeek = Math.max(spanCount, Math.min(52, ew))
+  const startWeek = Math.max(1, endWeek - spanCount + 1)
+  const yrShort = String(ey).slice(-2)
+  const mingguMeta = Array.from({ length: spanCount }, (_, idx) => {
+    const wk = startWeek + idx
+    const monthNum = Math.min(12, Math.max(1, Math.ceil((wk * 12) / 52)))
+    const dayNum = Math.min(28, 1 + ((wk - 1) % 4) * 7)
+    return {
+      ws: `${ey}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`,
+      label: `M${String(wk).padStart(2, '0')}/${yrShort}`,
+    }
+  })
+
+  // Distinct deterministic wave profiles per metric (mix of rising green & declining red trends)
+  const seedShift =
+    (sumber === 'ebs' ? 1.3 : sumber === 'ibs' ? 0.5 : 0.9) +
+    (matchedProv ? matchedProv.id * 0.17 : 0) +
+    (ey % 5) * 0.25
+
+  const makeWeights = (slope: number, amp: number, phase: number) => {
+    const raw = mingguMeta.map((_, i) => {
+      const t = spanCount > 1 ? i / (spanCount - 1) : 1
+      const v = 1 + slope * (t - 0.45) + Math.sin(i * 0.85 + phase + seedShift) * amp + (i % 3 === 1 ? 0.04 : -0.02)
+      return Math.max(0.25, v)
+    })
+    const sum = raw.reduce((a, b) => a + b, 0) || 1
+    return raw.map((x) => x / sum)
+  }
+
+  const wKasus = makeWeights(sumber === 'ebs' ? 0.34 : 0.28, 0.12, 3.6) // rising trend (green)
+  const wAlert = makeWeights(sumber === 'ebs' ? 0.26 : -0.22, 0.13, sumber === 'ebs' ? 3.8 : 0.6) // EBS rises (green), IBS dips (red)
+  const wLap = makeWeights(0.26, 0.08, 3.9) // compliance laporan rises (green)
+  const wKlb = makeWeights(-0.28, 0.14, 0.8) // KLB controlled downward (red)
+  const wMgl = makeWeights(-0.24, 0.12, 1.2) // fatality declining (red)
+
+  const distribute = (total: number, weights: number[]) => {
+    if (total <= 0) return weights.map(() => 0)
+    return weights.map((wt) => Math.max(0, Math.round(total * wt)))
+  }
+
+  const wilayahWithSeri = wilayah.map((w, idx) => {
+    const phaseOff = (idx % 5) * 0.18
+    const kSeri = distribute(w.kasus, makeWeights(sumber === 'ebs' ? 0.26 : 0.22, 0.14, 0.4 + phaseOff))
+    const aSeri = distribute(w.alert, makeWeights(sumber === 'ebs' ? 0.16 : -0.13, 0.16, 1.2 + phaseOff))
+    const lSeri = distribute(w.laporan, makeWeights(0.15, 0.1, 2.1 + phaseOff))
+    const bSeri = distribute(w.klb, makeWeights(-0.24, 0.15, 0.9 + phaseOff))
+    const mSeri = distribute(w.kematian, makeWeights(-0.2, 0.14, 1.8 + phaseOff))
+    const mIni = kSeri[kSeri.length - 1] ?? w.minggu_ini
+    const mLalu = kSeri[kSeri.length - 2] ?? w.minggu_lalu
+    const chgW = mLalu > 0 ? Math.round(((mIni - mLalu) * 1000) / mLalu) / 10 : null
+    return {
+      ...w,
+      minggu_ini: mIni,
+      minggu_lalu: mLalu,
+      chg_minggu: chgW,
+      seri: {
+        k: kSeri,
+        m: mSeri,
+        l: lSeri,
+        a: aSeri,
+        b: bSeri,
+      },
+    }
+  })
+
+  const activeWithSeri =
+    matchedProv && rawKab
+      ? wilayahWithSeri.filter((w) => String(w.id) === rawKab || w.code === rawKab)
+      : wilayahWithSeri
+  const effectiveActive = activeWithSeri.length > 0 ? activeWithSeri : wilayahWithSeri
+
+  const totKasus = effectiveActive.reduce((a, w) => a + w.kasus, 0)
+  const totMgl = effectiveActive.reduce((a, w) => a + w.kematian, 0)
+  const totLap = effectiveActive.reduce((a, w) => a + w.laporan, 0)
+  const totAlert = effectiveActive.reduce((a, w) => a + w.alert, 0)
+  const totKlb = effectiveActive.reduce((a, w) => a + w.klb, 0)
+  const totUnit = effectiveActive.reduce((a, w) => a + w.unit, 0)
+
+  const kasusCurve = distribute(totKasus, wKasus)
+  const alertCurve = distribute(totAlert, wAlert)
+  const lapCurve = distribute(totLap, wLap)
+  const klbCurve = distribute(totKlb, wKlb)
+  const mglCurve = distribute(totMgl, wMgl)
+
+  const kurva = mingguMeta.map((m, idx) => ({
+    label: m.label,
+    kasus: kasusCurve[idx] || 0,
+    alert: alertCurve[idx] || 0,
+    klb: klbCurve[idx] || 0,
+    kematian: mglCurve[idx] || 0,
+  }))
+
+  const calcWindowChg = (arr: number[]) => {
+    const win = Math.min(4, Math.floor(arr.length / 2))
+    if (win < 1) return 0
+    const curr = arr.slice(-win).reduce((a, b) => a + b, 0)
+    const prev = arr.slice(-win * 2, -win).reduce((a, b) => a + b, 0)
+    if (prev <= 0) return curr > 0 ? 100 : 0
+    return Math.round(((curr - prev) * 1000) / prev) / 10
+  }
+
+  const ringMingguIni = kasusCurve[kasusCurve.length - 1] ?? 0
+  const ringMingguLalu = kasusCurve[kasusCurve.length - 2] ?? 0
+  const ringChgMinggu =
+    ringMingguLalu > 0
+      ? Math.round(((ringMingguIni - ringMingguLalu) * 1000) / ringMingguLalu) / 10
+      : 0
 
   return {
     success: true,
@@ -1991,10 +2240,10 @@ export function getPreviewAnalisaSpasial(
     prov: matchedProv?.id ?? null,
     kab: rawKab ? [Number(rawKab) || 0] : [],
     kec: null,
-    minggu: [],
-    seri: false,
-    minggu_ini: `M${ew}/${ey}`,
-    minggu_lalu: `M${Math.max(1, ew - 1)}/${ey}`,
+    minggu: mingguMeta,
+    seri: true,
+    minggu_ini: mingguMeta[mingguMeta.length - 1]?.label || `M${ew}/${ey}`,
+    minggu_lalu: mingguMeta[mingguMeta.length - 2]?.label || `M${Math.max(1, ew - 1)}/${ey}`,
     ringkasan: {
       kasus: totKasus,
       kematian: totMgl,
@@ -2005,8 +2254,19 @@ export function getPreviewAnalisaSpasial(
       unit: totUnit,
       unit_persis: Math.round(totUnit * 0.84),
       unit_perkiraan: Math.max(0, totUnit - Math.round(totUnit * 0.84)),
+      minggu_ini: ringMingguIni,
+      minggu_lalu: ringMingguLalu,
+      chg_minggu: ringChgMinggu,
+      chg: {
+        kasus: calcWindowChg(kasusCurve),
+        alert: calcWindowChg(alertCurve),
+        laporan: calcWindowChg(lapCurve),
+        klb: calcWindowChg(klbCurve),
+        kematian: calcWindowChg(mglCurve),
+      },
+      kurva,
     },
-    wilayah,
+    wilayah: wilayahWithSeri,
     titik: [],
     titik_kolom: [],
     titik_terpotong: false,
@@ -2014,8 +2274,9 @@ export function getPreviewAnalisaSpasial(
     kab_nama: {},
     interpretasi: [
       matchedProv
-        ? `Menampilkan pemetaan spasial tingkat Kab/Kota untuk ${matchedProv.name} (${wilayah.length} kab/kota) pada periode M${sw}/${sy}–M${ew}/${ey}.`
-        : `Menampilkan pemetaan spasial nasional (${wilayah.length} provinsi) pada periode M${sw}/${sy}–M${ew}/${ey}.`,
+        ? `Menampilkan pemetaan spasial tingkat Kab/Kota untuk ${matchedProv.name} (${wilayahWithSeri.length} kab/kota) pada periode M${sw}/${sy}–M${ew}/${ey}.`
+        : `Menampilkan pemetaan spasial nasional (${wilayahWithSeri.length} provinsi) pada periode M${sw}/${sy}–M${ew}/${ey}.`,
+      `Total ${totKasus.toLocaleString('id-ID')} kasus, ${totAlert.toLocaleString('id-ID')} alert/sinyal, ${totKlb.toLocaleString('id-ID')} KLB, dan ${totMgl.toLocaleString('id-ID')} kematian dari ${totLap.toLocaleString('id-ID')} laporan.`,
     ],
     ms: 12,
   }
