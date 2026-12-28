@@ -1074,7 +1074,7 @@ export default function DashboardExecutiveView() {
           </div>
         }
         actions={
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap lg:justify-end">
             {QUICK_MODULE_NAV.map((nav) => {
               const Icon = nav.icon
               const isHomeOverview =
@@ -1093,16 +1093,17 @@ export default function DashboardExecutiveView() {
                 ? nav.key === 'spasial'
                 : false
               return (
-                <Link key={nav.href} href={nav.href} className="inline-flex">
+                <Link key={nav.href} href={nav.href} className="inline-flex shrink-0 whitespace-nowrap">
                   <TtdkButton
                     type="button"
                     variant={isActive ? 'primary' : 'neutral'}
                     appearance={isActive ? 'solid' : 'outline'}
                     size="sm"
                     rounded="lg"
+                    className="whitespace-nowrap"
                     aria-pressed={isActive ? true : undefined}
                     data-testid={`module-btn-${nav.key}`}
-                    iconLeft={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}
+                    iconLeft={<Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                   >
                     {nav.label}
                   </TtdkButton>
