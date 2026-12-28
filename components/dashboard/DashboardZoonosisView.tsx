@@ -168,7 +168,7 @@ const SUMBER_OPTIONS = [
 ]
 
 const T3_OPTIONS = [
-  { label: 'Tgl PE (Penyelidikan Epidemiologi)', value: 'pe' },
+  { label: 'Tanggal PE (Penyelidikan Epidemiologi)', value: 'pe' },
   { label: 'Respon Pertama', value: 'respon_pertama' },
   { label: 'Hasil Laboratorium', value: 'lab' },
 ]
@@ -1825,8 +1825,8 @@ export default function DashboardZoonosisView() {
                       <TtdkTableHead>Penyakit / Jenis Kejadian</TtdkTableHead>
                       <TtdkTableHead className="text-right">Laporan</TtdkTableHead>
                       <TtdkTableHead className="text-right">Tautan EBS</TtdkTableHead>
-                      <TtdkTableHead className="text-right">Tgl Onset</TtdkTableHead>
-                      <TtdkTableHead className="text-right">Tgl PE</TtdkTableHead>
+                      <TtdkTableHead className="text-right">Tanggal Onset</TtdkTableHead>
+                      <TtdkTableHead className="text-right">Tanggal PE</TtdkTableHead>
                       <TtdkTableHead className="text-right">Status Akhir</TtdkTableHead>
                       <TtdkTableHead className="text-right">Diperiksa Lab</TtdkTableHead>
                       <TtdkTableHead className="text-right">Kelengkapan NIK</TtdkTableHead>
@@ -2173,7 +2173,7 @@ export default function DashboardZoonosisView() {
                   {card.mean != null && (
                     <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[#62686f]">
                       <Clock className="h-3 w-3" aria-hidden="true" />
-                      Rerata durasi: <strong className="tabular-nums text-[#141313]">{card.mean} hr</strong>
+                      Rerata durasi: <strong className="tabular-nums text-[#141313]">{card.mean} hari</strong>
                     </p>
                   )}
                 </TtdkCard>
@@ -2188,9 +2188,9 @@ export default function DashboardZoonosisView() {
                     <TtdkTableRow>
                       <TtdkTableHead>Penyakit</TtdkTableHead>
                       <TtdkTableHead className="text-right">Laporan EBS</TtdkTableHead>
-                      <TtdkTableHead className="text-right">Deteksi ≤7 hr</TtdkTableHead>
-                      <TtdkTableHead className="text-right">Notifikasi ≤1 hr</TtdkTableHead>
-                      <TtdkTableHead className="text-right">Respon ≤7 hr</TtdkTableHead>
+                      <TtdkTableHead className="text-right">Deteksi ≤7 hari</TtdkTableHead>
+                      <TtdkTableHead className="text-right">Notifikasi ≤1 hari</TtdkTableHead>
+                      <TtdkTableHead className="text-right">Respon ≤7 hari</TtdkTableHead>
                       <TtdkTableHead className="text-right">T3 Belum</TtdkTableHead>
                       <TtdkTableHead className="text-right">7-1-7 Lengkap</TtdkTableHead>
                     </TtdkTableRow>
@@ -2815,7 +2815,7 @@ export default function DashboardZoonosisView() {
                           <TtdkTableHead className="text-right">Kasus</TtdkTableHead>
                           <TtdkTableHead className="text-right">Berisiko</TtdkTableHead>
                           <TtdkTableHead className="text-right">AR</TtdkTableHead>
-                          <TtdkTableHead className="text-right">Mgl</TtdkTableHead>
+                          <TtdkTableHead className="text-right">Meninggal</TtdkTableHead>
                           <TtdkTableHead className="text-right">CFR</TtdkTableHead>
                           <TtdkTableHead className="text-right">Aksi</TtdkTableHead>
                         </TtdkTableRow>

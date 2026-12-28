@@ -1273,8 +1273,8 @@ export default function DashboardPemetaanRisikoView() {
   // SATUSEHAT Trend KPI Cards for BOTH PIE & SKDR modes
   const riskTrendKpiCards = useMemo<TrendKpiItem[]>(() => {
     if (mode === 'pie') {
-      const currLbl = `Thn ${year}`
-      const prevLbl = prevPieKpis ? `Thn ${year - 1}` : 'Periode lalu'
+      const currLbl = `Tahun ${year}`
+      const prevLbl = prevPieKpis ? `Tahun ${year - 1}` : 'Periode lalu'
       const wilayahCurr = selectedProvCode ? pieKpis.totalKab : pieKpis.provCount
       const wilayahPrev = prevPieKpis
         ? selectedProvCode

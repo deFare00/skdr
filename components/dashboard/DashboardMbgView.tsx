@@ -755,7 +755,7 @@ export default function DashboardMbgView() {
         icon: Users,
         iconBg: '#fdecec',
         iconColor: '#d93025',
-        extraNote: `${fmtId(kerKpi?.rawat_inap)} ranap · ${fmtId(kerKpi?.total_sekolah_terdampak)} sekolah`,
+        extraNote: `${fmtId(kerKpi?.rawat_inap)} rawat inap · ${fmtId(kerKpi?.total_sekolah_terdampak)} sekolah`,
         href: '/dashboard/mbg/keracunan',
         ...buildSeriesTrend(kasusSeries),
       },

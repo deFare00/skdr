@@ -326,7 +326,7 @@ export async function buildScopedKinerjaFromBackend(
       },
       lap_minggu: {
         key: 'lap_minggu',
-        label: 'LAP. MINGGU',
+        label: 'LAPORAN MINGGU',
         nilai: lapMingguVal,
         satuan: 'laporan',
         sub: `Laporan Masuk Minggu ke-${selMinggu}`,

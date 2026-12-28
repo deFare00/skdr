@@ -213,7 +213,7 @@ function normalizeCalendarDate(val: unknown, fallback: string): string {
 const T3_OPTIONS: { value: T3Mode; label: string; desc: string }[] = [
   {
     value: 'pe',
-    label: 'Tgl PE',
+    label: 'Tanggal PE',
     desc: 'T3 — Penyelidikan Epidemiologi: Dihitung dari tanggal entry (notifikasi) ke tanggal PE / pembaruan PE. Target ≤7 hari.',
   },
   {
@@ -1575,8 +1575,8 @@ export default function DashboardEbsView() {
             </div>
             <div className="border-t border-[#eef0f2] pt-1.5 text-[11px] text-[#62686f] tabular-nums">
               {data?.kpis?.deteksi?.meanAll !== null && data?.kpis?.deteksi?.meanAll !== undefined
-                ? `Rata-rata: All=${data.kpis.deteksi.meanAll} hr · OK=${data.kpis.deteksi.meanOk ?? '-'} hr · Gagal=${data.kpis.deteksi.meanGagal ?? '-'} hr`
-                : 'Tgl mulai gejala belum tersedia pada feed impor'}
+                ? `Rata-rata: All=${data.kpis.deteksi.meanAll} hari · OK=${data.kpis.deteksi.meanOk ?? '-'} hari · Gagal=${data.kpis.deteksi.meanGagal ?? '-'} hari`
+                : 'Tanggal mulai gejala belum tersedia pada feed impor'}
             </div>
           </div>
         </TtdkCard>
@@ -1609,7 +1609,7 @@ export default function DashboardEbsView() {
             </div>
             <div className="border-t border-[#eef0f2] pt-1.5 text-[11px] text-[#62686f] tabular-nums">
               {data?.kpis?.notifikasi?.meanOk !== null && data?.kpis?.notifikasi?.meanOk !== undefined
-                ? `Rata-rata: All=${data.kpis.notifikasi.meanAll ?? '-'} hr · OK=${data.kpis.notifikasi.meanOk} hr · Gagal=${data.kpis.notifikasi.meanGagal ?? '-'} hr`
+                ? `Rata-rata: All=${data.kpis.notifikasi.meanAll ?? '-'} hari · OK=${data.kpis.notifikasi.meanOk} hari · Gagal=${data.kpis.notifikasi.meanGagal ?? '-'} hari`
                 : data?.kpis?.notifikasi?.medianDays !== null &&
                   data?.kpis?.notifikasi?.medianDays !== undefined
                 ? `Median waktu notifikasi: ${data.kpis.notifikasi.medianDays} hari`
@@ -1646,7 +1646,7 @@ export default function DashboardEbsView() {
             </div>
             <div className="border-t border-[#eef0f2] pt-1.5 text-[11px] text-[#62686f] tabular-nums">
               {data?.kpis?.respons?.meanOk !== null && data?.kpis?.respons?.meanOk !== undefined
-                ? `Rata-rata: All=${data.kpis.respons.meanAll ?? '-'} hr · OK=${data.kpis.respons.meanOk} hr · Gagal=${data.kpis.respons.meanGagal ?? '-'} hr`
+                ? `Rata-rata: All=${data.kpis.respons.meanAll ?? '-'} hari · OK=${data.kpis.respons.meanOk} hari · Gagal=${data.kpis.respons.meanGagal ?? '-'} hari`
                 : data?.kpis?.respons?.medianDays !== null &&
                   data?.kpis?.respons?.medianDays !== undefined
                 ? `Median respon awal: ${data.kpis.respons.medianDays} hari`
