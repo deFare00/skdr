@@ -285,7 +285,7 @@ export default function MbgMapSection({
         badgeColor: tier >= 3 ? color : '#0d6b67',
         primaryStat: `${meta.label} MBG: ${fmtId(val)} ${meta.unit}`,
         details: [
-          { label: 'Kejadian Kerpang', value: fmtId(a.kejadian) },
+          { label: 'Kejadian Keracunan Pangan', value: fmtId(a.kejadian) },
           { label: 'Jumlah Kasus', value: `${fmtId(a.kasus)} orang` },
           { label: 'Kematian', value: fmtId(a.meninggal) },
           { label: 'Audit SLHS', value: `${fmtId(a.slhs)} pemeriksaan` },
@@ -414,7 +414,7 @@ export default function MbgMapSection({
 
     return {
       title: selectedProvName || 'Indonesia',
-      subtitle: `${periodLabel} · Kerpang MBG & Pengawasan SLHS`,
+      subtitle: `${periodLabel} · Keracunan Pangan MBG & Pengawasan SLHS`,
       summaryBullets,
       curveTitle: `KURVA MINGGUAN MBG (${meta.label.toUpperCase()})`,
       curveTooltip: `Sebaran mingguan ${meta.label.toLowerCase()} Program MBG sesuai filter aktif.`,

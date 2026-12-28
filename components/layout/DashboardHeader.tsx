@@ -2,7 +2,6 @@
 
 import React from 'react'
 import { Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
-import LanguageSwitcher from '@/components/LanguageSwitcher'
 import Breadcrumbs from '@/components/layout/Breadcrumbs'
 import UserMenu from '@/components/layout/UserMenu'
 
@@ -50,7 +49,6 @@ export default function DashboardHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-        <LanguageSwitcher compact />
         <UserMenu />
       </div>
     </header>

@@ -21,10 +21,17 @@ import {
   getPreviewUserFromRequest,
   getRealBackendUrl,
   proxyBackendRequest,
+  resolveRequestAuth,
   resolveRequestUserScope,
 } from '@/lib/server-proxy'
 import { getUserRegionScope, type UserRegionScope } from '@/lib/region-scope'
 import { buildScopedKinerjaFromBackend } from '@/lib/scoped-kinerja'
+import {
+  buildStgKinerjaPayload,
+  isStgApiConfigured,
+  isStgV1HandledPath,
+  proxyStgV1,
+} from '@/lib/skdr-stg-api'
 
 function buildScopedSearchParams(
   req: NextRequest,
@@ -61,8 +68,35 @@ async function handle(
   const subPath = `/${(path || []).join('/')}`
   const method = req.method.toUpperCase()
   const backendUrl = getRealBackendUrl()
+  const stgConfigured = isStgApiConfigured()
 
-  if (backendUrl) {
+  // Live SKDR Staging API integration (Dashboard SKDR, IBS, EBS, MBG, Zoonosis)
+  if (stgConfigured && method === 'GET' && isStgV1HandledPath(subPath)) {
+    const auth = await resolveRequestAuth(req)
+    if (!auth.authenticated) {
+      return NextResponse.json(
+        { success: false, error: 'Silakan masuk terlebih dahulu', code: 'SESSION_REQUIRED' },
+        { status: 401 }
+      )
+    }
+
+    if (subPath === '/dasbor/skdr/kinerja') {
+      const tRaw = req.nextUrl.searchParams.get('tahun')
+      const mRaw = req.nextUrl.searchParams.get('minggu')
+      const payload = await buildStgKinerjaPayload(
+        tRaw ? Number(tRaw) : null,
+        mRaw ? Number(mRaw) : null,
+        auth.scope
+      )
+      return NextResponse.json(payload)
+    }
+
+    return await proxyStgV1(subPath, req.nextUrl.searchParams, auth.scope)
+  }
+
+  const localUser = getPreviewUserFromRequest(req)
+
+  if (backendUrl && !localUser) {
     const scope = method === 'GET' ? await resolveRequestUserScope(req) : null
 
     if (scope && subPath === '/dasbor/skdr/kinerja') {
@@ -82,43 +116,47 @@ async function handle(
     const qsStr = scopedParams.toString()
     const overrideSearch = scope ? (qsStr ? `?${qsStr}` : '') : undefined
 
-    const upstreamRes = await proxyBackendRequest(req, `/api/v1${subPath}`, overrideSearch)
+    const upstreamRes = await proxyBackendRequest(req, `/api/v1${subPath}`, overrideSearch, {
+      timeoutMs: 3000,
+    })
 
-    if (
-      scope &&
-      upstreamRes.status === 200 &&
-      (subPath === '/master/provinces' ||
-        subPath === '/admin/master/provinces' ||
-        ((subPath === '/master/kabkota' || subPath === '/admin/master/kabkota') &&
-          Boolean(scope.kabkota_id)))
-    ) {
-      try {
-        const j = await upstreamRes.clone().json()
-        if (Array.isArray(j?.data)) {
-          if (subPath.endsWith('/provinces')) {
-            j.data = j.data.filter((p: any) => Number(p?.id) === scope.province_id)
-          } else if (scope.kabkota_id) {
-            j.data = j.data.filter((k: any) => Number(k?.id) === scope.kabkota_id)
+    if (upstreamRes.status !== 502) {
+      if (
+        scope &&
+        upstreamRes.status === 200 &&
+        (subPath === '/master/provinces' ||
+          subPath === '/admin/master/provinces' ||
+          ((subPath === '/master/kabkota' || subPath === '/admin/master/kabkota') &&
+            Boolean(scope.kabkota_id)))
+      ) {
+        try {
+          const j = await upstreamRes.clone().json()
+          if (Array.isArray(j?.data)) {
+            if (subPath.endsWith('/provinces')) {
+              j.data = j.data.filter((p: any) => Number(p?.id) === scope.province_id)
+            } else if (scope.kabkota_id) {
+              j.data = j.data.filter((k: any) => Number(k?.id) === scope.kabkota_id)
+            }
+            if (typeof j.total === 'number') j.total = j.data.length
+            const headers = new Headers(upstreamRes.headers)
+            headers.delete('content-length')
+            return NextResponse.json(j, { status: upstreamRes.status, headers })
           }
-          if (typeof j.total === 'number') j.total = j.data.length
-          const headers = new Headers(upstreamRes.headers)
-          headers.delete('content-length')
-          return NextResponse.json(j, { status: upstreamRes.status, headers })
+        } catch {
+          // Fallback to raw response
         }
-      } catch {
-        // Fallback to raw response
       }
-    }
 
-    return upstreamRes
+      return upstreamRes
+    }
+    // If local Rust backend is offline (502), gracefully fall through for non-dashboard auxiliary routes
   }
 
-  // Standalone Vercel Preview Mode (active ONLY when BACKEND_INTERNAL_URL is unset)
+  // Standalone / Fallback Mode (non-dashboard auxiliary routes or when no backend is active)
   const isPublicEndpoint = subPath === '/console/settings' && method === 'GET'
 
-  let previewUser = null
+  let previewUser = localUser
   if (!isPublicEndpoint) {
-    previewUser = getPreviewUserFromRequest(req)
     if (!previewUser) {
       return NextResponse.json(
         { success: false, preview_mode: true, error: 'Silakan masuk terlebih dahulu', code: 'SESSION_REQUIRED' },

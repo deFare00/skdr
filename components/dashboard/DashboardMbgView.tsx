@@ -719,7 +719,7 @@ export default function DashboardMbgView() {
         icon: MapPin,
         iconBg: '#e1fbfa',
         iconColor: '#0d6b67',
-        extraNote: 'Terdampak Kerpang',
+        extraNote: 'Terdampak MBG',
         href: '/dashboard/mbg/keracunan',
         ...buildSeriesTrend(activeProvSeries),
       },
@@ -1516,22 +1516,22 @@ export default function DashboardMbgView() {
         )}
       </TtdkCard>
 
-      {/* Section 2: Kerpang MBG KPI Cards (5 SATUSEHAT Trend KPI Cards with Sparklines) */}
-      <section aria-label="KPI Kerpang MBG" className="space-y-3" data-testid="mbg-kpi-kerpang">
+      {/* Section 2: Keracunan Pangan MBG KPI Cards (5 SATUSEHAT Trend KPI Cards with Sparklines) */}
+      <section aria-label="KPI Keracunan Pangan MBG" className="space-y-3" data-testid="mbg-kpi-kerpang">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <TtdkText as="h2" size="sm" weight="bold" style={{ color: 'var(--ttdk-text-icon-primary)' }}>
-              Kerpang MBG
+              Keracunan Pangan MBG
             </TtdkText>
             <TtdkBadge variant="warning" appearance="soft" size="sm" rounded="full">
-              Keracunan Pangan MBG
+              Program MBG
             </TtdkBadge>
           </div>
           <Link
             href="/dashboard/mbg/keracunan"
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#0d6b67] hover:underline"
           >
-            Lihat Detail Kerpang MBG
+            Lihat Detail Keracunan Pangan MBG
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </div>

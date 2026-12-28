@@ -58,7 +58,11 @@ export function buildSeriesTrend(
   let active = rawPoints.filter((p) => Number.isFinite(p.value))
   const firstNonZero = active.findIndex((p) => p.value > 0)
   if (firstNonZero >= 0) {
-    active = active.slice(firstNonZero)
+    let lastNonZero = active.length - 1
+    while (lastNonZero > firstNonZero && active[lastNonZero].value <= 0) {
+      lastNonZero -= 1
+    }
+    active = active.slice(firstNonZero, lastNonZero + 1)
   }
 
   // Exclude trailing partial period if volume drops below 5% of immediately prior active period

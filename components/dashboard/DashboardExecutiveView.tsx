@@ -761,7 +761,7 @@ export default function DashboardExecutiveView() {
         icon: MapPin,
         iconBg: '#e1fbfa',
         iconColor: '#0d6b67',
-        extraNote: 'Terdampak Kerpang',
+        extraNote: 'Terdampak MBG',
         href: '/dashboard/mbg/keracunan',
         ...buildSeriesTrend(activeProvSeries),
       },
@@ -1045,7 +1045,7 @@ export default function DashboardExecutiveView() {
             : isEbsModul
             ? 'Analisa Kinerja EBS (WHO 7-1-7 Framework) untuk kecepatan Deteksi (≤7 hari), Notifikasi (≤1 hari), dan Respon (≤7 hari).'
             : isMbgModul
-            ? 'Ringkasan KPI Kerpang MBG, Rekap SLHS, serta analisis kejadian, kasus, dan kematian keracunan pangan Program MBG.'
+            ? 'Ringkasan KPI Keracunan Pangan MBG, Rekap SLHS, serta analisis kejadian, kasus, dan kematian keracunan pangan Program MBG.'
             : isZoonosisModul
             ? 'Rabies · Flu Burung · Antraks · Leptospirosis — ringkasan kasus, CFR, kelengkapan Form PE, laboratorium, ketepatan respons 7-1-7, tren, peta sebaran, dan klaster.'
             : isRisikoModul
@@ -1466,22 +1466,22 @@ export default function DashboardExecutiveView() {
         </div>
       </section>
 
-      {/* Bagian 2B: KPI Cards Kerpang MBG (5 SATUSEHAT Trend KPI Cards dengan Sparkline Periode Sebelumnya) */}
+      {/* Bagian 2B: KPI Cards Keracunan Pangan MBG (5 SATUSEHAT Trend KPI Cards dengan Sparkline Periode Sebelumnya) */}
       <section className="space-y-3" data-testid="kerpang-mbg-kpi-cards">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <TtdkText as="h2" size="sm" weight="bold" className="text-[#141313]">
-              Kerpang MBG
+              Keracunan Pangan MBG
             </TtdkText>
             <TtdkBadge variant="warning" appearance="soft" size="sm" rounded="full">
-              Keracunan Pangan MBG
+              Program MBG
             </TtdkBadge>
           </div>
           <Link
             href="/dashboard/mbg/keracunan"
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#0d6b67] transition hover:underline"
           >
-            <span>Lihat Detail Kerpang MBG</span>
+            <span>Lihat Detail Keracunan Pangan MBG</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>

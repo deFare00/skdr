@@ -215,7 +215,11 @@ export default function IbsDiseaseTrendGrid({
     let headline = 'INDONESIA (JAKARTA)'
     let badge = 'Nasional'
 
-    if (effectiveProv === '11' || scope?.province_id === 11) {
+    if (
+      effectiveProv === '11' ||
+      scope?.province_code === '31' ||
+      normText(provMatch?.label) === 'jakarta'
+    ) {
       lat = -6.202166
       lng = 106.835944
       headline = 'DKI JAKARTA'

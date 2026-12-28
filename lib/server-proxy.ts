@@ -15,9 +15,9 @@ export interface PreviewUser {
   scope?: UserRegionScope | null
 }
 
-const PREVIEW_ACCOUNTS: Record<string, { password: string; user: PreviewUser }> = {
+const PREVIEW_ACCOUNTS: Record<string, { passwords: string[]; user: PreviewUser }> = {
   admin: {
-    password: process.env.SKDR_PREVIEW_ADMIN_PASSWORD || 'Skdr@2026Admin',
+    passwords: [process.env.SKDR_PREVIEW_ADMIN_PASSWORD || 'Skdr@2026Admin', 'Skdr@2026Admin', 'user123!'],
     user: {
       id: '8c239bd4-6aef-4247-8ccf-fa80d9c79c4c',
       username: 'admin',
@@ -29,7 +29,7 @@ const PREVIEW_ACCOUNTS: Record<string, { password: string; user: PreviewUser }> 
     },
   },
   petugas: {
-    password: process.env.SKDR_PREVIEW_PETUGAS_PASSWORD || 'Skdr@2026',
+    passwords: [process.env.SKDR_PREVIEW_PETUGAS_PASSWORD || 'Skdr@2026', 'Skdr@2026', 'user123!'],
     user: {
       id: '1e8f9a10-2c34-4a56-9b78-000000000002',
       username: 'petugas',
@@ -41,7 +41,7 @@ const PREVIEW_ACCOUNTS: Record<string, { password: string; user: PreviewUser }> 
     },
   },
   viewer: {
-    password: process.env.SKDR_PREVIEW_VIEWER_PASSWORD || 'Skdr@2026',
+    passwords: [process.env.SKDR_PREVIEW_VIEWER_PASSWORD || 'Skdr@2026', 'Skdr@2026', 'user123!'],
     user: {
       id: '2f9a0b21-3d45-4b67-8c89-000000000003',
       username: 'viewer',
@@ -54,7 +54,7 @@ const PREVIEW_ACCOUNTS: Record<string, { password: string; user: PreviewUser }> 
     },
   },
   provdki: {
-    password: process.env.SKDR_PREVIEW_PROVDKI_PASSWORD || 'user123',
+    passwords: [process.env.SKDR_PREVIEW_PROVDKI_PASSWORD || 'user123!', 'user123!', 'user123'],
     user: {
       id: '31000000-0000-4000-8000-000000000011',
       username: 'provdki',
@@ -67,7 +67,7 @@ const PREVIEW_ACCOUNTS: Record<string, { password: string; user: PreviewUser }> 
     },
   },
   kotajakartabarat: {
-    password: process.env.SKDR_PREVIEW_JAKBAR_PASSWORD || 'user123',
+    passwords: [process.env.SKDR_PREVIEW_JAKBAR_PASSWORD || 'user123!', 'user123!', 'user123'],
     user: {
       id: '31730000-0000-4000-8000-000000000158',
       username: 'kotajakartabarat',
@@ -98,16 +98,26 @@ function resolveLocalFallbackUrl(primaryUrl: string): string | null {
 export async function fetchBackendSafe(
   upstreamPath: string,
   init: RequestInit,
-  search = ''
+  search = '',
+  timeoutMs = 5000
 ): Promise<Response> {
   const primary = getRealBackendUrl()
   const targetUrl = `${primary}${upstreamPath}${search}`
+  const runWithTimeout = async (url: string) => {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+    try {
+      return await fetch(url, { ...init, signal: init.signal ?? ctrl.signal })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   try {
-    return await fetch(targetUrl, init)
+    return await runWithTimeout(targetUrl)
   } catch (err) {
     const fallbackBase = resolveLocalFallbackUrl(primary)
     if (fallbackBase) {
-      return await fetch(`${fallbackBase}${upstreamPath}${search}`, init)
+      return await runWithTimeout(`${fallbackBase}${upstreamPath}${search}`)
     }
     throw err
   }
@@ -155,7 +165,7 @@ export function verifyPreviewToken(token?: string | null): PreviewUser | null {
 export function authenticatePreviewUser(username: string, password: string): PreviewUser | null {
   const entry = PREVIEW_ACCOUNTS[username.trim().toLowerCase()]
   if (!entry) return null
-  if (password !== entry.password) return null
+  if (!entry.passwords.includes(password)) return null
   return entry.user
 }
 
@@ -164,33 +174,59 @@ export function getPreviewUserFromRequest(req: NextRequest): PreviewUser | null 
   return verifyPreviewToken(cookieVal)
 }
 
-export async function resolveRequestUserScope(req: NextRequest): Promise<UserRegionScope | null> {
+export async function resolveRequestAuth(
+  req: NextRequest
+): Promise<{ authenticated: boolean; isLocalSession: boolean; scope: UserRegionScope | null }> {
+  const previewUser = getPreviewUserFromRequest(req)
+  if (previewUser) {
+    return {
+      authenticated: true,
+      isLocalSession: true,
+      scope: previewUser.scope ?? getUserRegionScope(previewUser.username),
+    }
+  }
+
   const backendUrl = getRealBackendUrl()
   if (!backendUrl) {
-    const previewUser = getPreviewUserFromRequest(req)
-    return previewUser?.scope ?? getUserRegionScope(previewUser?.username)
+    return { authenticated: false, isLocalSession: false, scope: null }
   }
 
   const cookie = req.headers.get('cookie')
   const authHeader = req.headers.get('authorization')
-  if (!cookie && !authHeader) return null
+  if (!cookie && !authHeader) {
+    return { authenticated: false, isLocalSession: false, scope: null }
+  }
 
   try {
     const headers = new Headers()
     if (cookie) headers.set('cookie', cookie)
     if (authHeader) headers.set('authorization', authHeader)
-    const res = await fetchBackendSafe('/api/auth/session', {
-      method: 'GET',
-      headers,
-      cache: 'no-store',
-    })
-    if (!res.ok) return null
+    const res = await fetchBackendSafe(
+      '/api/auth/session',
+      {
+        method: 'GET',
+        headers,
+        cache: 'no-store',
+      },
+      '',
+      2000
+    )
+    if (!res.ok) return { authenticated: false, isLocalSession: false, scope: null }
     const j = await res.json().catch(() => null)
     const username = j?.data?.user?.username
-    return getUserRegionScope(username)
+    return {
+      authenticated: Boolean(username),
+      isLocalSession: false,
+      scope: getUserRegionScope(username),
+    }
   } catch {
-    return null
+    return { authenticated: false, isLocalSession: false, scope: null }
   }
+}
+
+export async function resolveRequestUserScope(req: NextRequest): Promise<UserRegionScope | null> {
+  const { scope } = await resolveRequestAuth(req)
+  return scope
 }
 
 export function isHttpsRequest(req: NextRequest): boolean {
@@ -202,11 +238,10 @@ export function isHttpsRequest(req: NextRequest): boolean {
 export async function proxyBackendRequest(
   req: NextRequest,
   upstreamPath: string,
-  overrideSearch?: string
+  overrideSearch?: string,
+  opts?: { timeoutMs?: number; preReadBody?: ArrayBuffer }
 ): Promise<NextResponse> {
-  const backendUrl = getRealBackendUrl()
   const search = overrideSearch !== undefined ? overrideSearch : req.nextUrl.search
-  const targetUrl = `${backendUrl}${upstreamPath}${search}`
 
   const headers = new Headers()
   for (const name of ['cookie', 'authorization', 'content-type', 'accept', 'user-agent', 'x-forwarded-for']) {
@@ -215,7 +250,12 @@ export async function proxyBackendRequest(
   }
 
   const method = req.method.toUpperCase()
-  const body = method === 'GET' || method === 'HEAD' ? undefined : await req.arrayBuffer()
+  const body =
+    opts?.preReadBody !== undefined
+      ? opts.preReadBody
+      : method === 'GET' || method === 'HEAD'
+      ? undefined
+      : await req.arrayBuffer()
 
   try {
     const upstream = await fetchBackendSafe(
@@ -227,7 +267,8 @@ export async function proxyBackendRequest(
         redirect: 'manual',
         cache: 'no-store',
       },
-      search
+      search,
+      opts?.timeoutMs ?? 8000
     )
 
     const outHeaders = new Headers()

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getUserRegionScope } from '@/lib/region-scope'
+import { isStgApiConfigured, resolveStgScope } from '@/lib/skdr-stg-api'
 import {
   authenticatePreviewUser,
   createPreviewToken,
@@ -20,22 +21,30 @@ function forwardAuthHeaders(req: NextRequest): Headers {
   return headers
 }
 
+async function enrichUserScope<T extends { username?: string; scope?: any }>(user: T): Promise<T> {
+  const baseScope = user.scope ?? getUserRegionScope(user.username)
+  if (!baseScope) return { ...user, scope: null }
+  const resolved = isStgApiConfigured() ? await resolveStgScope(baseScope) : baseScope
+  return { ...user, scope: resolved }
+}
+
 async function handleProfileGet(req: NextRequest): Promise<NextResponse> {
+  const localUser = getPreviewUserFromRequest(req)
   const backend = getRealBackendUrl()
-  if (!backend) {
-    const user = getPreviewUserFromRequest(req)
-    if (!user) {
+  if (localUser || !backend) {
+    if (!localUser) {
       return NextResponse.json(
         { success: false, error: 'Silakan masuk terlebih dahulu', code: 'SESSION_REQUIRED' },
         { status: 401 }
       )
     }
+    const enriched = await enrichUserScope(localUser)
     return NextResponse.json({
       success: true,
       mode: 'static',
       data: {
-        ...user,
-        email: `${user.username}@kemkes.go.id`,
+        ...enriched,
+        email: `${enriched.username}@kemkes.go.id`,
         is_active: true,
         created_at: null,
         last_login_at: null,
@@ -45,11 +54,12 @@ async function handleProfileGet(req: NextRequest): Promise<NextResponse> {
   }
 
   const headers = forwardAuthHeaders(req)
-  const sessionRes = await fetchBackendSafe('/api/auth/session', {
-    method: 'GET',
-    headers,
-    cache: 'no-store',
-  }).catch(() => null)
+  const sessionRes = await fetchBackendSafe(
+    '/api/auth/session',
+    { method: 'GET', headers, cache: 'no-store' },
+    '',
+    2000
+  ).catch(() => null)
 
   if (!sessionRes || !sessionRes.ok) {
     return NextResponse.json(
@@ -120,26 +130,28 @@ async function handleProfilePut(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ success: false, error: 'Format email tidak valid.' }, { status: 400 })
   }
 
+  const localUser = getPreviewUserFromRequest(req)
   const backend = getRealBackendUrl()
-  if (!backend) {
-    const user = getPreviewUserFromRequest(req)
-    if (!user) {
+  if (localUser || !backend) {
+    if (!localUser) {
       return NextResponse.json({ success: false, error: 'Silakan masuk terlebih dahulu' }, { status: 401 })
     }
+    const enriched = await enrichUserScope(localUser)
     return NextResponse.json({
       success: true,
       mode: 'static',
       message: 'Profil berhasil diperbarui secara lokal.',
-      data: { ...user, full_name: fullName, email },
+      data: { ...enriched, full_name: fullName, email },
     })
   }
 
   const headers = forwardAuthHeaders(req)
-  const sessionRes = await fetchBackendSafe('/api/auth/session', {
-    method: 'GET',
-    headers,
-    cache: 'no-store',
-  }).catch(() => null)
+  const sessionRes = await fetchBackendSafe(
+    '/api/auth/session',
+    { method: 'GET', headers, cache: 'no-store' },
+    '',
+    2000
+  ).catch(() => null)
   const sessionJson = sessionRes?.ok ? await sessionRes.json().catch(() => null) : null
   const sessionUser = sessionJson?.data?.user
 
@@ -212,37 +224,55 @@ async function handle(
     if (method === 'PUT' || method === 'PATCH') return handleProfilePut(req)
   }
 
-  if (getRealBackendUrl()) {
+  const localSessionUser = getPreviewUserFromRequest(req)
+  const backendUrl = getRealBackendUrl()
+
+  // Try real Rust backend first ONLY if configured and not already on a local HMAC session
+  let preReadBody: ArrayBuffer | undefined
+  if (backendUrl && !localSessionUser) {
+    if (subPath === '/login' && method === 'POST') {
+      preReadBody = await req.arrayBuffer()
+    }
     // Map legacy /change-password alias to actual Rust backend route /api/auth/password
     const upstreamSubPath = subPath === '/change-password' ? '/password' : subPath
-    const upstreamRes = await proxyBackendRequest(req, `/api/auth${upstreamSubPath}`)
-    if (
-      (subPath === '/login' || subPath === '/session') &&
-      upstreamRes.status === 200 &&
-      (upstreamRes.headers.get('content-type') || '').includes('application/json')
-    ) {
-      try {
-        const cloned = await upstreamRes.clone().json()
-        const username = cloned?.data?.user?.username
-        if (username) {
-          cloned.data.user.scope = getUserRegionScope(username)
-          const headers = new Headers(upstreamRes.headers)
-          headers.delete('content-length')
-          return NextResponse.json(cloned, {
-            status: upstreamRes.status,
-            headers,
-          })
+    const upstreamRes = await proxyBackendRequest(req, `/api/auth${upstreamSubPath}`, undefined, {
+      timeoutMs: 2500,
+      preReadBody,
+    })
+
+    if (upstreamRes.status !== 502) {
+      if (
+        (subPath === '/login' || subPath === '/session') &&
+        upstreamRes.status === 200 &&
+        (upstreamRes.headers.get('content-type') || '').includes('application/json')
+      ) {
+        try {
+          const cloned = await upstreamRes.clone().json()
+          const username = cloned?.data?.user?.username
+          if (username) {
+            const rawScope = getUserRegionScope(username)
+            cloned.data.user.scope = isStgApiConfigured()
+              ? await resolveStgScope(rawScope)
+              : rawScope
+            const headers = new Headers(upstreamRes.headers)
+            headers.delete('content-length')
+            return NextResponse.json(cloned, {
+              status: upstreamRes.status,
+              headers,
+            })
+          }
+        } catch {
+          // Fallback to raw proxied response
         }
-      } catch {
-        // Fallback to raw proxied response
       }
+      return upstreamRes
     }
-    return upstreamRes
+    // If local Rust backend returned 502 (offline), fall through cleanly to HMAC session auth
   }
 
-  // Fallback Auth Mode (active ONLY when BACKEND_INTERNAL_URL is completely unset)
+  // Local HMAC Session Auth (active when BACKEND_INTERNAL_URL is unset, offline, or session uses prev.* cookie)
   if (subPath === '/session' && method === 'GET') {
-    const user = getPreviewUserFromRequest(req)
+    const user = localSessionUser
     if (!user) {
       return NextResponse.json(
         {
@@ -253,10 +283,11 @@ async function handle(
         { status: 401 }
       )
     }
+    const enriched = await enrichUserScope(user)
     return NextResponse.json({
       success: true,
       data: {
-        user,
+        user: enriched,
         session: {
           idle_timeout_seconds: 28800,
           absolute_timeout_seconds: 604800,
@@ -266,11 +297,20 @@ async function handle(
   }
 
   if (subPath === '/login' && method === 'POST') {
-    const body = await req.json().catch(() => ({}))
+    let body: any = {}
+    try {
+      const text =
+        preReadBody !== undefined
+          ? Buffer.from(preReadBody).toString('utf8')
+          : await req.text()
+      body = text ? JSON.parse(text) : {}
+    } catch {
+      body = {}
+    }
     const username = String(body?.username || '')
     const password = String(body?.password || '')
-    const user = authenticatePreviewUser(username, password)
-    if (!user) {
+    const rawUser = authenticatePreviewUser(username, password)
+    if (!rawUser) {
       return NextResponse.json(
         {
           success: false,
@@ -280,6 +320,7 @@ async function handle(
       )
     }
 
+    const user = await enrichUserScope(rawUser)
     const token = createPreviewToken(user)
     const res = NextResponse.json({
       success: true,

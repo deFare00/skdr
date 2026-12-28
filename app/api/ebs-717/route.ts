@@ -8,8 +8,10 @@ import {
 import {
   getPreviewUserFromRequest,
   getRealBackendUrl,
+  resolveRequestAuth,
   resolveRequestUserScope,
 } from '@/lib/server-proxy'
+import { isStgApiConfigured, proxyStgEbs717 } from '@/lib/skdr-stg-api'
 
 function resolveMonthWeekSpan(year: number, month: number): { sw: number; ew: number } {
   const safeMonth = Math.max(1, Math.min(12, month))
@@ -62,6 +64,19 @@ function normName(s?: string | null): string {
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams
+
+  // Live SKDR Staging API (`/api/ebs-717`)
+  if (isStgApiConfigured()) {
+    const auth = await resolveRequestAuth(req)
+    if (!auth.authenticated) {
+      return NextResponse.json(
+        { success: false, error: 'Silakan masuk terlebih dahulu', code: 'SESSION_REQUIRED' },
+        { status: 401 }
+      )
+    }
+    return await proxyStgEbs717(sp, auth.scope)
+  }
+
   const backendUrl = getRealBackendUrl()
 
   if (!backendUrl) {
