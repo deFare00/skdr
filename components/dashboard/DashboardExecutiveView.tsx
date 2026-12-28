@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   Filter,
   HeartPulse,
+  LayoutDashboard,
   MapPin,
   Minus,
   Navigation,
@@ -95,6 +96,7 @@ const AlertVerificationMap = dynamic(
 )
 
 const QUICK_MODULE_NAV = [
+  { key: 'home', label: 'Home Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { key: 'ibs', label: 'IBS', href: '/dashboard?modul=ibs', icon: FileSpreadsheet },
   { key: 'ebs', label: 'EBS', href: '/dashboard?modul=ebs', icon: Radio },
   { key: 'mbg', label: 'MBG', href: '/dashboard?modul=mbg', icon: Utensils },
@@ -1075,7 +1077,11 @@ export default function DashboardExecutiveView() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             {QUICK_MODULE_NAV.map((nav) => {
               const Icon = nav.icon
-              const isActive = isIbsModul
+              const isHomeOverview =
+                !isIbsModul && !isEbsModul && !isMbgModul && !isZoonosisModul && !isRisikoModul
+              const isActive = isHomeOverview
+                ? nav.key === 'home'
+                : isIbsModul
                 ? nav.key === 'ibs'
                 : isEbsModul
                 ? nav.key === 'ebs'

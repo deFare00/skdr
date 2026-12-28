@@ -1368,7 +1368,18 @@ export function getPreviewEbs717Payload(params: URLSearchParams, scope?: UserReg
 
   let sw = minggu
   let ew = minggu
-  if (mode === 'rentang') {
+  let customDays = 0
+  if (mode === 'tanggal') {
+    const t1 = (params.get('tgl1') || '').trim()
+    const t2 = (params.get('tgl2') || '').trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t1) && /^\d{4}-\d{2}-\d{2}$/.test(t2)) {
+      const d0 = new Date(`${t1}T00:00:00Z`).getTime()
+      const d1 = new Date(`${t2}T00:00:00Z`).getTime()
+      if (!Number.isNaN(d0) && !Number.isNaN(d1)) {
+        customDays = Math.max(1, Math.round(Math.abs(d1 - d0) / 86400000) + 1)
+      }
+    }
+  } else if (mode === 'rentang') {
     sw = Math.min(minggu, mingguAkhir)
     ew = Math.max(minggu, mingguAkhir)
   } else if (mode === 'bulan') {
@@ -1379,7 +1390,16 @@ export function getPreviewEbs717Payload(params: URLSearchParams, scope?: UserReg
     ew = getWeeksInYear(tahun)
   }
 
-  const weekSpanScale = mode === 'minggu' ? 1 : mode === 'rentang' ? Math.max(1, ew - sw + 1) * 0.72 : mode === 'bulan' ? 3.2 : 18
+  const weekSpanScale =
+    mode === 'tanggal'
+      ? Math.max(0.6, Math.min(18, (customDays / 7) * 0.72))
+      : mode === 'minggu'
+      ? 1
+      : mode === 'rentang'
+      ? Math.max(1, ew - sw + 1) * 0.72
+      : mode === 'bulan'
+      ? 3.2
+      : 18
   const diseaseScale = penyakit ? 0.24 : 1
   const t3BonusPct = t3Mode === 'respon_pertama' ? 6 : t3Mode === 'lab' ? -14 : 0
   const t3MeanScale = t3Mode === 'respon_pertama' ? 0.72 : t3Mode === 'lab' ? 1.45 : 1

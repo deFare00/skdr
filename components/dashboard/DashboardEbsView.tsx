@@ -53,8 +53,10 @@ import {
   TtdkAlert,
   TtdkBadge,
   TtdkButton,
+  TtdkCalendar,
   TtdkCard,
   TtdkInput,
+  TtdkPopover,
   TtdkSelectbox,
   TtdkTable,
   TtdkTableBody,
@@ -64,7 +66,7 @@ import {
   TtdkTableRow,
   TtdkText,
 } from '@/components/ui/Satusehat'
-import { MONTHS_ID, getWeeksInYear } from '@/lib/epi-week'
+import { MONTHS_ID, getEpiWeekDateRange, getWeeksInYear } from '@/lib/epi-week'
 import { peFetch } from '@/lib/pe-api'
 import { PUBLIC_BASE_PATH } from '@/lib/public-path'
 import { useAuth } from '@/lib/skdr-auth'
@@ -75,7 +77,7 @@ import {
   RECHARTS_TOOLTIP_STYLE,
 } from '@/lib/satusehat-theme'
 
-type FilterMode = 'minggu' | 'rentang' | 'bulan' | 'tahun'
+type FilterMode = 'tanggal' | 'minggu' | 'rentang' | 'bulan' | 'tahun'
 type T3Mode = 'pe' | 'respon_pertama' | 'lab'
 type GeoLevel = 'nasional' | 'provinsi' | 'kabkota'
 type SumberEvaluasi = 'semua_ebs' | 'form_ebs_zoonosis'
@@ -163,6 +165,8 @@ interface DetailReportRow {
 
 interface FilterState {
   mode: FilterMode
+  tgl1: string
+  tgl2: string
   minggu: string
   mingguAkhir: string
   bulan: string
@@ -182,11 +186,29 @@ interface SelectOpt {
 }
 
 const MODE_OPTIONS: SelectOpt[] = [
+  { label: 'Rentang Tanggal', value: 'tanggal' },
   { label: 'Per Minggu', value: 'minggu' },
   { label: 'Rentang Minggu', value: 'rentang' },
   { label: 'Per Bulan', value: 'bulan' },
   { label: 'Tahunan', value: 'tahun' },
 ]
+
+function formatDisplayDate(iso: string): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
+  const [y, m, d] = iso.split('-')
+  return `${d}-${m}-${y}`
+}
+
+function normalizeCalendarDate(val: unknown, fallback: string): string {
+  if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}/.test(val)) return val.slice(0, 10)
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    const y = val.getFullYear()
+    const m = String(val.getMonth() + 1).padStart(2, '0')
+    const d = String(val.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+  }
+  return fallback
+}
 
 const T3_OPTIONS: { value: T3Mode; label: string; desc: string }[] = [
   {
@@ -232,6 +254,8 @@ export default function DashboardEbsView() {
 
   const [draft, setDraft] = useState<FilterState>(() => ({
     mode: 'minggu',
+    tgl1: '2026-01-01',
+    tgl2: '2026-12-31',
     minggu: 'auto',
     mingguAkhir: 'auto',
     bulan: '4',
@@ -243,6 +267,9 @@ export default function DashboardEbsView() {
     kabkota: lockedKab,
     sumber: 'semua_ebs',
   }))
+
+  const [fromPopOpen, setFromPopOpen] = useState(false)
+  const [toPopOpen, setToPopOpen] = useState(false)
 
   const [provinces, setProvinces] = useState<SelectOpt[]>([])
   const [kabkotaList, setKabkotaList] = useState<SelectOpt[]>([])
@@ -363,6 +390,10 @@ export default function DashboardEbsView() {
           level: lockedKab ? 'kabkota' : lockedProv ? 'provinsi' : f.level,
           sumber: f.sumber,
         })
+        if (f.mode === 'tanggal' && f.tgl1 && f.tgl2) {
+          qs.set('tgl1', f.tgl1)
+          qs.set('tgl2', f.tgl2)
+        }
         if (f.mode === 'rentang' && f.mingguAkhir !== 'auto') qs.set('minggu_akhir', f.mingguAkhir)
         if (f.mode === 'bulan') qs.set('bulan', f.bulan)
         if (f.penyakit) qs.set('penyakit', f.penyakit)
@@ -380,12 +411,19 @@ export default function DashboardEbsView() {
           throw new Error((json as any)?.error || `Gagal memuat Analisa Kinerja EBS (HTTP ${res.status})`)
         }
         setData(json)
-        if (f.minggu === 'auto' && json.period?.resolvedMinggu) {
-          const rm = String(json.period.resolvedMinggu)
-          setDraft((prev) =>
-            prev.minggu === 'auto' ? { ...prev, minggu: rm, mingguAkhir: rm } : prev
-          )
-        }
+        setDraft((prev) => {
+          const next = { ...prev }
+          if (f.minggu === 'auto' && json.period?.resolvedMinggu) {
+            const rm = String(json.period.resolvedMinggu)
+            next.minggu = rm
+            next.mingguAkhir = rm
+          }
+          if (json.period?.tgl1 && json.period?.tgl2 && f.mode !== 'tanggal') {
+            next.tgl1 = json.period.tgl1
+            next.tgl2 = json.period.tgl2
+          }
+          return next
+        })
       } catch (err: any) {
         setError(err?.message || 'Data Analisa Kinerja EBS WHO 7-1-7 belum dapat dimuat.')
       } finally {
@@ -665,6 +703,8 @@ export default function DashboardEbsView() {
   const handleReset = () => {
     const next: FilterState = {
       mode: 'minggu',
+      tgl1: '2026-01-01',
+      tgl2: '2026-12-31',
       minggu: 'auto',
       mingguAkhir: 'auto',
       bulan: '4',
@@ -961,8 +1001,8 @@ export default function DashboardEbsView() {
       >
         {filterOpen ? (
           <div className="space-y-3.5">
-            {/* Compact Primary Filter Row (4 Core Inputs) */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {/* Compact Primary Filter Row (Mode, Periode/Rentang Tanggal, Tahun, Penyakit) */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <TtdkSelectbox
                 label="Mode Periode"
                 size="sm"
@@ -970,10 +1010,136 @@ export default function DashboardEbsView() {
                 block
                 options={MODE_OPTIONS}
                 value={draft.mode}
-                onChange={(v: any) =>
-                  setDraft((prev) => ({ ...prev, mode: (v as FilterMode) || 'minggu' }))
-                }
+                onChange={(v: any) => {
+                  const nextMode = (v as FilterMode) || 'minggu'
+                  setDraft((prev) => {
+                    if (nextMode === 'tahun') {
+                      return {
+                        ...prev,
+                        mode: nextMode,
+                        tgl1: `${prev.tahun}-01-01`,
+                        tgl2: `${prev.tahun}-12-31`,
+                      }
+                    }
+                    if (nextMode === 'bulan') {
+                      const m = Math.max(1, Math.min(12, Number(prev.bulan) || 4))
+                      const lastDay = new Date(prev.tahun, m, 0).getDate()
+                      return {
+                        ...prev,
+                        mode: nextMode,
+                        tgl1: `${prev.tahun}-${String(m).padStart(2, '0')}-01`,
+                        tgl2: `${prev.tahun}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+                      }
+                    }
+                    if (nextMode === 'minggu' && prev.minggu !== 'auto') {
+                      const rng = getEpiWeekDateRange(prev.tahun, Number(prev.minggu) || 12)
+                      return {
+                        ...prev,
+                        mode: nextMode,
+                        tgl1: rng.startIso,
+                        tgl2: rng.endIso,
+                      }
+                    }
+                    return { ...prev, mode: nextMode }
+                  })
+                }}
               />
+
+              {/* Rentang Tanggal (Range Date — always accessible in primary filter bar) */}
+              <div className="ttdk-form-item sm:col-span-2 lg:col-span-2" data-testid="ebs-date-range">
+                <label className="ttdk-form-label">
+                  Rentang Tanggal
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <TtdkPopover
+                      open={fromPopOpen}
+                      onOpenChange={setFromPopOpen}
+                      arrow
+                      content={{ side: 'bottom', align: 'start', sideOffset: 6 }}
+                      panel={
+                        <div className="p-2">
+                          <TtdkCalendar
+                            locale="id-ID"
+                            size="sm"
+                            rounded="md"
+                            variant="flat"
+                            value={draft.tgl1}
+                            max={draft.tgl2}
+                            onValueChange={(val: unknown) => {
+                              const nextFrom = normalizeCalendarDate(val, draft.tgl1)
+                              setDraft((prev) => ({
+                                ...prev,
+                                mode: 'tanggal',
+                                tgl1: nextFrom,
+                                tgl2: nextFrom > prev.tgl2 ? nextFrom : prev.tgl2,
+                                tahun: Number(nextFrom.slice(0, 4)) || prev.tahun,
+                              }))
+                              setFromPopOpen(false)
+                            }}
+                          />
+                        </div>
+                      }
+                    >
+                      <div className="cursor-pointer">
+                        <TtdkInput
+                          readOnly
+                          size="sm"
+                          rounded="md"
+                          aria-label="Tanggal Mulai EBS"
+                          placeholder="DD-MM-YYYY"
+                          value={formatDisplayDate(draft.tgl1)}
+                          iconRight={<Calendar className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />}
+                        />
+                      </div>
+                    </TtdkPopover>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-semibold text-[#62686f]">s.d.</span>
+                  <div className="min-w-0 flex-1">
+                    <TtdkPopover
+                      open={toPopOpen}
+                      onOpenChange={setToPopOpen}
+                      arrow
+                      content={{ side: 'bottom', align: 'end', sideOffset: 6 }}
+                      panel={
+                        <div className="p-2">
+                          <TtdkCalendar
+                            locale="id-ID"
+                            size="sm"
+                            rounded="md"
+                            variant="flat"
+                            value={draft.tgl2}
+                            min={draft.tgl1}
+                            onValueChange={(val: unknown) => {
+                              const nextTo = normalizeCalendarDate(val, draft.tgl2)
+                              setDraft((prev) => ({
+                                ...prev,
+                                mode: 'tanggal',
+                                tgl2: nextTo,
+                                tgl1: nextTo < prev.tgl1 ? nextTo : prev.tgl1,
+                                tahun: Number(nextTo.slice(0, 4)) || prev.tahun,
+                              }))
+                              setToPopOpen(false)
+                            }}
+                          />
+                        </div>
+                      }
+                    >
+                      <div className="cursor-pointer">
+                        <TtdkInput
+                          readOnly
+                          size="sm"
+                          rounded="md"
+                          aria-label="Tanggal Akhir EBS"
+                          placeholder="DD-MM-YYYY"
+                          value={formatDisplayDate(draft.tgl2)}
+                          iconRight={<Calendar className="h-3.5 w-3.5 text-[#62686f]" aria-hidden="true" />}
+                        />
+                      </div>
+                    </TtdkPopover>
+                  </div>
+                </div>
+              </div>
 
               {draft.mode === 'minggu' && (
                 <TtdkSelectbox
@@ -984,7 +1150,16 @@ export default function DashboardEbsView() {
                   block
                   options={weekOptions}
                   value={draft.minggu === 'auto' ? String(data?.period?.resolvedMinggu || 12) : draft.minggu}
-                  onChange={(v: any) => setDraft((prev) => ({ ...prev, minggu: String(v || '12') }))}
+                  onChange={(v: any) => {
+                    const wk = Number(v) || 12
+                    const rng = getEpiWeekDateRange(draft.tahun, wk)
+                    setDraft((prev) => ({
+                      ...prev,
+                      minggu: String(wk),
+                      tgl1: rng.startIso,
+                      tgl2: rng.endIso,
+                    }))
+                  }}
                 />
               )}
 
@@ -998,7 +1173,15 @@ export default function DashboardEbsView() {
                     block
                     options={weekOptions}
                     value={draft.minggu === 'auto' ? String(data?.period?.sw || 1) : draft.minggu}
-                    onChange={(v: any) => setDraft((prev) => ({ ...prev, minggu: String(v || '1') }))}
+                    onChange={(v: any) => {
+                      const wk = Number(v) || 1
+                      const rng = getEpiWeekDateRange(draft.tahun, wk)
+                      setDraft((prev) => ({
+                        ...prev,
+                        minggu: String(wk),
+                        tgl1: rng.startIso,
+                      }))
+                    }}
                   />
                   <TtdkSelectbox
                     label="Minggu Akhir"
@@ -1012,9 +1195,15 @@ export default function DashboardEbsView() {
                         ? String(data?.period?.ew || 12)
                         : draft.mingguAkhir
                     }
-                    onChange={(v: any) =>
-                      setDraft((prev) => ({ ...prev, mingguAkhir: String(v || '12') }))
-                    }
+                    onChange={(v: any) => {
+                      const wk = Number(v) || 12
+                      const rng = getEpiWeekDateRange(draft.tahun, wk)
+                      setDraft((prev) => ({
+                        ...prev,
+                        mingguAkhir: String(wk),
+                        tgl2: rng.endIso,
+                      }))
+                    }}
                   />
                 </div>
               )}
@@ -1027,26 +1216,40 @@ export default function DashboardEbsView() {
                   block
                   options={MONTH_OPTIONS}
                   value={draft.bulan}
-                  onChange={(v: any) => setDraft((prev) => ({ ...prev, bulan: String(v || '4') }))}
+                  onChange={(v: any) => {
+                    const m = Math.max(1, Math.min(12, Number(v) || 4))
+                    const lastDay = new Date(draft.tahun, m, 0).getDate()
+                    setDraft((prev) => ({
+                      ...prev,
+                      bulan: String(m),
+                      tgl1: `${prev.tahun}-${String(m).padStart(2, '0')}-01`,
+                      tgl2: `${prev.tahun}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+                    }))
+                  }}
                 />
               )}
 
-              <TtdkSelectbox
-                label="Tahun"
-                size="sm"
-                rounded="md"
-                block
-                options={yearOptions}
-                value={String(draft.tahun)}
-                onChange={(v: any) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    tahun: Number(v) || 2026,
-                    minggu: 'auto',
-                    mingguAkhir: 'auto',
-                  }))
-                }
-              />
+              {(draft.mode === 'tanggal' || draft.mode === 'tahun') && (
+                <TtdkSelectbox
+                  label="Tahun"
+                  size="sm"
+                  rounded="md"
+                  block
+                  options={yearOptions}
+                  value={String(draft.tahun)}
+                  onChange={(v: any) => {
+                    const yr = Number(v) || 2026
+                    setDraft((prev) => ({
+                      ...prev,
+                      tahun: yr,
+                      minggu: 'auto',
+                      mingguAkhir: 'auto',
+                      tgl1: `${yr}-${prev.tgl1.slice(5) || '01-01'}`,
+                      tgl2: `${yr}-${prev.tgl2.slice(5) || '12-31'}`,
+                    }))
+                  }}
+                />
+              )}
 
               <TtdkSelectbox
                 label="Penyakit / Rumor"
@@ -1067,6 +1270,25 @@ export default function DashboardEbsView() {
                 data-testid="ebs-advanced-filters"
               >
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {draft.mode !== 'tanggal' && draft.mode !== 'tahun' && (
+                    <TtdkSelectbox
+                      label="Tahun"
+                      size="sm"
+                      rounded="md"
+                      block
+                      options={yearOptions}
+                      value={String(draft.tahun)}
+                      onChange={(v: any) => {
+                        const yr = Number(v) || 2026
+                        setDraft((prev) => ({
+                          ...prev,
+                          tahun: yr,
+                          minggu: 'auto',
+                          mingguAkhir: 'auto',
+                        }))
+                      }}
+                    />
+                  )}
                   <TtdkSelectbox
                     label="T3 Respon"
                     size="sm"

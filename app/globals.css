@@ -403,6 +403,29 @@
   border-radius: var(--ttdk-radius-sm, 8px);
 }
 
+/* Prevent TtdkCard overflow:hidden from clipping TtdkSelectbox / TtdkPopover dropdowns
+   and squeezing Floating UI availableHeight inside compact filter cards */
+.ttdk-card:has(.ttdk-selectbox-control),
+.ttdk-card:has(.ttdk-popover),
+.ttdk-card:has(.ttdk-dropdown),
+.ttdk-card[data-testid*="filter"] {
+  overflow: visible !important;
+}
+
+.ttdk-card:has(.ttdk-selectbox-control[data-open="true"]),
+.ttdk-card:has(.ttdk-selectbox-dropdown),
+.ttdk-card:has([data-open="true"]) {
+  z-index: 60;
+}
+
+.ttdk-selectbox-dropdown {
+  z-index: 250 !important;
+}
+
+.ttdk-selectbox-options-list {
+  max-height: 320px;
+}
+
 .ttdk-button.ssds-hero-outline-btn,
 .ttdk-button[data-variant="neutral"][data-appearance="outline"].ssds-hero-outline-btn {
   color: #ffffff !important;

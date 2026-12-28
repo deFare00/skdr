@@ -76,7 +76,22 @@ export async function GET(req: NextRequest) {
 
   const scope = await resolveRequestUserScope(req)
   const mode = (sp.get('mode') || 'minggu').toLowerCase()
-  const tahun = Math.max(2020, Math.min(2030, Number(sp.get('tahun')) || 2026))
+  const tgl1Param = (sp.get('tgl1') || '').trim()
+  const tgl2Param = (sp.get('tgl2') || '').trim()
+  const hasValidDateRange =
+    /^\d{4}-\d{2}-\d{2}$/.test(tgl1Param) && /^\d{4}-\d{2}-\d{2}$/.test(tgl2Param)
+  const safeTgl1 = hasValidDateRange ? (tgl1Param <= tgl2Param ? tgl1Param : tgl2Param) : ''
+  const safeTgl2 = hasValidDateRange ? (tgl1Param <= tgl2Param ? tgl2Param : tgl1Param) : ''
+
+  const tahun = Math.max(
+    2020,
+    Math.min(
+      2030,
+      mode === 'tanggal' && safeTgl2
+        ? Number(safeTgl2.slice(0, 4)) || 2026
+        : Number(sp.get('tahun')) || 2026,
+    ),
+  )
   const maxWeeks = getWeeksInYear(tahun)
   const mingguRaw = sp.get('minggu') || (backendUrl ? 'auto' : scope ? '47' : '49')
   const mingguAkhirRaw = Number(sp.get('minggu_akhir')) || 0
@@ -115,13 +130,13 @@ export async function GET(req: NextRequest) {
       })
     }
     const payload = getPreviewEbs717Payload(sp, scope)
-    const swPreview =
+    let swPreview =
       mode === 'tahun'
         ? 1
         : mode === 'bulan'
         ? resolveMonthWeekSpan(tahun, bulan).sw
         : Number(mingguRaw) || (scope ? 47 : 49)
-    const ewPreview =
+    let ewPreview =
       mode === 'tahun'
         ? maxWeeks
         : mode === 'bulan'
@@ -130,15 +145,27 @@ export async function GET(req: NextRequest) {
         ? Math.max(swPreview, mingguAkhirRaw || swPreview)
         : swPreview
 
+    let tgl1Preview = getEpiWeekDateRange(tahun, swPreview).startIso
+    let tgl2Preview = getEpiWeekDateRange(tahun, ewPreview).endIso
+
+    if (mode === 'tanggal' && safeTgl1 && safeTgl2) {
+      const sEpi = getMmwrEpiWeek(safeTgl1)
+      const eEpi = getMmwrEpiWeek(safeTgl2)
+      swPreview = sEpi.week
+      ewPreview = eEpi.week
+      tgl1Preview = safeTgl1
+      tgl2Preview = safeTgl2
+    }
+
     return NextResponse.json({
       ...payload,
       period: {
         tahun,
         sw: swPreview,
         ew: ewPreview,
-        tgl1: getEpiWeekDateRange(tahun, swPreview).startIso,
-        tgl2: getEpiWeekDateRange(tahun, ewPreview).endIso,
-        resolvedMinggu: swPreview,
+        tgl1: tgl1Preview,
+        tgl2: tgl2Preview,
+        resolvedMinggu: ewPreview,
         availableWeeks: Array.from({ length: maxWeeks }, (_, i) => i + 1),
       },
       appliedLevel: level,
@@ -194,31 +221,46 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  let sy = tahun
+  let ey = tahun
   let sw = resolvedMinggu
   let ew = resolvedMinggu
-  if (mode === 'rentang') {
-    const mEnd = mingguAkhirRaw > 0 ? Math.min(maxWeeks, mingguAkhirRaw) : resolvedMinggu
-    sw = Math.min(resolvedMinggu, mEnd)
-    ew = Math.max(resolvedMinggu, mEnd)
-  } else if (mode === 'bulan') {
-    const span = resolveMonthWeekSpan(tahun, bulan)
-    sw = span.sw
-    ew = span.ew
-  } else if (mode === 'tahun') {
-    sw = 1
-    ew = maxWeeks
-  }
+  let tgl1 = ''
+  let tgl2 = ''
 
-  const tgl1 = getEpiWeekDateRange(tahun, sw).startIso
-  const tgl2 = getEpiWeekDateRange(tahun, ew).endIso
+  if (mode === 'tanggal' && safeTgl1 && safeTgl2) {
+    const sEpi = getMmwrEpiWeek(safeTgl1)
+    const eEpi = getMmwrEpiWeek(safeTgl2)
+    sy = sEpi.year
+    sw = sEpi.week
+    ey = eEpi.year
+    ew = eEpi.week
+    tgl1 = safeTgl1
+    tgl2 = safeTgl2
+  } else {
+    if (mode === 'rentang') {
+      const mEnd = mingguAkhirRaw > 0 ? Math.min(maxWeeks, mingguAkhirRaw) : resolvedMinggu
+      sw = Math.min(resolvedMinggu, mEnd)
+      ew = Math.max(resolvedMinggu, mEnd)
+    } else if (mode === 'bulan') {
+      const span = resolveMonthWeekSpan(tahun, bulan)
+      sw = span.sw
+      ew = span.ew
+    } else if (mode === 'tahun') {
+      sw = 1
+      ew = maxWeeks
+    }
+    tgl1 = getEpiWeekDateRange(tahun, sw).startIso
+    tgl2 = getEpiWeekDateRange(tahun, ew).endIso
+  }
 
   // Drill-down detail endpoint for clicked region row
   if (detailKey || detailLabel) {
     const dQs = new URLSearchParams({
       sumber: 'ebs',
-      sy: String(tahun),
+      sy: String(sy),
       sw: String(sw),
-      ey: String(tahun),
+      ey: String(ey),
       ew: String(ew),
       per: '100',
     })
@@ -254,9 +296,9 @@ export async function GET(req: NextRequest) {
   // Build shared Analisa query params
   const baseAnalisa = new URLSearchParams({
     sumber: 'ebs',
-    sy: String(tahun),
+    sy: String(sy),
     sw: String(sw),
-    ey: String(tahun),
+    ey: String(ey),
     ew: String(ew),
   })
   if (effectiveProv) baseAnalisa.set('prov', effectiveProv)
