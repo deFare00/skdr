@@ -1089,8 +1089,13 @@ export default function DashboardExecutiveView() {
             )}
           </div>
         }
+        wideActions
         actions={
-          <div className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap lg:justify-end">
+          <nav
+            aria-label="Navigasi Modul Dashboard SKDR"
+            className="grid w-full grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-6 2xl:w-auto"
+            data-testid="dashboard-module-tabs"
+          >
             {QUICK_MODULE_NAV.map((nav) => {
               const Icon = nav.icon
               const isHomeOverview =
@@ -1109,14 +1114,19 @@ export default function DashboardExecutiveView() {
                 ? nav.key === 'spasial'
                 : false
               return (
-                <Link key={nav.href} href={nav.href} className="inline-flex shrink-0 whitespace-nowrap">
+                <Link
+                  key={nav.href}
+                  href={nav.href}
+                  className="block w-full min-w-0 2xl:w-[144px]"
+                >
                   <TtdkButton
                     type="button"
                     variant={isActive ? 'primary' : 'neutral'}
                     appearance={isActive ? 'solid' : 'outline'}
                     size="sm"
                     rounded="lg"
-                    className="whitespace-nowrap"
+                    block
+                    className="skdr-module-tab-btn"
                     aria-pressed={isActive ? true : undefined}
                     data-testid={`module-btn-${nav.key}`}
                     iconLeft={<Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
@@ -1126,7 +1136,7 @@ export default function DashboardExecutiveView() {
                 </Link>
               )
             })}
-          </div>
+          </nav>
         }
       />
 

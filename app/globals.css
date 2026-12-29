@@ -403,6 +403,19 @@
   border-radius: var(--ttdk-radius-sm, 8px);
 }
 
+/* Uniform SATUSEHAT module navigation tabs across Dashboard SKDR, IBS, EBS, MBG, Zoonosis, Pemetaan Risiko */
+.ttdk-button.skdr-module-tab-btn {
+  width: 100% !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+  line-height: 16px !important;
+  font-weight: 600 !important;
+  justify-content: center !important;
+  white-space: nowrap !important;
+}
+
 /* Prevent TtdkCard overflow:hidden from clipping TtdkSelectbox / TtdkPopover dropdowns
    and squeezing Floating UI availableHeight inside compact filter cards */
 .ttdk-card:has(.ttdk-selectbox-control),
