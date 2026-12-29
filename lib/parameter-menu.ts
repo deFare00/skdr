@@ -44,7 +44,7 @@ const item = (
 export const PARAMETER_CATALOG: Record<ParameterDomainSlug, ParameterCatalogItem[]> = {
   umum: [
     item('umum', 1, 'alert-type', 'Alert Type', 'AlertTriangle', false),
-    item('umum', 2, 'parameter-type', 'Parameter Type', 'Tags'),
+    item('umum', 2, 'parameter-type', 'Parameter Type', 'Tags', false),
     item('umum', 3, 'parameter-alert', 'Parameter Alert', 'Bell'),
     item('umum', 4, 'penyakit', 'Penyakit', 'Stethoscope', false),
     item('umum', 5, 'tahun', 'Tahun', 'Calendar'),
