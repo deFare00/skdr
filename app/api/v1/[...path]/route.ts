@@ -9,6 +9,7 @@ import {
   getPreviewEbsDashPayload,
   getPreviewIbsDashPayload,
   getPreviewKabkota,
+  getPreviewKecamatan,
   getPreviewKinerjaPayload,
   getPreviewMbgGiziPayload,
   getPreviewMbgKeracunanPayload,
@@ -16,6 +17,24 @@ import {
   getPreviewSettingsPayload,
   getPreviewUnits,
 } from '@/lib/preview-data'
+import {
+  addLocalLampiran,
+  checkLocalDupEbs,
+  computeResponAwal,
+  createLocalEbs,
+  deleteLocalEbs,
+  deleteLocalLampiran,
+  getLocalEbs,
+  getLocalLampiranFile,
+  getLocalOpsiPayload,
+  getLocalPrefill,
+  listLocalEbs,
+  submitLocalEbs,
+  updateLocalEbs,
+  updateLocalLampiran,
+} from '@/lib/laporan/local-store'
+import { EBS_LAMPIRAN_LIMITS, EBS_OPSI, EBS_PENYAKIT_LIST, findEbsSop } from '@/lib/laporan/ebs-reference'
+import { fetchStgJson, getStgApiBaseUrl } from '@/lib/skdr-stg-api'
 import { getPreviewZoonosisNewPayload } from '@/lib/preview-zoonosis'
 import {
   getPreviewUserFromRequest,
@@ -119,14 +138,214 @@ async function handle(
     }
 
     const scopedParams = buildScopedSearchParams(req, subPath, scope)
-    const qsStr = scopedParams.toString()
-    const overrideSearch = scope ? (qsStr ? `?${qsStr}` : '') : undefined
+    const isEbsListGet = subPath === '/laporan/ebs' && method === 'GET'
+    const isNonDefaultSort =
+      (req.nextUrl.searchParams.get('sort_by') || 'updated_at') !== 'updated_at' ||
+      (req.nextUrl.searchParams.get('sort_dir') || 'desc') !== 'desc'
+    const hasExtendedEbsFilter =
+      isEbsListGet &&
+      (isNonDefaultSort ||
+        [
+          'ada_kematian',
+          'klb',
+          'tgl_dari',
+          'tgl_sampai',
+          'tahun',
+          'bulan',
+          'jenis_unit',
+          'provinsi_id',
+          'kabkota_id',
+          'kecamatan',
+          'unit',
+          'penyakit_rumor',
+          'penyakit_terverifikasi',
+          'status_kejadian',
+        ].some((k) => {
+          const val = req.nextUrl.searchParams.get(k)
+          return Boolean(val && val.trim() !== '')
+        }))
+
+    let overrideSearch: string | undefined = scope
+      ? scopedParams.toString()
+        ? `?${scopedParams.toString()}`
+        : ''
+      : undefined
+
+    if (isEbsListGet && hasExtendedEbsFilter) {
+      const up = new URLSearchParams(scopedParams)
+      const accelSearch =
+        up.get('search') ||
+        up.get('penyakit_rumor') ||
+        up.get('penyakit_terverifikasi') ||
+        up.get('unit') ||
+        ''
+      if (accelSearch) up.set('search', accelSearch)
+      up.set('page', '1')
+      up.set('per_page', '100')
+      overrideSearch = `?${up.toString()}`
+    }
 
     const upstreamRes = await proxyBackendRequest(req, `/api/v1${subPath}`, overrideSearch, {
-      timeoutMs: 3000,
+      timeoutMs: 4000,
     })
 
     if (upstreamRes.status !== 502) {
+      // Enrich /laporan-ref/opsi with complete 76 diseases (+ SOP), 32 sumber informasi, 44 hasil lab
+      if (subPath === '/laporan-ref/opsi' && method === 'GET' && upstreamRes.status === 200) {
+        try {
+          const j = await upstreamRes.clone().json()
+          if (j?.data) {
+            const mergedOpsi: Record<string, { value: string; label: string }[]> = { ...(j.data.opsi || {}) }
+            for (const [grp, officialList] of Object.entries(EBS_OPSI)) {
+              const existing = Array.isArray(mergedOpsi[grp]) ? mergedOpsi[grp] : []
+              const seen = new Set(existing.map((o: any) => String(o.value || '').toLowerCase()))
+              const combined = [...existing]
+              for (const item of officialList) {
+                if (!seen.has(item.value.toLowerCase())) {
+                  combined.push(item)
+                  seen.add(item.value.toLowerCase())
+                }
+              }
+              mergedOpsi[grp] = combined
+            }
+            const upPenyakit = Array.isArray(j.data.penyakit) ? j.data.penyakit : []
+            const seenP = new Set<string>()
+            const mergedPenyakit = upPenyakit.map((p: any) => {
+              const key = String(p.value || '').toLowerCase()
+              seenP.add(key)
+              const matched = findEbsSop(p.value || p.label)
+              return {
+                ...p,
+                sop: p.sop || matched?.sop,
+              }
+            })
+            for (const item of EBS_PENYAKIT_LIST) {
+              if (!seenP.has(item.value.toLowerCase())) {
+                mergedPenyakit.push(item)
+                seenP.add(item.value.toLowerCase())
+              }
+            }
+            j.data.opsi = mergedOpsi
+            j.data.penyakit = mergedPenyakit
+            if (!j.data.lampiran) j.data.lampiran = EBS_LAMPIRAN_LIMITS
+            const headers = new Headers(upstreamRes.headers)
+            headers.delete('content-length')
+            return NextResponse.json(j, { status: upstreamRes.status, headers })
+          }
+        } catch {
+          // Fallback to raw upstream response
+        }
+      }
+
+      // Enrich GET /laporan/ebs with extended filters + real 7-component Respon Awal & domisili details
+      if (isEbsListGet && upstreamRes.status === 200) {
+        try {
+          const j = await upstreamRes.clone().json()
+          if (Array.isArray(j?.data)) {
+            const sp = req.nextUrl.searchParams
+            let rows: any[] = j.data
+            const adaKematian = sp.get('ada_kematian') === '1' || sp.get('ada_kematian') === 'true'
+            const klbF = sp.get('klb') || ''
+            const tglDari = sp.get('tgl_dari') || ''
+            const tglSampai = sp.get('tgl_sampai') || ''
+            const tahunF = sp.get('tahun') || ''
+            const bulanF = sp.get('bulan') || ''
+            const jenisUnitF = sp.get('jenis_unit') || ''
+            const penyakitRumorF = (sp.get('penyakit_rumor') || '').toLowerCase()
+            const penyakitVerifF = (sp.get('penyakit_terverifikasi') || '').toLowerCase()
+            const statusKejadianF = (sp.get('status_kejadian') || '').toLowerCase()
+            const unitF = (sp.get('unit') || '').trim().toLowerCase()
+            const sortBy = sp.get('sort_by') || ''
+            const sortDir = sp.get('sort_dir') === 'asc' ? 1 : -1
+
+            if (hasExtendedEbsFilter) {
+              rows = rows.filter((r: any) => {
+                if (adaKematian && !(Number(r.kematian) > 0)) return false
+                if (klbF && String(r.klb || '') !== klbF) return false
+                const tgl = String(r.tgl_laporan || '')
+                if (tglDari && tgl && tgl < tglDari) return false
+                if (tglSampai && tgl && tgl > tglSampai) return false
+                if (tahunF && tgl && !tgl.startsWith(tahunF)) return false
+                if (bulanF && tgl && tgl.slice(5, 7) !== bulanF.padStart(2, '0')) return false
+                if (jenisUnitF && String(r.jenis_unit || '').toLowerCase() !== jenisUnitF.toLowerCase()) return false
+                if (penyakitRumorF && String(r.penyakit || '').toLowerCase() !== penyakitRumorF) return false
+                if (penyakitVerifF && String(r.penyakit_terverifikasi || '').toLowerCase() !== penyakitVerifF) return false
+                if (statusKejadianF && String(r.status_kejadian || '').toLowerCase() !== statusKejadianF) return false
+                if (unitF && !String(r.unit || '').toLowerCase().includes(unitF)) return false
+                return true
+              })
+              if (sortBy) {
+                rows = [...rows].sort((a, b) => {
+                  const va = a[sortBy] ?? ''
+                  const vb = b[sortBy] ?? ''
+                  if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * sortDir
+                  return String(va).localeCompare(String(vb), 'id') * sortDir
+                })
+              }
+              const reqPage = Math.max(1, Number(sp.get('page') || 1))
+              const reqPerPage = Math.min(100, Math.max(1, Number(sp.get('per_page') || 20)))
+              const filteredTotal = rows.length
+              rows = rows.slice((reqPage - 1) * reqPerPage, reqPage * reqPerPage)
+              j.total = filteredTotal
+              j.total_pages = Math.max(1, Math.ceil(filteredTotal / reqPerPage))
+            }
+
+            // Enrich up to 25 visible rows with detail JSONB (Respon Awal 7 komponen, tgl_onset, domisili, update_count)
+            if (rows.length > 0 && rows.length <= 25) {
+              const cookie = req.headers.get('cookie')
+              const authHeader = req.headers.get('authorization')
+              const detailHeaders: Record<string, string> = { Accept: 'application/json' }
+              if (cookie) detailHeaders.cookie = cookie
+              if (authHeader) detailHeaders.authorization = authHeader
+
+              const enriched = await Promise.all(
+                rows.map(async (r: any) => {
+                  if (r.respon_awal) return r
+                  try {
+                    const ctrl = new AbortController()
+                    const tm = setTimeout(() => ctrl.abort(), 1500)
+                    const dRes = await fetch(`${backendUrl}/api/v1/laporan/ebs/${r.id}`, {
+                      headers: detailHeaders,
+                      cache: 'no-store',
+                      signal: ctrl.signal,
+                    })
+                    clearTimeout(tm)
+                    if (!dRes.ok) return r
+                    const dj = await dRes.json().catch(() => null)
+                    const d = dj?.data?.data || {}
+                    const evs = Array.isArray(dj?.data?.events) ? dj.data.events : []
+                    const updates = evs.filter((e: any) => e.event === 'diubah').length
+                    return {
+                      ...r,
+                      no_pe: r.no_pe || d.no_pe || null,
+                      tgl_onset: r.tgl_onset || d.tgl_onset || null,
+                      provinsi: r.provinsi || d.provinsi_nama || null,
+                      kecamatan: r.kecamatan || d.kecamatan_nama || d.kecamatan || null,
+                      dom_provinsi: r.dom_provinsi || d.dom_provinsi_nama || (d.dom_sama ? d.provinsi_nama : null) || null,
+                      dom_kabkota: r.dom_kabkota || d.dom_kabkota_nama || (d.dom_sama ? r.kabkota : null) || null,
+                      dom_kecamatan: r.dom_kecamatan || d.dom_kecamatan_nama || d.dom_kecamatan || (d.dom_sama ? d.kecamatan_nama || d.kecamatan : null) || null,
+                      dom_alamat: r.dom_alamat || d.dom_alamat || null,
+                      respon_awal: computeResponAwal(d),
+                      update_count: typeof r.update_count === 'number' ? r.update_count : updates,
+                    }
+                  } catch {
+                    return r
+                  }
+                }),
+              )
+              rows = enriched
+            }
+
+            j.data = rows
+            const headers = new Headers(upstreamRes.headers)
+            headers.delete('content-length')
+            return NextResponse.json(j, { status: upstreamRes.status, headers })
+          }
+        } catch {
+          // Fallback to raw upstream response
+        }
+      }
+
       if (
         scope &&
         upstreamRes.status === 200 &&
@@ -187,14 +406,13 @@ async function handle(
   }
 
   if (subPath === '/laporan-ref/opsi') {
+    const opsiPayload = getLocalOpsiPayload()
     return NextResponse.json({
       success: true,
       preview_mode: true,
       data: {
-        opsi: {},
-        penyakit: [],
+        ...opsiPayload,
         ibs_penyakit: FALLBACK_IBS_SEED,
-        today: new Date().toISOString().slice(0, 10),
       },
     })
   }
@@ -281,6 +499,211 @@ async function handle(
         diseases: disList.map((d) => ({ code: d.code, name: d.name, category: d.category || 'Surveilans IBS SKDR' })),
       },
     })
+  }
+
+  if (subPath === '/laporan-ref/kecamatan') {
+    const kid = req.nextUrl.searchParams.get('kabkota_id') || ''
+    if (stgConfigured && kid) {
+      try {
+        const stgRes = await fetchStgJson(
+          `${getStgApiBaseUrl()}/api/v1/analisa/opsi?kab=${encodeURIComponent(kid)}`,
+          { ttlMs: 300_000, timeoutMs: 8000 }
+        )
+        const kecArr = stgRes?.data?.kecamatan || stgRes?.data?.data?.kecamatan
+        if (stgRes.ok && Array.isArray(kecArr) && kecArr.length > 0) {
+          return NextResponse.json({
+            success: true,
+            data: kecArr.map((k: any) => ({
+              value: String(k.value ?? k.kode ?? k.name ?? k.label ?? k),
+              label: String(k.label ?? k.name ?? k.value ?? k),
+            })),
+          })
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    const list = getPreviewKecamatan(kid)
+    return NextResponse.json({
+      success: true,
+      preview_mode: true,
+      data: list.map((k) => ({ value: k.value, label: k.label })),
+    })
+  }
+
+  if (subPath === '/laporan-ref/unit') {
+    const jenis = req.nextUrl.searchParams.get('jenis') || ''
+    const kid = req.nextUrl.searchParams.get('kabkota_id') || ''
+    const pid = req.nextUrl.searchParams.get('province_id') || ''
+    const kec = req.nextUrl.searchParams.get('kecamatan') || ''
+    let units: { value: string; label: string; hint?: string }[] = []
+
+    if (stgConfigured && (kid || pid)) {
+      try {
+        const qs = new URLSearchParams()
+        if (pid) qs.set('province_id', pid)
+        if (kid) qs.set('kabkota_id', kid)
+        if (kec) qs.set('kecamatan', kec)
+        const stgRes = await fetchStgJson(
+          `${getStgApiBaseUrl()}/api/v1/filters/units?${qs.toString()}`,
+          { ttlMs: 300_000, timeoutMs: 8000 }
+        )
+        const arr = stgRes?.data?.data || stgRes?.data
+        if (stgRes.ok && Array.isArray(arr)) {
+          units = arr.map((u: any) => ({
+            value: String(u.code ?? u.value ?? u.name ?? u.label ?? ''),
+            label: String(u.label ?? u.name ?? u.value ?? ''),
+            hint: u.kind || u.kabkota || undefined,
+          }))
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    if (units.length === 0) {
+      units = getPreviewUnits(pid, kid, kec).map((u) => ({
+        value: u.value,
+        label: u.label,
+        hint: u.kind,
+      }))
+    }
+
+    if (jenis) {
+      const lowerJenis = jenis.toLowerCase()
+      const filtered = units.filter((u) => {
+        const text = `${u.label} ${u.hint || ''}`.toLowerCase()
+        if (lowerJenis === 'puskesmas') return text.includes('pkm') || text.includes('puskesmas')
+        if (lowerJenis === 'rumah sakit') return text.includes('rs') || text.includes('rumah sakit')
+        if (lowerJenis === 'klinik') return text.includes('klinik')
+        if (lowerJenis === 'laboratorium') return text.includes('lab') || text.includes('bblk') || text.includes('btkl')
+        return true
+      })
+      if (filtered.length > 0) {
+        units = filtered
+      } else if (lowerJenis.includes('dinas kesehatan kabupaten')) {
+        units = [{ value: `DINKES-KAB-${kid || '00'}`, label: `Dinas Kesehatan Kab/Kota`, hint: 'Dinas Kesehatan Kabupaten/Kota' }]
+      } else if (lowerJenis.includes('dinas kesehatan provinsi')) {
+        units = [{ value: `DINKES-PROV-${pid || '00'}`, label: `Dinas Kesehatan Provinsi`, hint: 'Dinas Kesehatan Provinsi' }]
+      } else if (lowerJenis === 'bkk') {
+        units = [{ value: `BKK-${pid || '00'}`, label: `BKK Kelas I Wilayah`, hint: 'Balai Kekarantinaan Kesehatan' }]
+      } else if (lowerJenis === 'pheoc') {
+        units = [{ value: 'PHEOC-KEMKES', label: 'PHEOC Kementerian Kesehatan RI', hint: 'PHEOC Pusat' }]
+      } else if (lowerJenis === 'laboratorium') {
+        units = [
+          { value: `LABKESDA-${kid || '00'}`, label: 'Labkesda Kab/Kota', hint: 'Laboratorium' },
+          { value: `BBLK-${pid || '00'}`, label: 'BBLK / BBTKLPP Rujukan', hint: 'Laboratorium' },
+        ]
+      }
+    }
+
+    return NextResponse.json({ success: true, data: units })
+  }
+
+  if (subPath === '/laporan-ref/prefill') {
+    const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+    return NextResponse.json({ success: true, preview_mode: true, data: getLocalPrefill(actor) })
+  }
+
+  if (subPath === '/laporan-ref/duplikat/ebs') {
+    const penyakit = req.nextUrl.searchParams.get('penyakit') || ''
+    const kab = Number(req.nextUrl.searchParams.get('kabkota_id') || 0)
+    const tgl = req.nextUrl.searchParams.get('tgl') || ''
+    const exclude = Number(req.nextUrl.searchParams.get('exclude') || 0)
+    return NextResponse.json({
+      success: true,
+      preview_mode: true,
+      data: checkLocalDupEbs(penyakit, kab, tgl, exclude),
+    })
+  }
+
+  if (subPath === '/laporan/ebs') {
+    if (method === 'GET') {
+      return NextResponse.json({ success: true, preview_mode: true, ...listLocalEbs(req.nextUrl.searchParams) })
+    }
+    if (method === 'POST') {
+      const body = await req.json().catch(() => ({}))
+      const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+      const rec = createLocalEbs(body?.data || {}, actor)
+      return NextResponse.json({ success: true, preview_mode: true, data: rec }, { status: 201 })
+    }
+  }
+
+  const ebsLampiranMatch = subPath.match(/^\/laporan\/ebs\/(\d+)\/lampiran(?:\/(\d+))?$/)
+  if (ebsLampiranMatch) {
+    const recId = Number(ebsLampiranMatch[1])
+    const lid = ebsLampiranMatch[2] ? Number(ebsLampiranMatch[2]) : null
+    if (method === 'POST' && !lid) {
+      const nama = req.nextUrl.searchParams.get('nama') || 'lampiran'
+      const judul = req.nextUrl.searchParams.get('judul')
+      const tipe = req.headers.get('content-type') || 'application/octet-stream'
+      const buf = Buffer.from(await req.arrayBuffer())
+      if (buf.byteLength > 5 * 1024 * 1024) {
+        return NextResponse.json({ success: false, error: 'Ukuran file melebihi 5 MB' }, { status: 413 })
+      }
+      const item = addLocalLampiran(recId, nama, judul, tipe, buf)
+      if (!item) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: item }, { status: 201 })
+    }
+    if (method === 'GET' && lid) {
+      const item = getLocalLampiranFile(recId, lid)
+      if (!item) return NextResponse.json({ success: false, error: 'Lampiran tidak ditemukan' }, { status: 404 })
+      const bin = Buffer.from(item.content_b64 || '', 'base64')
+      return new NextResponse(bin, {
+        status: 200,
+        headers: {
+          'content-type': item.tipe || 'application/octet-stream',
+          'content-disposition': `inline; filename="${item.nama_file.replace(/"/g, '')}"`,
+        },
+      })
+    }
+    if ((method === 'PATCH' || method === 'PUT') && lid) {
+      const body = await req.json().catch(() => ({}))
+      const nextList = updateLocalLampiran(recId, lid, body || {})
+      if (!nextList) return NextResponse.json({ success: false, error: 'Lampiran tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: nextList })
+    }
+    if (method === 'DELETE' && lid) {
+      const ok = deleteLocalLampiran(recId, lid)
+      if (!ok) return NextResponse.json({ success: false, error: 'Lampiran tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true })
+    }
+  }
+
+  const ebsSubmitMatch = subPath.match(/^\/laporan\/ebs\/(\d+)\/kirim$/)
+  if (ebsSubmitMatch && method === 'POST') {
+    const recId = Number(ebsSubmitMatch[1])
+    const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+    const res = submitLocalEbs(recId, actor)
+    if (!res.rec) return NextResponse.json({ success: false, error: res.error }, { status: 404 })
+    if (!res.ok) return NextResponse.json({ success: false, error: res.error, data: res.rec }, { status: 422 })
+    return NextResponse.json({ success: true, preview_mode: true, data: res.rec })
+  }
+
+  const ebsItemMatch = subPath.match(/^\/laporan\/ebs\/(\d+)$/)
+  if (ebsItemMatch) {
+    const recId = Number(ebsItemMatch[1])
+    const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+    if (method === 'GET') {
+      const rec = getLocalEbs(recId)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({
+        success: true,
+        preview_mode: true,
+        data: { ...rec, lampiran: rec.lampiran.map((l) => ({ ...l, content_b64: undefined })) },
+      })
+    }
+    if (method === 'PUT') {
+      const body = await req.json().catch(() => ({}))
+      const rec = updateLocalEbs(recId, body?.data || {}, actor)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'DELETE') {
+      const ok = deleteLocalEbs(recId, actor)
+      if (!ok) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true })
+    }
   }
 
   if (subPath === '/dasbor/skdr/kinerja') {

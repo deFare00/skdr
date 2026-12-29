@@ -149,13 +149,20 @@ export default function SearchSelect(props: SearchSelectProps) {
     const r = trigger.current.getBoundingClientRect()
     const spaceBelow = window.innerHeight - r.bottom
     const up = spaceBelow < 260 && r.top > spaceBelow
-    setPos({
-      top: up ? r.top - 4 : r.bottom + 4,
-      left: Math.min(r.left, Math.max(8, window.innerWidth - Math.max(r.width, 280) - 8)),
-      width: Math.max(r.width, 240),
+    const next = {
+      top: Math.round(up ? r.top - 4 : r.bottom + 4),
+      left: Math.round(Math.min(r.left, Math.max(8, window.innerWidth - Math.max(r.width, 280) - 8))),
+      width: Math.round(Math.max(r.width, 240)),
       up,
-    })
+    }
+    setPos((prev) =>
+      prev.top === next.top && prev.left === next.left && prev.width === next.width && prev.up === next.up
+        ? prev
+        : next,
+    )
   }
+
+  const closeRef = useRef<(refocus?: boolean) => void>(() => {})
 
   useEffect(() => {
     if (!open || mobile) return
@@ -163,7 +170,7 @@ export default function SearchSelect(props: SearchSelectProps) {
     const h = (e: MouseEvent | TouchEvent) => {
       const t = e.target as Node
       if (wrap.current?.contains(t) || panel.current?.contains(t)) return
-      close(false)
+      closeRef.current(false)
     }
     const onScroll = () => updatePos()
     document.addEventListener('mousedown', h)
@@ -176,7 +183,7 @@ export default function SearchSelect(props: SearchSelectProps) {
       window.removeEventListener('resize', onScroll)
       window.removeEventListener('scroll', onScroll, true)
     }
-  }) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, mobile]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setActive(0)
@@ -206,6 +213,7 @@ export default function SearchSelect(props: SearchSelectProps) {
     props.onBlur?.()
     if (refocus) requestAnimationFrame(() => trigger.current?.focus())
   }
+  closeRef.current = close
 
   const pick = (opt: SelectOption) => {
     if (opt.disabled) return

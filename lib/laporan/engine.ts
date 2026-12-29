@@ -55,9 +55,19 @@ export interface FieldDef {
 export interface SectionDef { id: string; title: string; desc?: string; fields: FieldDef[]; visible?: (d: Data) => boolean; tone?: 'accent' }
 export interface StepDef { id: string; title: string; desc?: string; sections: SectionDef[]; review?: boolean }
 
+import type { EbsSopInfo } from './ebs-reference'
+
 export interface Refs {
   opsi: Record<string, { value: string; label: string }[]>
-  penyakit: { value: string; label: string; disease_id: number | null; disease_name: string | null; symptoms: string | null; transmission: string | null }[]
+  penyakit: {
+    value: string
+    label: string
+    disease_id: number | null
+    disease_name: string | null
+    symptoms: string | null
+    transmission: string | null
+    sop?: EbsSopInfo
+  }[]
   ibs_penyakit: { kode: string; urutan: number; kode_sms: string; nama: string; nama_asli: string; is_total: boolean }[]
   today: string
   lampiran: { max_bytes: number; tipe: string[] }

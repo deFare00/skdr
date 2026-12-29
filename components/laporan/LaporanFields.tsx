@@ -1,7 +1,7 @@
 'use client'
 // PR 030: field renderers for the EBS/IBS wizards. Every choice field uses <SearchSelect>.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { CalendarDays, Download, FileUp, Info, Loader2, Minus, Paperclip, Plus, Search, Sparkles, Trash2, Wand2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpen, CalendarDays, Download, FileUp, Info, Loader2, Minus, Paperclip, Plus, Search, Sparkles, Trash2, Wand2 } from 'lucide-react'
 import { TtdkButton, TtdkCheckbox, ttdkToast } from '@/components/ui/Satusehat'
 import { inputCls } from '@/components/master/MasterUi'
 import SearchSelect, { type SelectOption } from '@/components/ui/SearchSelect'
@@ -10,6 +10,7 @@ import { SEXES, USIA_BANDS, usiaTotals } from '@/lib/laporan/ebs'
 import { IBS_COLS, ibsTotals } from '@/lib/laporan/ibs'
 import { UMUR_PARTS } from '@/lib/laporan/individu'
 import { lampiranUrl, uploadLampiran, type Geo, type Lampiran } from '@/lib/laporan/api'
+import EbsSopModal from './EbsSopModal'
 import RichText from './RichText'
 
 export interface FieldCtx {
@@ -83,6 +84,7 @@ export function FieldView({ f, ctx }: { f: FieldDef; ctx: FieldCtx }) {
 
 function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: string; invalid: boolean }) {
   const { data, readOnly: ro } = ctx
+  const [sopOpen, setSopOpen] = useState(false)
   const v = data[f.key]
   const blur = () => ctx.touch(f.key)
   const bad = invalid ? 'border-red-300 ring-1 ring-red-200' : ''
@@ -161,16 +163,46 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
     }
     case 'select': case 'multiselect': {
       const opts = optionsFor(f, ctx.refs, v)
+      const isPenyakitRumor = f.key === 'penyakit_rumor'
+      const matchedPenyakit = isPenyakitRumor && v ? ctx.refs.penyakit.find((p) => p.value === v) : null
       const extra = f.key === 'penyakit_terverifikasi' && data.penyakit_rumor && v !== data.penyakit_rumor && !ro
         ? <button type="button" onClick={() => ctx.set(f, data.penyakit_rumor)} className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"><Wand2 size={11} /> Sama dengan Penyakit Rumor ({data.penyakit_rumor})</button>
         : null
       return (
         <div>
-          {f.type === 'multiselect'
-            ? <SearchSelect multiple id={id} options={opts} value={Array.isArray(v) ? v : []} disabled={ro} invalid={invalid} ariaLabel={f.label} onChange={(x) => ctx.set(f, x)} onBlur={blur} testId={`ss-${f.key}`} />
-            : <SearchSelect id={id} options={opts} value={v ?? null} disabled={ro} invalid={invalid} ariaLabel={f.label} recentKey={f.options === 'penyakit' || f.options === 'ibs_penyakit' ? f.options : undefined}
-                placeholder={f.placeholder || (f.options === 'penyakit' || f.options === 'ibs_penyakit' ? `Cari dari ${opts.length} penyakit (nama atau kode)…` : '- Pilih -')} onChange={(x) => ctx.set(f, x)} onBlur={blur} testId={`ss-${f.key}`} />}
+          <div className={isPenyakitRumor ? 'flex items-center gap-2' : ''}>
+            <div className={isPenyakitRumor ? 'min-w-0 flex-1' : ''}>
+              {f.type === 'multiselect'
+                ? <SearchSelect multiple id={id} options={opts} value={Array.isArray(v) ? v : []} disabled={ro} invalid={invalid} ariaLabel={f.label} onChange={(x) => ctx.set(f, x)} onBlur={blur} testId={`ss-${f.key}`} />
+                : <SearchSelect id={id} options={opts} value={v ?? null} disabled={ro} invalid={invalid} ariaLabel={f.label} recentKey={f.options === 'penyakit' || f.options === 'ibs_penyakit' ? f.options : undefined}
+                    placeholder={f.placeholder || (f.options === 'penyakit' || f.options === 'ibs_penyakit' ? `Cari dari ${opts.length} penyakit (nama atau kode)…` : '- Pilih -')} onChange={(x) => ctx.set(f, x)} onBlur={blur} testId={`ss-${f.key}`} />}
+            </div>
+            {isPenyakitRumor && (
+              <TtdkButton
+                type="button"
+                variant="primary"
+                appearance="outline"
+                size="sm"
+                rounded="md"
+                disabled={!v}
+                onClick={() => setSopOpen(true)}
+                iconLeft={<BookOpen className="h-3.5 w-3.5" />}
+                title={v ? `Lihat SOP ${v}` : 'Pilih Penyakit Rumor untuk melihat SOP'}
+                data-testid="ebs-show-sop"
+              >
+                Lihat SOP
+              </TtdkButton>
+            )}
+          </div>
           {extra}
+          {isPenyakitRumor && (
+            <EbsSopModal
+              open={sopOpen}
+              penyakit={v ? String(v) : null}
+              sopOverride={matchedPenyakit?.sop ?? null}
+              onClose={() => setSopOpen(false)}
+            />
+          )}
         </div>
       )
     }
@@ -179,9 +211,10 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
     case 'province': {
       const g = ctx.geo
       const mirrored = f.key.startsWith('dom_') && data.dom_sama
+      const nameKey = f.key === 'dom_provinsi_id' ? 'dom_provinsi_nama' : 'provinsi_nama'
       return <SearchSelect id={id} options={g.provinces || []} loading={!g.provinces && g.loading('prov')} value={v != null ? String(v) : null} disabled={ro || mirrored}
         disabledHint={mirrored ? 'Sama dengan wilayah pelapor' : undefined} invalid={invalid} ariaLabel={f.label} placeholder="Cari provinsi…" recentKey="provinsi"
-        onOpen={g.loadProvinces} onChange={(x) => ctx.set(f, x ? Number(x) : null)} onBlur={blur} testId={`ss-${f.key}`} />
+        onOpen={g.loadProvinces} onChange={(x, o) => ctx.set(f, x ? Number(x) : null, { [nameKey]: o?.label ?? null })} onBlur={blur} testId={`ss-${f.key}`} />
     }
     case 'kabkota': {
       const g = ctx.geo
@@ -189,27 +222,35 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
       const mirrored = f.key.startsWith('dom_') && data.dom_sama
       const key = pid ? String(pid) : f.direct ? 'all' : ''
       const opts = key ? g.kab[key] || [] : []
+      const nameKey = f.key === 'dom_kabkota_id' ? 'dom_kabkota_nama' : 'kabkota_nama'
       return <SearchSelect id={id} options={opts} loading={!!key && !g.kab[key] && g.loading(`kab:${key}`)} value={v != null ? String(v) : null}
         disabled={ro || mirrored || !key} disabledHint={mirrored ? 'Sama dengan wilayah pelapor' : !key ? 'Pilih Provinsi dulu' : undefined} invalid={invalid} ariaLabel={f.label}
         placeholder={key === 'all' ? 'Cari kab/kota (semua provinsi)…' : 'Cari kab/kota…'} recentKey="kabkota"
         onOpen={() => key && g.loadKab(key)} onBlur={blur} testId={`ss-${f.key}`}
         onChange={(x, o) => {
-          const extra: Data = {}
-          if (f.direct && !pid && o && 'province_id' in o) extra[f.direct] = (o as any).province_id
+          const extra: Data = { [nameKey]: o?.label ?? null }
+          if (f.direct && !pid && o && 'province_id' in o) {
+            const pId = (o as any).province_id
+            extra[f.direct] = pId
+            const pNameKey = f.direct === 'dom_provinsi_id' ? 'dom_provinsi_nama' : 'provinsi_nama'
+            extra[pNameKey] = g.provinces?.find((p) => p.value === String(pId))?.label || o.hint || null
+          }
           ctx.set(f, x ? Number(x) : null, extra)
         }} />
     }
     case 'kecamatan': {
       const g = ctx.geo
       const kid = f.depends ? data[f.depends] : null
+      const mirrored = f.key.startsWith('dom_') && data.dom_sama
       const key = kid ? String(kid) : ''
       const opts = key ? g.kec[key] || [] : []
       const loaded = !!key && !!g.kec[key]
-      return <SearchSelect id={id} options={opts} loading={!!key && !loaded && g.loading(`kec:${key}`)} value={v ?? null} disabled={ro || !key}
-        disabledHint={!key ? 'Pilih Kab/Kota dulu' : undefined} invalid={invalid} ariaLabel={f.label} placeholder="Cari kecamatan…"
+      const nameKey = f.key === 'dom_kecamatan' ? 'dom_kecamatan_nama' : 'kecamatan_nama'
+      return <SearchSelect id={id} options={opts} loading={!!key && !loaded && g.loading(`kec:${key}`)} value={v ?? null} disabled={ro || mirrored || !key}
+        disabledHint={mirrored ? 'Sama dengan wilayah pelapor' : !key ? 'Pilih Kab/Kota dulu' : undefined} invalid={invalid} ariaLabel={f.label} placeholder="Cari kecamatan…"
         emptyText={loaded && !opts.length ? 'Belum ada daftar kecamatan untuk kab/kota ini' : undefined}
         onOpen={() => key && g.loadKec(key)} onBlur={blur} testId={`ss-${f.key}`}
-        onChange={(x, o) => ctx.set(f, x, { kecamatan_nama: o?.label ?? null })} />
+        onChange={(x, o) => ctx.set(f, x, { [nameKey]: o?.label ?? null })} />
     }
     case 'unit': return <UnitControl f={f} ctx={ctx} id={id} invalid={invalid} />
     case 'agegrid': return <AgeGrid ctx={ctx} />
@@ -234,7 +275,7 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
     }
     case 'check':
       return (
-        <div className={`rounded-lg border px-3 py-2.5 ${invalid ? 'border-red-300 bg-red-50/40' : 'border-[var(--color-border)] bg-[var(--color-surface-card)]'}`}>
+        <div className={`rounded-lg border px-3 py-2.5 ${invalid ? 'border-red-300 bg-red-50/40' : 'border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)]'}`}>
           <TtdkCheckbox
             id={id}
             size="sm"
@@ -247,13 +288,28 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
       )
     case 'domsama':
       return (
-        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2">
+        <div className="rounded-lg border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-secondary)] px-3 py-2">
           <TtdkCheckbox
             id={id}
             size="sm"
             checked={v === true}
             disabled={ro}
-            onChange={(checked) => ctx.set(f, checked, checked ? { dom_provinsi_id: data.provinsi_id ?? null, dom_kabkota_id: data.kabkota_id ?? null } : {})}
+            onChange={(checked) =>
+              ctx.set(
+                f,
+                checked,
+                checked
+                  ? {
+                      dom_provinsi_id: data.provinsi_id ?? null,
+                      dom_provinsi_nama: data.provinsi_nama ?? null,
+                      dom_kabkota_id: data.kabkota_id ?? null,
+                      dom_kabkota_nama: data.kabkota_nama ?? null,
+                      dom_kecamatan: data.kecamatan ?? null,
+                      dom_kecamatan_nama: data.kecamatan_nama ?? null,
+                    }
+                  : {},
+              )
+            }
             label={f.label}
           />
         </div>
@@ -472,9 +528,10 @@ function LampiranBox({ ctx }: { ctx: FieldCtx }) {
   const { refs, readOnly: ro } = ctx
   const [queue, setQueue] = useState<{ name: string; pct: number; err?: string }[]>([])
   const [drag, setDrag] = useState(false)
+  const [editingTitles, setEditingTitles] = useState<Record<number, string>>({})
   const input = useRef<HTMLInputElement>(null)
-  const max = refs.lampiran.max_bytes
-  const allowed = refs.lampiran.tipe
+  const max = refs.lampiran?.max_bytes ?? 5 * 1024 * 1024
+  const allowed = refs.lampiran?.tipe ?? []
   const extOk = (n: string) => /\.(pdf|jpe?g|png|webp|csv|docx?|xlsx?)$/i.test(n)
   const add = async (fileList: FileList | null) => {
     // copy first: the input is reset right after onChange, which empties the live FileList
@@ -496,8 +553,40 @@ function LampiranBox({ ctx }: { ctx: FieldCtx }) {
       }
     }
   }
+  const saveJudul = async (l: Lampiran, nextJudul: string) => {
+    const clean = nextJudul.trim()
+    ctx.setLampiran(ctx.lampiran.map((x) => (x.id === l.id ? { ...x, judul: clean || l.nama_file } : x)))
+    if (!ctx.recordId) return
+    try {
+      await fetch(lampiranUrl(ctx.jenis, ctx.recordId, l.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ judul: clean || l.nama_file }),
+      })
+    } catch {
+      // Keep optimistic title locally even if backend doesn't expose PATCH
+    }
+  }
+  const moveItem = async (idx: number, direction: 'up' | 'down') => {
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1
+    if (targetIdx < 0 || targetIdx >= ctx.lampiran.length) return
+    const item = ctx.lampiran[idx]
+    const copy = [...ctx.lampiran]
+    ;[copy[idx], copy[targetIdx]] = [copy[targetIdx], copy[idx]]
+    ctx.setLampiran(copy)
+    if (!ctx.recordId) return
+    try {
+      await fetch(lampiranUrl(ctx.jenis, ctx.recordId, item.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ direction }),
+      })
+    } catch {
+      // Keep optimistic order locally
+    }
+  }
   const del = async (l: Lampiran) => {
-    if (!ctx.recordId || !window.confirm(`Hapus lampiran "${l.nama_file}"?`)) return
+    if (!ctx.recordId || !window.confirm(`Hapus lampiran "${l.judul || l.nama_file}"?`)) return
     try {
       const res = await fetch(lampiranUrl(ctx.jenis, ctx.recordId, l.id), { method: 'DELETE' })
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
@@ -511,11 +600,11 @@ function LampiranBox({ ctx }: { ctx: FieldCtx }) {
           className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors ${drag ? 'border-primary bg-primary/5' : 'border-slate-200 bg-slate-50/50'}`}>
           <FileUp size={22} className="text-primary" />
           <p className="text-sm text-slate-600">Tarik file ke sini atau <button type="button" className="font-semibold text-primary hover:underline" onClick={() => input.current?.click()}>pilih file</button></p>
-          <p className="text-[11px] text-slate-400">PDF, gambar (JPG/PNG/WEBP), CSV, Word, Excel · maks {fmtSize(max)} per file · draf disimpan otomatis sebelum unggah</p>
+          <p className="text-[11px] text-slate-400">PDF, gambar (JPG/PNG/WEBP), CSV, Word, Excel · maks {fmtSize(max)} per file · judul & urutan file dapat diatur setelah unggah</p>
           <input ref={input} type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.csv,.doc,.docx,.xls,.xlsx" onChange={(e) => { add(e.target.files); e.target.value = '' }} />
         </div>
       )}
-      <ul className="mt-2 space-y-1.5">
+      <ul className="mt-3 space-y-2">
         {queue.map((x) => (
           <li key={`q-${x.name}`} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${x.err ? 'border-red-200 bg-red-50 text-red-700' : 'border-slate-200'}`}>
             {x.err ? <Info size={13} /> : <Loader2 size={13} className="animate-spin text-primary" />}
@@ -524,15 +613,60 @@ function LampiranBox({ ctx }: { ctx: FieldCtx }) {
               : <span className="w-24"><span className="block h-1.5 overflow-hidden rounded-full bg-slate-100"><span className="block h-full bg-primary transition-all" style={{ width: `${x.pct}%` }} /></span></span>}
           </li>
         ))}
-        {ctx.lampiran.map((l) => (
-          <li key={l.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
-            <Paperclip size={13} className="text-slate-400" />
-            <span className="min-w-0 flex-1 truncate font-medium text-slate-700">{l.nama_file}</span>
-            <span className="text-slate-400">{fmtSize(l.ukuran)}</span>
-            {ctx.recordId && <a href={lampiranUrl(ctx.jenis, ctx.recordId, l.id)} target="_blank" rel="noreferrer" className="text-primary hover:underline" title="Unduh"><Download size={13} /></a>}
-            {!ro && <button type="button" onClick={() => del(l)} className="text-slate-400 hover:text-red-600" title="Hapus"><Trash2 size={13} /></button>}
-          </li>
-        ))}
+        {ctx.lampiran.map((l, idx) => {
+          const curTitle = editingTitles[l.id] ?? (l.judul || l.nama_file.replace(/\.[^.]+$/, ''))
+          return (
+            <li key={l.id} className="flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs">
+              <div className="flex items-center gap-1">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 font-sans text-[10px] font-bold tabular-nums text-slate-600">{idx + 1}</span>
+                {!ro && ctx.lampiran.length > 1 && (
+                  <div className="flex flex-col">
+                    <button type="button" disabled={idx === 0} onClick={() => moveItem(idx, 'up')} className="text-slate-400 hover:text-primary disabled:opacity-30" title="Naikkan urutan" aria-label="Naikkan urutan">
+                      <ArrowUp size={11} />
+                    </button>
+                    <button type="button" disabled={idx === ctx.lampiran.length - 1} onClick={() => moveItem(idx, 'down')} className="text-slate-400 hover:text-primary disabled:opacity-30" title="Turunkan urutan" aria-label="Turunkan urutan">
+                      <ArrowDown size={11} />
+                    </button>
+                  </div>
+                )}
+              </div>
+              <Paperclip size={14} className="shrink-0 text-primary" />
+              <div className="min-w-[180px] flex-1 space-y-1">
+                {ro ? (
+                  <p className="font-semibold text-slate-800">{l.judul || l.nama_file}</p>
+                ) : (
+                  <input
+                    type="text"
+                    value={curTitle}
+                    placeholder="Judul lampiran…"
+                    aria-label={`Judul lampiran ${l.nama_file}`}
+                    onChange={(e) => setEditingTitles((m) => ({ ...m, [l.id]: e.target.value }))}
+                    onBlur={() => saveJudul(l, curTitle)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur() } }}
+                    className="h-7 w-full rounded-md border border-slate-200 bg-slate-50/60 px-2 text-xs font-semibold text-slate-800 outline-none focus:border-primary focus:bg-white"
+                  />
+                )}
+                <div className="flex items-center gap-2 text-[10.5px] text-slate-400">
+                  <span className="truncate">{l.nama_file}</span>
+                  <span>·</span>
+                  <span className="shrink-0">{fmtSize(l.ukuran)}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {ctx.recordId && (
+                  <a href={lampiranUrl(ctx.jenis, ctx.recordId, l.id)} target="_blank" rel="noreferrer" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-primary hover:bg-primary/5" title="Unduh">
+                    <Download size={13} />
+                  </a>
+                )}
+                {!ro && (
+                  <button type="button" onClick={() => del(l)} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600" title="Hapus">
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+            </li>
+          )
+        })}
         {!ctx.lampiran.length && !queue.length && ro && <li className="text-xs text-slate-400">Tidak ada lampiran.</li>}
       </ul>
     </div>

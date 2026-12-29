@@ -1,10 +1,10 @@
-﻿'use client'
+'use client'
 // PR 030: wizard for Laporan EBS / IBS — mirrors the Form PE stepper (progress "n/m wajib", badge isian belum valid,
 // lompat ke isian berikutnya yang belum valid), autosave draf 1,5 dtk, konfirmasi tinggalkan halaman, langkah Tinjau & Kirim.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronsRight, CircleAlert, ClipboardList, Copy, History, Info, Loader2, Pencil, RotateCcw, Save, Send, Stethoscope, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2, ChevronsRight, CircleAlert, ClipboardList, Copy, FilePlus2, History, Info, Loader2, LogOut, Pencil, Printer, RotateCcw, Save, Send, ShieldCheck, Stethoscope, TriangleAlert } from 'lucide-react'
 import {
   TtdkAlert,
   TtdkBadge,
@@ -20,9 +20,12 @@ import { SEXES, usiaTotals } from '@/lib/laporan/ebs'
 import { IBS_COLS, ibsTotals } from '@/lib/laporan/ibs'
 import { imtKategori, umurText, UMUR_PARTS } from '@/lib/laporan/individu'
 import { lapFetch, STATUS_LABEL, useGeo, type Lampiran, type LapRecord } from '@/lib/laporan/api'
+import { computeResponAwal } from '@/lib/laporan/local-store'
 import { FieldView, optionsFor, type FieldCtx } from './LaporanFields'
+import EbsSopModal from './EbsSopModal'
+import { ResponAwalBadges } from './ResponAwalBadges'
 
-const card = 'rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-card)] shadow-[var(--shadow-sm)]'
+const card = 'rounded-xl border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] shadow-[0_1px_2px_rgba(20,19,19,0.04)]'
 type BadgeVariant = 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral' | 'disabled'
 const lapStatusVariant = (st?: string): BadgeVariant => (st === 'dikirim' ? 'success' : st === 'draf' ? 'neutral' : 'info')
 const SERVER_KEYS = ['tgl_laporan', 'tgl_entri', 'tgl_formulir']
@@ -32,7 +35,7 @@ type Reported = FieldCtx['reported']
 interface DupIndividu { sama: { id: number; no: string; status: string; tgl: string | null }[]; periode: number }
 
 const localKey = (jenis: string, id: number | null) => `skdr-lap-local:${jenis}:${id ?? 'baru'}`
-const EVENT_LABEL: Record<string, string> = { dibuat: 'Draf dibuat', dikirim: 'Laporan dikirim', dihapus: 'Draf dihapus' }
+const EVENT_LABEL: Record<string, string> = { dibuat: 'Draf dibuat', diubah: 'Laporan diperbarui', dikirim: 'Laporan dikirim', dihapus: 'Draf dihapus' }
 
 /** body sent to the server: values of fields hidden by their Ya/Tidak parent are dropped (kept locally while editing) */
 function prune(def: FormDef, d: Data): Data {
@@ -67,6 +70,7 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
   const [localDraft, setLocalDraft] = useState<{ data: Data; at: string } | null>(null)
   const [serverErrs, setServerErrs] = useState<Issue[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const [sidebarSopOpen, setSidebarSopOpen] = useState(false)
   const recId = useRef<number | null>(id)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const inflight = useRef<Promise<number | null> | null>(null)
@@ -74,7 +78,7 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
   const pendingFocus = useRef<string | null>(null)
   const lastJump = useRef<string | null>(null)
 
-  const editable = !viewOnly && can('pe_input') && (!rec || rec.status === 'draf')
+  const editable = !viewOnly && can('pe_input') && (jenis === 'ebs' || !rec || rec.status === 'draf')
 
   // ── load ──────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -110,7 +114,14 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
           setAuto(a)
           if (local && isFilled(local.data)) setLocalDraft(local)
         }
-        if (d.dom_sama) { d.dom_provinsi_id = d.provinsi_id ?? null; d.dom_kabkota_id = d.kabkota_id ?? null }
+        if (d.dom_sama) {
+          d.dom_provinsi_id = d.provinsi_id ?? null
+          d.dom_provinsi_nama = d.provinsi_nama ?? null
+          d.dom_kabkota_id = d.kabkota_id ?? null
+          d.dom_kabkota_nama = d.kabkota_nama ?? null
+          d.dom_kecamatan = d.kecamatan ?? null
+          d.dom_kecamatan_nama = d.kecamatan_nama ?? null
+        }
         dataRef.current = d; setData(d); setReady(true)
       } catch (e) {
         if (!off) setLoadErr(e instanceof Error ? e.message : String(e))
@@ -123,7 +134,8 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
   useEffect(() => {
     ;['provinsi_id', 'dom_provinsi_id'].forEach((k) => { if (data[k]) geo.loadKab(String(data[k])) })
     if (data.kabkota_id) geo.loadKec(String(data.kabkota_id))
-  }, [data.provinsi_id, data.dom_provinsi_id, data.kabkota_id]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (data.dom_kabkota_id) geo.loadKec(String(data.dom_kabkota_id))
+  }, [data.provinsi_id, data.dom_provinsi_id, data.kabkota_id, data.dom_kabkota_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── save ──────────────────────────────────────────────────────────────────
   const writeLocal = () => { try { localStorage.setItem(localKey(jenis, recId.current), JSON.stringify({ data: dataRef.current, at: new Date().toISOString().slice(0, 19).replace('T', ' ') })) } catch {} }
@@ -171,7 +183,14 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
     const cur = dataRef.current
     const next: Data = { ...cur, [f.key]: v, ...extra }
     if (cur[f.key] !== v) (f.resets || []).forEach((k) => { if (!(k in extra)) next[k] = null })
-    if (next.dom_sama) { next.dom_provinsi_id = next.provinsi_id ?? null; next.dom_kabkota_id = next.kabkota_id ?? null }
+    if (next.dom_sama) {
+      next.dom_provinsi_id = next.provinsi_id ?? null
+      next.dom_provinsi_nama = next.provinsi_nama ?? null
+      next.dom_kabkota_id = next.kabkota_id ?? null
+      next.dom_kabkota_nama = next.kabkota_nama ?? null
+      next.dom_kecamatan = next.kecamatan ?? null
+      next.dom_kecamatan_nama = next.kecamatan_nama ?? null
+    }
     if (def.derive) Object.assign(next, def.derive(next))
     if (auto[f.key]) setAuto((a) => { const b = { ...a }; delete b[f.key]; return b })
     commit(next)
@@ -288,19 +307,36 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
     focusIssue(after.find((i) => i.key !== lastJump.current) || order[0])
   }
 
+  const saveAndExit = async () => {
+    const rid = await flush()
+    if (rid || !dirty.current) {
+      ttdkToast.success('Laporan tersimpan')
+      router.push(def.listHref)
+    }
+  }
+
+  const printReport = () => {
+    if (typeof window === 'undefined') return
+    window.print()
+  }
+
   const kirim = async () => {
     setShownSteps(new Set(['*']))
     if (errors.length) { ttdkToast.error(`Masih ada ${errors.length} isian yang belum valid`); jumpNext(); return }
     const dupWeek = reported.find((r) => r.minggu === Number(data.minggu) && r.status === 'dikirim')
     if (dupWeek) { ttdkToast.error(`Minggu ${data.minggu} untuk unit ini sudah dilaporkan (${dupWeek.no})`); return }
-    if (!window.confirm(`Kirim ${def.listTitle}? Setelah dikirim laporan tidak dapat diubah lagi.`)) return
+    const isUpdate = rec?.status === 'dikirim'
+    const confirmMsg = isUpdate
+      ? `Simpan pembaruan pada ${def.listTitle} ${rec.no_laporan}? Riwayat update akan tercatat otomatis.`
+      : `Kirim ${def.listTitle}? Pastikan seluruh isian sudah benar.`
+    if (!window.confirm(confirmMsg)) return
     setSubmitting(true)
     try {
       const rid = await flush()
       if (!rid) return
       const j = await lapFetch<{ data: LapRecord }>(`/api/v1/laporan/${jenis}/${rid}/kirim`, { method: 'POST' })
       setRec(j.data); dirty.current = false; setSaveState('saved')
-      ttdkToast.success(`Laporan ${j.data.no_laporan} berhasil dikirim`)
+      ttdkToast.success(isUpdate ? `Perubahan ${j.data.no_laporan} berhasil disimpan` : `Laporan ${j.data.no_laporan} berhasil dikirim`)
       router.push(def.listHref)
     } catch (e) {
       if (e instanceof ApiError && e.status === 422 && e.body?.data) { setRec(e.body.data); setServerErrs(e.body.data.errors || []) }
@@ -360,41 +396,72 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
     <div className="w-full space-y-5 bg-page px-3 py-5 pb-24 sm:px-6 sm:py-6 md:pb-6 lg:px-8">
       <header className="skdr-section-head grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-center lg:gap-6" data-testid="page-header">
         <div className="min-w-0 lg:col-span-8">
-          <h1 className="skdr-section-title text-xl sm:text-2xl font-bold tracking-tight text-slate-900">{def.title}</h1>
-          <p className="skdr-section-desc mt-1.5 text-xs sm:text-sm leading-relaxed text-slate-600" data-testid="lap-desc">{def.description}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-mono font-semibold text-[var(--color-text-primary)]">{rec ? rec.no_laporan : 'Draf baru (nomor dibuat saat pertama tersimpan)'}</span>
+          <h1 className="skdr-section-title">{def.title}</h1>
+          <p className="skdr-section-desc" data-testid="lap-desc">{def.description}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-sans font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">{rec ? rec.no_laporan : 'Draf baru (nomor dibuat saat pertama tersimpan)'}</span>
             {rec && <TtdkBadge variant={lapStatusVariant(rec.status)} appearance="soft" size="sm" rounded="full" dot>{STATUS_LABEL[rec.status] || rec.status}</TtdkBadge>}
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-start gap-3 text-xs lg:col-span-4 lg:justify-end shrink-0">
-          <span className="text-[var(--color-text-secondary)]" aria-live="polite">
+        <div className="flex flex-wrap items-center justify-start gap-2 text-xs lg:col-span-4 lg:justify-end shrink-0">
+          <span className="w-full text-left text-[var(--ttdk-text-icon-secondary)] lg:text-right" aria-live="polite">
             {saveState === 'saving' && <span className="inline-flex items-center gap-1"><Loader2 className="h-3.5 w-3.5 animate-spin" />Menyimpan…</span>}
-            {saveState === 'saved' && <span className="inline-flex items-center gap-1 text-[var(--color-success-600)]"><CheckCircle2 className="h-3.5 w-3.5" />Draf tersimpan {rec?.updated_at?.slice(11, 16) || ''}</span>}
+            {saveState === 'saved' && <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />Tersimpan {rec?.updated_at?.slice(11, 16) || ''}</span>}
             {saveState === 'dirty' && 'Belum tersimpan…'}
-            {saveState === 'error' && <span className="text-[var(--color-danger-600)]">Gagal menyimpan (tersimpan sementara di perangkat)</span>}
+            {saveState === 'error' && <span className="text-rose-600">Gagal menyimpan (tersimpan sementara di perangkat)</span>}
             {saveState === 'idle' && !editable && 'Hanya baca'}
           </span>
-          {editable && (
-            <TtdkButton
-              type="button"
-              variant="neutral"
-              appearance="outline"
-              size="sm"
-              onClick={() => flush()}
-              disabled={saveState === 'saving'}
-              loading={saveState === 'saving'}
-              iconLeft={<Save className="h-3.5 w-3.5" />}
-              data-testid="lap-save"
-            >
-              Simpan Draf
+          <Link href={def.listHref}>
+            <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" iconLeft={<ArrowLeft className="h-3.5 w-3.5" />}>
+              Daftar
             </TtdkButton>
+          </Link>
+          {rec && (
+            <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" onClick={printReport} iconLeft={<Printer className="h-3.5 w-3.5" />}>
+              Cetak
+            </TtdkButton>
+          )}
+          {rec && can('pe_input') && (
+            <Link href={`${def.listHref}/baru`}>
+              <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" iconLeft={<FilePlus2 className="h-3.5 w-3.5" />}>
+                Baru
+              </TtdkButton>
+            </Link>
+          )}
+          {editable && (
+            <>
+              <TtdkButton
+                type="button"
+                variant="neutral"
+                appearance="outline"
+                size="sm"
+                onClick={() => flush()}
+                disabled={saveState === 'saving'}
+                loading={saveState === 'saving'}
+                iconLeft={<Save className="h-3.5 w-3.5" />}
+                data-testid="lap-save"
+              >
+                Simpan
+              </TtdkButton>
+              <TtdkButton
+                type="button"
+                variant="primary"
+                appearance="soft"
+                size="sm"
+                onClick={saveAndExit}
+                disabled={saveState === 'saving'}
+                iconLeft={<LogOut className="h-3.5 w-3.5" />}
+                data-testid="lap-save-exit"
+              >
+                Simpan & Keluar
+              </TtdkButton>
+            </>
           )}
         </div>
       </header>
 
       {localDraft && editable && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-info-200)] bg-[var(--color-info-50)] px-4 py-3 text-xs text-[var(--color-info-800)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900">
           <span className="inline-flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Ada isian yang belum sempat tersimpan ke server ({localDraft.at}).</span>
           <span className="flex gap-2">
             <TtdkButton type="button" variant="info" appearance="solid" size="sm" onClick={() => { commit({ ...localDraft.data }); setLocalDraft(null) }}>Pulihkan</TtdkButton>
@@ -404,9 +471,18 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
       )}
       {rec && rec.status !== 'draf' && (
         <TtdkAlert
-          variant="success"
+          variant={editable ? 'info' : 'success'}
           appearance="soft"
-          title={`Laporan ini sudah dikirim${rec.submitted_at ? ` pada ${rec.submitted_at} WIB` : ''} dan tidak dapat diubah.`}
+          title={
+            editable
+              ? `Mode Edit Laporan Terkirim${rec.submitted_at ? ` (dikirim ${rec.submitted_at} WIB)` : ''}`
+              : `Laporan ini sudah dikirim${rec.submitted_at ? ` pada ${rec.submitted_at} WIB` : ''} (mode hanya baca).`
+          }
+          description={
+            editable
+              ? 'Setiap pembaruan yang disimpan akan tercatat sebagai riwayat Update (#N) secara otomatis.'
+              : undefined
+          }
         />
       )}
       {editable === false && !rec?.submitted_at && !can('pe_input') && (
@@ -446,18 +522,18 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
           {!step.review && (step.id === 's2' || step.id === 's3') && dupPanel}
           {!step.review && (step.id === 's2' || step.id === 's3') && indPanel}
 
-          <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-2 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-card)]/95 px-3 py-2.5 backdrop-blur md:static md:border-0 md:bg-transparent md:p-0">
+          <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-2 border-t border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)]/95 px-3 py-2.5 backdrop-blur md:static md:border-0 md:bg-transparent md:p-0">
             <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" disabled={stepIdx === 0} onClick={() => goto(stepIdx - 1)} iconLeft={<ArrowLeft className="h-4 w-4" />}>
               Sebelumnya
             </TtdkButton>
-            <span className="text-[11px] font-semibold text-[var(--color-text-secondary)] md:hidden">{stepIdx + 1}/{def.steps.length} · {tot.pct}%</span>
+            <span className="text-[11px] font-semibold tabular-nums text-[var(--ttdk-text-icon-secondary)] md:hidden">{stepIdx + 1}/{def.steps.length} · {tot.pct}%</span>
             {stepIdx < def.steps.length - 1 ? (
               <TtdkButton type="button" variant="primary" appearance="solid" size="sm" onClick={() => goto(stepIdx + 1)} data-testid="lap-next" iconRight={<ArrowRight className="h-4 w-4" />}>
                 {stepIdx === def.steps.length - 2 ? 'Tinjau' : 'Berikutnya'}
               </TtdkButton>
             ) : (
               <TtdkButton type="button" variant="primary" appearance="solid" size="sm" onClick={kirim} disabled={!editable || submitting} loading={submitting} data-testid="lap-kirim" iconLeft={<Send className="h-4 w-4" />}>
-                Kirim Laporan
+                {rec?.status === 'dikirim' ? 'Simpan Pembaruan' : 'Kirim Laporan'}
               </TtdkButton>
             )}
           </div>
@@ -465,13 +541,21 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
 
         <aside className="space-y-5 xl:col-span-3">
           <div className={`${card} p-4`}>
-            <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]"><ClipboardList className="h-4 w-4" /> Status laporan</div>
-            <dl className="space-y-1.5 text-xs text-[var(--color-text-secondary)]">
-              <div className="flex justify-between gap-2"><dt>Nomor</dt><dd className="font-mono font-semibold text-[var(--color-text-primary)]">{rec?.no_laporan || '—'}</dd></div>
+            <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]"><ClipboardList className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Status laporan</div>
+            <dl className="space-y-1.5 text-xs text-[var(--ttdk-text-icon-secondary)]">
+              <div className="flex justify-between gap-2"><dt>Nomor</dt><dd className="font-sans font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">{rec?.no_laporan || '—'}</dd></div>
               <div className="flex justify-between gap-2"><dt>Status</dt><dd>{rec ? <TtdkBadge variant={lapStatusVariant(rec.status)} appearance="soft" size="sm" rounded="full" dot>{STATUS_LABEL[rec.status]}</TtdkBadge> : 'Belum tersimpan'}</dd></div>
-              <div className="flex justify-between gap-2"><dt>Dibuat oleh</dt><dd className="text-right">{rec?.created_by_name || user?.full_name || user?.username || '—'}</dd></div>
-              {def.defaultWeek && data.tahun && data.minggu && <div className="flex justify-between gap-2"><dt>Periode</dt><dd className="text-right">Minggu {data.minggu}/{data.tahun}<br /><span className="text-[var(--color-text-tertiary)]">{weeksOf(Number(data.tahun))[Number(data.minggu) - 1]?.label}</span></dd></div>}
-              <div className="flex justify-between gap-2"><dt>Kelengkapan</dt><dd className="font-semibold text-[var(--color-text-primary)]">{tot.done}/{tot.total} wajib</dd></div>
+              <div className="flex justify-between gap-2"><dt>Dibuat oleh</dt><dd className="text-right text-[var(--ttdk-text-icon-primary)]">{rec?.created_by_name || user?.full_name || user?.username || '—'}</dd></div>
+              {def.defaultWeek && data.tahun && data.minggu && <div className="flex justify-between gap-2"><dt>Periode</dt><dd className="text-right text-[var(--ttdk-text-icon-primary)]">Minggu {data.minggu}/{data.tahun}<br /><span className="text-[var(--ttdk-text-icon-secondary)]">{weeksOf(Number(data.tahun))[Number(data.minggu) - 1]?.label}</span></dd></div>}
+              <div className="flex justify-between gap-2"><dt>Kelengkapan</dt><dd className="font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">{tot.done}/{tot.total} wajib</dd></div>
+              {rec && typeof (rec as any).update_count === 'number' && (
+                <div className="flex justify-between gap-2">
+                  <dt>Riwayat Update</dt>
+                  <dd className="font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">
+                    {(rec as any).update_count > 0 ? `U${(rec as any).update_count}` : 'Belum diupdate'}
+                  </dd>
+                </div>
+              )}
             </dl>
             {errors.length > 0 && editable && (
               <TtdkButton type="button" variant="warning" appearance="soft" size="sm" block onClick={jumpNext} className="mt-3" iconLeft={<CircleAlert className="h-3.5 w-3.5 shrink-0" />}>
@@ -479,6 +563,14 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
               </TtdkButton>
             )}
           </div>
+          {jenis === 'ebs' && (
+            <div className={`${card} p-4`}>
+              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]">
+                <ShieldCheck className="h-4 w-4 text-[var(--ttdk-brand-strong,#16B3AC)]" /> Respon Awal (7 Komponen)
+              </div>
+              <ResponAwalBadges flags={computeResponAwal(data)} compact={false} showCount />
+            </div>
+          )}
           {warnings.length > 0 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
               <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-700"><TriangleAlert className="h-4 w-4" /> Peringatan</div>
@@ -488,18 +580,24 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
           )}
           {penyakit && (penyakit.symptoms || penyakit.transmission || penyakit.disease_name) && (
             <div className={`${card} p-4 text-xs text-slate-600`} data-testid="lap-info-penyakit">
-              <div className="mb-2 flex items-center gap-2 font-bold uppercase tracking-wider text-slate-500"><Stethoscope className="h-4 w-4" /> Info penyakit</div>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-slate-500"><Stethoscope className="h-4 w-4" /> Info penyakit</div>
+                <button type="button" onClick={() => setSidebarSopOpen(true)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
+                  <BookOpen className="h-3 w-3" /> SOP Lengkap
+                </button>
+              </div>
               <p className="font-semibold text-slate-800">{penyakit.disease_name || penyakit.label}</p>
               {penyakit.symptoms && <p className="mt-1"><b>Gejala umum:</b> {penyakit.symptoms}</p>}
               {penyakit.transmission && <p className="mt-1"><b>Penularan:</b> {penyakit.transmission}</p>}
-              <p className="mt-2 text-[10px] text-slate-400">Dari Master Penyakit — sebagai pengingat, bukan diagnosis.</p>
+              <p className="mt-2 text-[10px] text-slate-400">Dari Pedoman SOP SKDR — sebagai pengingat, bukan diagnosis.</p>
+              <EbsSopModal open={sidebarSopOpen} penyakit={penyakit.value} sopOverride={penyakit.sop ?? null} onClose={() => setSidebarSopOpen(false)} />
             </div>
           )}
           {rec && rec.events.length > 0 && (
             <div className={`${card} p-4`}>
-              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500"><History className="h-4 w-4" /> Riwayat</div>
-              <ul className="space-y-2 text-[11px] text-slate-600">
-                {rec.events.map((e, i) => <li key={i} className="border-l-2 border-slate-200 pl-2"><span className="font-mono text-slate-400">{e.at} WIB</span><br />{EVENT_LABEL[e.event] || e.event}{e.actor ? ` · ${e.actor}` : ''}</li>)}
+              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]"><History className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Riwayat</div>
+              <ul className="space-y-2 text-[11px] text-[var(--ttdk-text-icon-secondary)]">
+                {rec.events.map((e, i) => <li key={i} className="border-l-2 border-[var(--ttdk-stroke-subtle)] pl-2"><span className="font-sans text-[10.5px] tabular-nums text-slate-400">{e.at} WIB</span><br /><span className="font-medium text-[var(--ttdk-text-icon-primary)]">{EVENT_LABEL[e.event] || e.event}</span>{e.actor ? ` · ${e.actor}` : ''}</li>)}
               </ul>
             </div>
           )}
@@ -519,24 +617,39 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
 }) {
   const steps = def.steps
   return (
-    <div className={`${card} relative p-3 sm:px-4 sm:py-3 shadow-2xs`} data-testid="lap-stepper">
+    <div
+      className={`${card} relative overflow-visible p-3.5 sm:px-5 sm:py-4`}
+      data-testid="lap-stepper"
+    >
       {/* Baris 1: Status kemajuan ringkas & tombol pintas validasi */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Kemajuan</span>
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-bold text-slate-700" data-testid="lap-progress-text">
-            {tot.done}/{tot.total} wajib terisi <span className="font-sans font-normal text-slate-400">·</span> {tot.pct}%
+      <div className="flex flex-wrap items-center justify-between gap-2 font-sans text-xs">
+        <div className="flex items-center gap-2.5">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]">
+            Kemajuan
+          </span>
+          <span
+            className="rounded-full border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-secondary)] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[var(--ttdk-text-icon-primary)]"
+            data-testid="lap-progress-text"
+          >
+            {tot.done}/{tot.total} wajib terisi <span className="font-normal text-slate-400">·</span> {tot.pct}%
           </span>
         </div>
         {editable && (
-          <button type="button" onClick={jumpNext} data-testid="lap-jump-invalid" disabled={!errorsCount}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-700 shadow-2xs">
+          <button
+            type="button"
+            onClick={jumpNext}
+            data-testid="lap-jump-invalid"
+            disabled={!errorsCount}
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-700"
+          >
             {errorsCount ? (
               <>
                 <ChevronsRight className="h-3.5 w-3.5 text-amber-600" />
                 <span className="hidden sm:inline">Lompat ke isian belum valid</span>
                 <span className="sm:hidden">Belum valid</span>
-                <span className="ml-0.5 rounded-full bg-amber-200/90 px-1 text-[10px] font-bold text-amber-900">{errorsCount}</span>
+                <span className="ml-0.5 rounded-full bg-amber-200/90 px-1.5 text-[10px] font-bold tabular-nums text-amber-900">
+                  {errorsCount}
+                </span>
               </>
             ) : (
               <>
@@ -547,89 +660,133 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
         )}
       </div>
 
-      {/* Baris 2: Slim progress bar bernuansa SATUSEHAT Design System */}
-      <div className="my-2 flex items-center gap-2.5">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={tot.pct} aria-valuemin={0} aria-valuemax={100} aria-label="Kemajuan pengisian">
-          <div className="pe-bar h-full rounded-full transition-[width] duration-500 ease-out" style={{ width: `${tot.pct}%` }} />
+      {/* Baris 2: Slim progress bar solid SATUSEHAT */}
+      <div className="my-2.5 flex items-center gap-2.5">
+        <div
+          className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"
+          role="progressbar"
+          aria-valuenow={tot.pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Kemajuan pengisian"
+        >
+          <div
+            className="h-full rounded-full bg-[var(--ttdk-brand-strong,#16B3AC)] transition-[width] duration-500 ease-out"
+            style={{ width: `${tot.pct}%` }}
+          />
         </div>
-        <span className="font-mono text-[11px] font-bold text-slate-600 tabular-nums">{tot.pct}%</span>
+        <span className="text-xs font-bold tabular-nums text-[var(--ttdk-text-icon-secondary)]">{tot.pct}%</span>
       </div>
 
       {/* Mobile: compact dots + current title */}
-      <div className="flex items-center gap-2 sm:hidden pt-0.5">
+      <div className="flex items-center gap-2 pt-0.5 sm:hidden">
         <div className="flex gap-1">
           {steps.map((s, i) => {
             const done = (s.review ? errorsCount : stats[i].errs.length) === 0
             return (
-              <button key={s.id} type="button" onClick={() => goto(i)} aria-label={`Langkah ${i + 1}: ${s.title}`}
-                className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold transition-colors ${
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => goto(i)}
+                aria-label={`Langkah ${i + 1}: ${s.title}`}
+                className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold tabular-nums transition-colors ${
                   i === stepIdx
-                    ? 'bg-primary text-white ring-2 ring-primary/30'
+                    ? 'bg-[var(--ttdk-brand-strong,#16B3AC)] text-white ring-2 ring-[#16B3AC]/30'
                     : done
-                    ? 'bg-emerald-500 text-white'
-                    : 'bg-white text-slate-600 ring-1 ring-amber-300'
-                }`}>
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-white text-slate-600 ring-1 ring-amber-300'
+                }`}
+              >
                 {done && i !== stepIdx ? <Check className="h-3 w-3" strokeWidth={3} /> : i + 1}
               </button>
             )
           })}
         </div>
         <div className="min-w-0 text-[11px] leading-tight">
-          <p className="truncate font-semibold text-primary">{steps[stepIdx].title}</p>
+          <p className="truncate font-semibold text-[var(--ttdk-brand-700,#0D6B67)]">{steps[stepIdx].title}</p>
           <p className={stats[stepIdx].errs.length ? 'text-amber-600' : 'text-emerald-600'}>
             {stats[stepIdx].total ? `${stats[stepIdx].done}/${stats[stepIdx].total} wajib` : 'tanpa isian wajib'}
           </p>
         </div>
       </div>
 
-      {/* Tablet & Desktop: connected compact steps */}
-      <ol className="-mx-1 hidden snap-x gap-0 overflow-x-auto px-1 sm:flex xl:overflow-visible">
+      {/* Tablet & Desktop: connected compact steps (solid SATUSEHAT colors, no clipped tooltip) */}
+      <ol className="-mx-1 hidden snap-x gap-1 overflow-x-auto px-1 sm:flex xl:overflow-visible">
         {steps.map((s, i) => {
           const st = stats[i]
           const n = s.review ? errorsCount : st.errs.length
           const done = n === 0
           const active = i === stepIdx
-          const R = 8, C = 2 * Math.PI * R
+          const R = 10, C = 2 * Math.PI * R
           return (
             <li key={s.id} className="group relative flex min-w-[110px] flex-1 snap-start items-start">
               {i > 0 && (
-                <span aria-hidden className="absolute right-1/2 top-[15px] h-0.5 w-full overflow-hidden bg-slate-200">
-                  <span className="block h-full bg-[#16B3AC] transition-[width] duration-500" style={{ width: `${Math.round(stats[i - 1].pct * 100)}%` }} />
+                <span aria-hidden className="pointer-events-none absolute right-1/2 top-[23px] z-0 h-0.5 w-full overflow-hidden bg-slate-200">
+                  <span
+                    className="block h-full bg-[var(--ttdk-brand-strong,#16B3AC)] transition-[width] duration-500"
+                    style={{ width: `${Math.round(stats[i - 1].pct * 100)}%` }}
+                  />
                 </span>
               )}
-              <button type="button" onClick={() => goto(i)} aria-current={active ? 'step' : undefined} data-testid={`lap-step-${i + 1}`}
+              <button
+                type="button"
+                onClick={() => goto(i)}
+                aria-current={active ? 'step' : undefined}
+                data-testid={`lap-step-${i + 1}`}
                 aria-label={`Langkah ${i + 1}: ${s.title}. ${done ? 'Lengkap' : `${n} isian belum valid`}`}
-                className={`relative z-10 mx-auto flex w-full flex-col items-center gap-1 rounded-xl px-1.5 py-1 text-center transition duration-200 ${
+                className={`relative z-10 mx-auto flex w-full flex-col items-center gap-1 rounded-xl px-2 py-2 text-center transition duration-150 ${
                   active
-                    ? 'bg-brand-50/80 border border-brand-300/80 shadow-2xs'
-                    : 'border border-transparent hover:bg-slate-50/80'
-                }`}>
-                <span className="relative flex h-7 w-7 items-center justify-center">
-                  <svg viewBox="0 0 24 24" className="absolute inset-0 h-7 w-7 -rotate-90" aria-hidden>
+                    ? 'border border-[var(--ttdk-brand-300,#84e0dc)] bg-[var(--ttdk-brand-50,#f3fafa)]'
+                    : 'border border-transparent hover:bg-[var(--ttdk-bg-base-secondary)]'
+                }`}
+              >
+                <span className="relative flex h-8 w-8 items-center justify-center">
+                  <svg viewBox="0 0 24 24" className="absolute inset-0 h-8 w-8 -rotate-90" aria-hidden>
                     <circle cx="12" cy="12" r={R} fill="none" strokeWidth="2" className="stroke-slate-200" />
-                    <circle cx="12" cy="12" r={R} fill="none" strokeWidth="2" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - st.pct)}
-                      className={`transition-[stroke-dashoffset] duration-500 ${done ? 'stroke-emerald-500' : 'stroke-brand-500'}`} />
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r={R}
+                      fill="none"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeDasharray={C}
+                      strokeDashoffset={C * (1 - st.pct)}
+                      className={`transition-[stroke-dashoffset] duration-500 ${done ? 'stroke-emerald-500' : 'stroke-[#16B3AC]'}`}
+                    />
                   </svg>
-                  <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold transition-colors ${
-                    done ? 'bg-emerald-500 text-white' : active ? 'bg-brand-500 text-white shadow-2xs' : 'bg-white text-slate-600 ring-1 ring-slate-200'
-                  }`}>
+                  <span
+                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold tabular-nums transition-colors ${
+                      done
+                        ? 'bg-emerald-500 text-white'
+                        : active
+                          ? 'bg-[var(--ttdk-brand-strong,#16B3AC)] text-white'
+                          : 'bg-white text-slate-600 ring-1 ring-slate-200'
+                    }`}
+                  >
                     {done ? <Check className="h-3 w-3" strokeWidth={3} /> : i + 1}
                   </span>
                   {!done && n > 0 && (
-                    <span className="absolute -right-1 -top-1 inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-1 text-[8px] font-bold leading-3.5 text-white shadow" title={`${n} isian belum valid`}>
-                      <TriangleAlert className="h-2 w-2" />{n}
+                    <span
+                      className="absolute -right-1 -top-1 inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-1 text-[8px] font-bold tabular-nums leading-3.5 text-white shadow"
+                      title={`${n} isian belum valid`}
+                    >
+                      <TriangleAlert className="h-2 w-2" />
+                      {n}
                     </span>
                   )}
                 </span>
-                <span className={`line-clamp-1 truncate text-[11px] font-semibold leading-tight ${active ? 'text-brand-700 font-bold' : 'text-slate-700'}`}>{s.title}</span>
-                <span className={`text-[9.5px] leading-tight ${done ? 'text-emerald-600' : 'text-amber-600'}`}>
+                <span className={`line-clamp-1 truncate text-[11px] leading-tight ${active ? 'font-bold text-[var(--ttdk-brand-700,#0D6B67)]' : 'font-semibold text-[var(--ttdk-text-icon-primary)]'}`}>
+                  {s.title}
+                </span>
+                <span className={`text-[10px] font-medium tabular-nums leading-tight ${done ? 'text-emerald-600' : 'text-amber-600'}`}>
                   {s.review ? (done ? 'siap dikirim' : 'periksa') : st.total ? `${st.done}/${st.total} wajib` : 'tanpa wajib'}
                 </span>
               </button>
-              <div role="tooltip" className="pointer-events-none invisible absolute left-1/2 top-full z-40 mt-1 w-64 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 text-left text-[11px] opacity-0 shadow-lg transition duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-                <p className="mb-1 font-bold text-slate-800">{s.title}</p>
+              <div role="tooltip" className="pointer-events-none invisible absolute left-1/2 top-full z-50 mt-1.5 w-64 -translate-x-1/2 rounded-xl border border-[var(--ttdk-stroke-subtle)] bg-white p-3 text-left text-[11px] opacity-0 shadow-lg transition duration-150 group-hover:visible group-hover:opacity-100">
+                <p className="mb-1 font-bold text-[var(--ttdk-text-icon-primary)]">{s.title}</p>
                 {done ? <p className="text-emerald-600">{s.review ? 'Laporan siap dikirim.' : 'Semua isian di bagian ini sudah valid.'}</p> : s.review ? <p className="text-amber-700">{n} isian di langkah lain belum valid.</p> : (
-                  <ul className="space-y-0.5 text-slate-600">
+                  <ul className="space-y-0.5 text-[var(--ttdk-text-icon-secondary)]">
                     {st.errs.slice(0, 6).map((e) => <li key={e.key + e.msg} className="flex gap-1"><span className="text-amber-500">•</span><span>{e.msg}</span></li>)}
                     {n > 6 && <li className="text-slate-400">+{n - 6} isian lainnya</li>}
                   </ul>
@@ -659,7 +816,7 @@ function display(f: FieldDef, ctx: FieldCtx): string | null {
       const list = [...(pid ? g.kab[String(pid)] || [] : []), ...(g.kab.all || [])]
       return list.find((o) => o.value === String(v))?.label || `ID ${v}`
     }
-    case 'kecamatan': return ctx.data.kecamatan_nama || String(v)
+    case 'kecamatan': return (f.key === 'dom_kecamatan' ? ctx.data.dom_kecamatan_nama : ctx.data.kecamatan_nama) || String(v)
     case 'select': case 'multiselect': {
       const opts = optionsFor(f, ctx.refs, v)
       return (Array.isArray(v) ? v : [v]).map((x) => opts.find((o) => o.value === String(x))?.label || String(x)).join(', ')
