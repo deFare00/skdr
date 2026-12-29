@@ -315,33 +315,41 @@ export default function ParameterAlertTypeFormView({ mode }: { mode: 'create' | 
                       />
                     ))}
                   </div>
+                  <p className="mt-1.5 text-xs text-[var(--ttdk-text-icon-secondary)]">
+                    Pilih Ya untuk mengaktifkan, Tidak untuk menonaktifkan, atau - jika belum ditetapkan.
+                  </p>
                 </div>
               </div>
             </section>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--ttdk-stroke-subtle)] pt-5">
-              <TtdkButton
-                type="button"
-                variant="neutral"
-                appearance="outline"
-                size="md"
-                rounded="lg"
-                onClick={handleBack}
-                disabled={saving}
-              >
-                Batal
-              </TtdkButton>
-              <TtdkButton
-                type="submit"
-                variant="primary"
-                appearance="solid"
-                size="md"
-                rounded="lg"
-                loading={saving}
-              >
-                <Save className="mr-1.5 h-4 w-4" />
-                Simpan
-              </TtdkButton>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ttdk-stroke-subtle)] pt-5">
+              <p className="text-xs text-[var(--ttdk-text-icon-secondary)]">
+                <span className="font-semibold text-[var(--ttdk-color-red-600,#d93025)]">*</span> Wajib diisi
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkButton
+                  type="button"
+                  variant="neutral"
+                  appearance="outline"
+                  size="md"
+                  rounded="lg"
+                  onClick={handleBack}
+                  disabled={saving}
+                >
+                  Batal
+                </TtdkButton>
+                <TtdkButton
+                  type="submit"
+                  variant="primary"
+                  appearance="solid"
+                  size="md"
+                  rounded="lg"
+                  loading={saving}
+                >
+                  <Save className="mr-1.5 h-4 w-4" />
+                  Simpan
+                </TtdkButton>
+              </div>
             </div>
           </form>
         </TtdkCard>

@@ -2,14 +2,14 @@
 
 import React, { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ArrowLeft, List, Loader2, Plus, Save } from 'lucide-react'
+import { ArrowLeft, Loader2, Save } from 'lucide-react'
 import PageHeader from '@/components/PageHeader'
 import {
   TtdkAlert,
   TtdkButton,
   TtdkCard,
   TtdkInput,
-  TtdkSelectbox,
+  TtdkRadio,
   TtdkText,
   ttdkToast,
 } from '@/components/ui/Satusehat'
@@ -33,9 +33,9 @@ const EMPTY_FORM: FormState = {
 }
 
 const AKTIF_OPTIONS: { label: string; value: TriStateChoice }[] = [
-  { label: '-', value: '-' },
-  { label: 'Tidak', value: 'tidak' },
   { label: 'Ya', value: 'ya' },
+  { label: 'Tidak', value: 'tidak' },
+  { label: '-', value: '-' },
 ]
 
 export default function ParameterTypeFormView({ mode }: { mode: 'create' | 'edit' }) {
@@ -49,7 +49,7 @@ export default function ParameterTypeFormView({ mode }: { mode: 'create' | 'edit
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [savingAction, setSavingAction] = useState<'stay' | 'exit' | null>(null)
+  const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -110,18 +110,8 @@ export default function ParameterTypeFormView({ mode }: { mode: 'create' | 'edit
     router.push('/konfigurasi/parameter/umum/parameter-type')
   }
 
-  const handleResetToCreate = () => {
-    setFormError(null)
-    setFieldErrors({})
-    if (mode === 'edit') {
-      router.push('/konfigurasi/parameter/umum/parameter-type/tambah')
-      return
-    }
-    setEditingRow(null)
-    setForm(EMPTY_FORM)
-  }
-
-  const persistRecord = async (exitAfterSave: boolean) => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
     setFormError(null)
     const nextErrors: FieldErrors = {}
 
@@ -156,26 +146,22 @@ export default function ParameterTypeFormView({ mode }: { mode: 'create' | 'edit
       urut: nextUrut,
     }
 
-    const isUpdate = Boolean(editingRow)
-    const nextRows = isUpdate
-      ? rows.map((r) => (r.id === editingRow!.id ? record : r))
-      : [...rows, record]
+    const nextRows =
+      mode === 'edit' && editingRow
+        ? rows.map((r) => (r.id === editingRow.id ? record : r))
+        : [...rows, record]
 
-    setSavingAction(exitAfterSave ? 'exit' : 'stay')
+    setSaving(true)
     try {
       await saveParameterTypeRows(nextRows)
-      setRows(nextRows)
-      setEditingRow(record)
       ttdkToast.success(
-        isUpdate
+        mode === 'edit'
           ? `Alert Parameter ${cleanParam} berhasil diperbarui.`
           : `Alert Parameter ${cleanParam} berhasil ditambahkan.`
       )
-      if (exitAfterSave) {
-        router.push(
-          `/konfigurasi/parameter/umum/parameter-type?highlight=${encodeURIComponent(record.id)}`
-        )
-      }
+      router.push(
+        `/konfigurasi/parameter/umum/parameter-type?highlight=${encodeURIComponent(record.id)}`
+      )
     } catch (err) {
       const msg =
         err instanceof Error
@@ -184,92 +170,35 @@ export default function ParameterTypeFormView({ mode }: { mode: 'create' | 'edit
       setFormError(msg)
       ttdkToast.error(msg)
     } finally {
-      setSavingAction(null)
+      setSaving(false)
     }
   }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    await persistRecord(false)
-  }
-
-  const isBusy = savingAction !== null
-  const isEditing = mode === 'edit' || Boolean(editingRow)
 
   return (
     <div className="skdr-page px-4 py-6 sm:px-8" data-testid="parameter-type-form-view">
       <PageHeader
         eyebrow="Konfigurasi · Parameter Umum · Parameter Type"
         title={
-          mode === 'edit' && editingRow
-            ? `Alert Parameter Type (${editingRow.alert_parameter})`
-            : 'Alert Parameter Type'
+          mode === 'edit'
+            ? `Edit Alert Parameter Type${editingRow ? ` (${editingRow.alert_parameter})` : ''}`
+            : 'Tambah Alert Parameter Type'
         }
-        subtitle="Tambah atau perbarui master Alert Parameter Type untuk konfigurasi perhitungan peringatan dini SKDR."
-      />
-
-      {/* Action Bar Card matching reference workflow: Simpan, Simpan Dan Keluar, + Tambah, Kembali Ke Daftar */}
-      <TtdkCard variant="bordered" rounded="md" size="sm" className="bg-white">
-        <div className="flex flex-wrap items-center gap-2">
-          <TtdkButton
-            type="button"
-            variant="primary"
-            appearance="solid"
-            size="sm"
-            rounded="lg"
-            loading={savingAction === 'stay'}
-            disabled={loading || Boolean(loadError) || isBusy}
-            onClick={() => persistRecord(false)}
-            data-testid="parameter-type-save-btn"
-          >
-            <Save className="mr-1.5 h-4 w-4" />
-            Simpan
-          </TtdkButton>
-
-          <TtdkButton
-            type="button"
-            variant="warning"
-            appearance="solid"
-            size="sm"
-            rounded="lg"
-            loading={savingAction === 'exit'}
-            disabled={loading || Boolean(loadError) || isBusy}
-            onClick={() => persistRecord(true)}
-            data-testid="parameter-type-save-exit-btn"
-          >
-            <Save className="mr-1.5 h-4 w-4" />
-            Simpan Dan Keluar
-          </TtdkButton>
-
-          <TtdkButton
-            type="button"
-            variant="primary"
-            appearance="outline"
-            size="sm"
-            rounded="lg"
-            disabled={loading || isBusy}
-            onClick={handleResetToCreate}
-            data-testid="parameter-type-new-btn"
-          >
-            <Plus className="mr-1.5 h-4 w-4" />
-            Tambah
-          </TtdkButton>
-
+        subtitle="Kelola master Alert Parameter Type yang digunakan sebagai acuan parameter perhitungan peringatan dini pada SKDR."
+        actions={
           <TtdkButton
             type="button"
             variant="neutral"
             appearance="outline"
             size="sm"
             rounded="lg"
-            disabled={isBusy}
             onClick={handleBack}
             data-testid="parameter-type-back-btn"
           >
             <ArrowLeft className="mr-1.5 h-4 w-4" />
-            Kembali Ke Daftar
+            Kembali ke Daftar
           </TtdkButton>
-        </div>
-      </TtdkCard>
+        }
+      />
 
       {loading ? (
         <TtdkCard variant="bordered" rounded="md" className="bg-white">
@@ -304,27 +233,13 @@ export default function ParameterTypeFormView({ mode }: { mode: 'create' | 'edit
               onClick={handleBack}
             >
               <ArrowLeft className="mr-1.5 h-4 w-4" />
-              Kembali ke Daftar Alert Parameter Type
+              Kembali ke Tabel Parameter Type
             </TtdkButton>
           </div>
         </div>
       ) : (
         <TtdkCard variant="bordered" rounded="md" className="bg-white">
           <form onSubmit={handleSubmit} className="space-y-6" noValidate>
-            <div>
-              <TtdkText as="h2" size="lg" weight="bold" className="text-[#0d6b67]">
-                {isEditing ? 'Edit Data Alert Parameter Type' : 'Tambah Data Baru'}
-              </TtdkText>
-
-              {/* SATUSEHAT active section tab */}
-              <div className="mt-4 border-b border-[var(--ttdk-stroke-subtle)]">
-                <div className="inline-flex items-center gap-2 border-b-2 border-[var(--ttdk-brand-strong)] px-3 pb-2.5 text-sm font-semibold text-[#0d6b67]">
-                  <List className="h-4 w-4" aria-hidden="true" />
-                  <span>Data Alert Parameter Type</span>
-                </div>
-              </div>
-            </div>
-
             {formError && (
               <TtdkAlert
                 variant="danger"
@@ -335,47 +250,96 @@ export default function ParameterTypeFormView({ mode }: { mode: 'create' | 'edit
               />
             )}
 
-            <div className="max-w-2xl space-y-5">
-              <TtdkInput
-                label="Alert Parameter"
-                required
-                size="md"
-                rounded="md"
-                block
-                placeholder="Contoh: CompTu, Factor, Max, Min"
-                helperText="Nama unik parameter perhitungan alert pada SKDR"
-                value={form.alert_parameter}
-                error={Boolean(fieldErrors.alert_parameter)}
-                errorMessage={fieldErrors.alert_parameter}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  setForm((f) => ({ ...f, alert_parameter: e.target.value }))
-                  clearFieldError('alert_parameter')
-                }}
-              />
+            <section className="space-y-4">
+              <div className="border-b border-[var(--ttdk-stroke-subtle)] pb-2.5">
+                <TtdkText as="h2" size="md" weight="bold" className="text-[#141313]">
+                  Data Alert Parameter Type
+                </TtdkText>
+                <TtdkText
+                  as="p"
+                  size="xs"
+                  className="mt-0.5 text-[var(--ttdk-text-icon-secondary)]"
+                >
+                  Alert Parameter dengan status aktif (Ya) akan tersedia untuk konfigurasi ambang perhitungan alert.
+                </TtdkText>
+              </div>
 
-              <div className="max-w-xs">
-                <TtdkSelectbox
-                  label="Aktif"
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                <TtdkInput
+                  label="Alert Parameter"
+                  required
                   size="md"
                   rounded="md"
                   block
-                  placeholder="Pilih status aktif"
-                  options={AKTIF_OPTIONS}
-                  value={form.aktif_status}
-                  onChange={(val) => {
-                    const next = String(val || '-') as TriStateChoice
-                    if (next === '-' || next === 'tidak' || next === 'ya') {
-                      setForm((f) => ({ ...f, aktif_status: next }))
-                    }
+                  placeholder="Contoh: CompTu, Factor, Max, Min"
+                  helperText="Nama unik tipe parameter alert (mis. CompTu, Factor, NumYears)"
+                  value={form.alert_parameter}
+                  error={Boolean(fieldErrors.alert_parameter)}
+                  errorMessage={fieldErrors.alert_parameter}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    setForm((f) => ({ ...f, alert_parameter: e.target.value }))
+                    clearFieldError('alert_parameter')
                   }}
                 />
-              </div>
-            </div>
 
-            <div className="border-t border-[var(--ttdk-stroke-subtle)] pt-4">
-              <p className="text-xs font-medium text-[var(--ttdk-color-red-600,#d93025)]">
-                *) Wajib diisi
+                <div className="ttdk-form-item">
+                  <span className="ttdk-form-label">Aktif</span>
+                  <div
+                    role="radiogroup"
+                    aria-label="Aktif"
+                    className="flex min-h-[48px] flex-wrap items-center gap-6 rounded-[var(--ttdk-radius-sm,8px)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-primary)] px-4 py-2"
+                  >
+                    {AKTIF_OPTIONS.map((opt) => (
+                      <TtdkRadio
+                        key={opt.value}
+                        name="aktif_status"
+                        value={opt.value}
+                        size="md"
+                        variant="primary"
+                        label={opt.label}
+                        checked={form.aktif_status === opt.value}
+                        onChange={(checked) => {
+                          if (checked) setForm((f) => ({ ...f, aktif_status: opt.value }))
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-xs text-[var(--ttdk-text-icon-secondary)]">
+                    Pilih Ya untuk mengaktifkan, Tidak untuk menonaktifkan, atau - jika belum ditetapkan.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ttdk-stroke-subtle)] pt-5">
+              <p className="text-xs text-[var(--ttdk-text-icon-secondary)]">
+                <span className="font-semibold text-[var(--ttdk-color-red-600,#d93025)]">*</span> Wajib diisi
               </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <TtdkButton
+                  type="button"
+                  variant="neutral"
+                  appearance="outline"
+                  size="md"
+                  rounded="lg"
+                  onClick={handleBack}
+                  disabled={saving}
+                >
+                  Batal
+                </TtdkButton>
+                <TtdkButton
+                  type="submit"
+                  variant="primary"
+                  appearance="solid"
+                  size="md"
+                  rounded="lg"
+                  loading={saving}
+                  data-testid="parameter-type-save-btn"
+                >
+                  <Save className="mr-1.5 h-4 w-4" />
+                  Simpan
+                </TtdkButton>
+              </div>
             </div>
           </form>
         </TtdkCard>
