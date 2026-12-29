@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ChevronDown, Search, X } from 'lucide-react'
+import { ChevronDown, ExternalLink, Search, X } from 'lucide-react'
 import { type SidebarGroup, type SidebarItem } from '@/lib/menu'
 import { type NavMatch } from '@/lib/nav'
 import { useSettings } from '@/lib/settings-context'
@@ -104,6 +104,7 @@ export default function DashboardSidebar({
       href: string
       icon: SidebarItem['icon']
       badge?: string
+      openInNewTab?: boolean
     }[] = []
 
     const walk = (item: SidebarItem, trail: string[]) => {
@@ -122,6 +123,7 @@ export default function DashboardSidebar({
             href: item.href,
             icon: item.icon,
             badge: item.badge,
+            openInNewTab: item.openInNewTab,
           })
         }
       }
@@ -207,33 +209,61 @@ export default function DashboardSidebar({
       : 'justify-between gap-2 px-3 py-1.5 text-[12.5px]'
     const iconSize = depth === 0 ? 16 : 14
 
+    const linkClass = `group flex w-full items-center rounded-xl transition-all ${paddingCls} ${
+      active
+        ? 'bg-white font-semibold text-[#00A896] shadow-[0_1px_3px_rgba(0,0,0,0.06)]'
+        : 'font-medium text-slate-600 hover:bg-white/60 hover:text-slate-900'
+    }`
+
+    const linkInner = (
+      <>
+        <span className="flex min-w-0 items-center gap-2.5">
+          <Icon
+            size={iconSize}
+            strokeWidth={2}
+            className={`shrink-0 ${active ? 'text-[#00A896]' : 'text-slate-400 group-hover:text-slate-600'}`}
+          />
+          {!isMini && <span className="truncate">{item.label}</span>}
+        </span>
+        {!isMini && item.badge ? (
+          <span className="shrink-0 rounded-md border border-emerald-200/70 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+            {item.badge}
+          </span>
+        ) : !isMini && item.openInNewTab ? (
+          <ExternalLink
+            size={13}
+            className="shrink-0 text-slate-400 transition-colors group-hover:text-[#00A896]"
+            aria-hidden="true"
+          />
+        ) : null}
+      </>
+    )
+
     return (
       <li key={itemKey}>
-        <Link
-          href={href}
-          onClick={onClose}
-          title={item.label}
-          aria-current={active ? 'page' : undefined}
-          className={`group flex w-full items-center rounded-xl transition-all ${paddingCls} ${
-            active
-              ? 'bg-white font-semibold text-[#00A896] shadow-[0_1px_3px_rgba(0,0,0,0.06)]'
-              : 'font-medium text-slate-600 hover:bg-white/60 hover:text-slate-900'
-          }`}
-        >
-          <span className="flex min-w-0 items-center gap-2.5">
-            <Icon
-              size={iconSize}
-              strokeWidth={2}
-              className={`shrink-0 ${active ? 'text-[#00A896]' : 'text-slate-400 group-hover:text-slate-600'}`}
-            />
-            {!isMini && <span className="truncate">{item.label}</span>}
-          </span>
-          {!isMini && item.badge && (
-            <span className="shrink-0 rounded-md border border-emerald-200/70 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-              {item.badge}
-            </span>
-          )}
-        </Link>
+        {item.openInNewTab ? (
+          <a
+            href={`${PUBLIC_BASE_PATH}${href}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onClose}
+            title={`${item.label} (Buka di halaman baru)`}
+            data-testid={`sidebar-link-${item.id || itemKey}`}
+            className={linkClass}
+          >
+            {linkInner}
+          </a>
+        ) : (
+          <Link
+            href={href}
+            onClick={onClose}
+            title={item.label}
+            aria-current={active ? 'page' : undefined}
+            className={linkClass}
+          >
+            {linkInner}
+          </Link>
+        )}
       </li>
     )
   }
@@ -326,20 +356,13 @@ export default function DashboardSidebar({
               searchResults.map((res) => {
                 const ResIcon = res.icon
                 const active = isActivePath(pathname, res.href)
-                return (
-                  <Link
-                    key={res.key}
-                    href={res.href}
-                    onClick={() => {
-                      setQuery('')
-                      onClose()
-                    }}
-                    className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs transition-all ${
-                      active
-                        ? 'bg-white font-semibold text-[#00A896] shadow-[0_1px_3px_rgba(0,0,0,0.06)]'
-                        : 'font-medium text-slate-700 hover:bg-white/60 hover:text-slate-900'
-                    }`}
-                  >
+                const cls = `flex w-full items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs transition-all ${
+                  active
+                    ? 'bg-white font-semibold text-[#00A896] shadow-[0_1px_3px_rgba(0,0,0,0.06)]'
+                    : 'font-medium text-slate-700 hover:bg-white/60 hover:text-slate-900'
+                }`
+                const content = (
+                  <>
                     <div className="flex min-w-0 items-center gap-2.5">
                       <ResIcon
                         size={15}
@@ -355,11 +378,40 @@ export default function DashboardSidebar({
                         {res.label}
                       </span>
                     </div>
-                    {res.badge && (
+                    {res.badge ? (
                       <span className="shrink-0 rounded-md border border-emerald-200/70 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
                         {res.badge}
                       </span>
-                    )}
+                    ) : res.openInNewTab ? (
+                      <ExternalLink size={12} className="shrink-0 text-slate-400" aria-hidden="true" />
+                    ) : null}
+                  </>
+                )
+                return res.openInNewTab ? (
+                  <a
+                    key={res.key}
+                    href={`${PUBLIC_BASE_PATH}${res.href}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      setQuery('')
+                      onClose()
+                    }}
+                    className={cls}
+                  >
+                    {content}
+                  </a>
+                ) : (
+                  <Link
+                    key={res.key}
+                    href={res.href}
+                    onClick={() => {
+                      setQuery('')
+                      onClose()
+                    }}
+                    className={cls}
+                  >
+                    {content}
                   </Link>
                 )
               })

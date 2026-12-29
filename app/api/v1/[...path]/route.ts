@@ -27,6 +27,7 @@ import {
 import { getUserRegionScope, type UserRegionScope } from '@/lib/region-scope'
 import { buildScopedKinerjaFromBackend } from '@/lib/scoped-kinerja'
 import {
+  buildStgBerandaPayload,
   buildStgKinerjaPayload,
   isStgApiConfigured,
   isStgV1HandledPath,
@@ -78,6 +79,11 @@ async function handle(
         { success: false, error: 'Silakan masuk terlebih dahulu', code: 'SESSION_REQUIRED' },
         { status: 401 }
       )
+    }
+
+    if (subPath === '/beranda/overview') {
+      const payload = await buildStgBerandaPayload(auth.scope)
+      return NextResponse.json(payload)
     }
 
     if (subPath === '/dasbor/skdr/kinerja') {
@@ -189,6 +195,90 @@ async function handle(
         penyakit: [],
         ibs_penyakit: FALLBACK_IBS_SEED,
         today: new Date().toISOString().slice(0, 10),
+      },
+    })
+  }
+
+  if (subPath === '/beranda/overview') {
+    const ebsS = getPreviewAnalisaSpasial(new URLSearchParams({ sumber: 'ebs', sy: '2026', sw: '34', ey: '2026', ew: '41' }), scope)
+    const ibsS = getPreviewAnalisaSpasial(new URLSearchParams({ sumber: 'ibs', sy: '2026', sw: '34', ey: '2026', ew: '41' }), scope)
+    const mbgK = getPreviewMbgKeracunanPayload(scope, new URLSearchParams())
+    const provs = getPreviewProvinces()
+    const disList = getPreviewDiseases()
+    return NextResponse.json({
+      success: true,
+      preview_mode: true,
+      meta: {
+        tahun: 2026,
+        latestWeek: 41,
+        sw: 34,
+        periodStartIso: '2026-10-18',
+        periodEndIso: '2026-10-24',
+        rangeLabel: 'M34–M41 2026',
+        dataPer: new Date().toISOString(),
+        scope,
+      },
+      release: {
+        ebsAlerts: Number(ebsS.ringkasan?.alert || 0),
+        ebsLaporan: Number(ebsS.ringkasan?.laporan || 0),
+        ebsCurve: (ebsS.ringkasan?.kurva || []).map((k: any) => Number(k?.alert || 0)),
+        ibsCases: Number(ibsS.ringkasan?.kasus || 0),
+        ibsAlerts: Number(ibsS.ringkasan?.alert || 0),
+        ibsLaporan: Number(ibsS.ringkasan?.laporan || 0),
+        ibsCurve: (ibsS.ringkasan?.kurva || []).map((k: any) => Number(k?.kasus || 0)),
+        zoonosisCases: 31545,
+        ebsProvinces: ebsS.wilayah?.length || 38,
+        ibsProvinces: ibsS.wilayah?.length || 38,
+        totalProvinces: scope ? (scope.level === 'kabkota' ? 1 : 6) : provs.length,
+        provCurve: (ebsS.ringkasan?.kurva || []).map(() => ebsS.wilayah?.length || 38),
+        diseasesMonitored: disList.length,
+        diseasesWithReports: disList.length,
+        latestReports: (ibsS.wilayah || []).slice(0, 6).map((w: any) => ({
+          key: `p-${w.id}`,
+          label: w.nama,
+          source: 'ibs',
+          sourceLabel: 'IBS',
+          meta: `${Number(w.alert || 0).toLocaleString('id-ID')} alert · M41`,
+          href: '/dashboard-skdr/ibs',
+        })),
+      },
+      situation: {
+        ebsWeekReports: Number(ebsS.ringkasan?.laporan || 0),
+        ibsWeekAlerts: Number(ibsS.ringkasan?.alert || 0),
+        ibsWeekCases: Number(ibsS.ringkasan?.kasus || 0),
+        provincesReviewed: ibsS.wilayah?.length || 38,
+        ebsDeteksiPct: 90.3,
+        mbgEvents: Number(mbgK.data?.kpis?.total_kejadian || 0),
+        mbgCases: Number(mbgK.data?.kpis?.total_kasus || 0),
+        ghprCases: 30619,
+        zoonosisCases: 31545,
+      },
+      topProvinces: (ibsS.wilayah || []).slice(0, 6).map((w: any) => ({
+        id: w.id,
+        code: w.code,
+        name: w.nama,
+        ebsCases: Math.round(Number(w.kasus || 0) * 0.08),
+        ibsCases: Number(w.kasus || 0),
+        ebsAlerts: Math.round(Number(w.alert || 0) * 0.25),
+        ibsAlerts: Number(w.alert || 0),
+        ebsDeaths: 0,
+        ibsDeaths: Number(w.kematian || 0),
+        ebsReports: 0,
+        ibsReports: Number(w.laporan || 0),
+        unitCount: Number(w.unit || 0),
+      })),
+      topDiseases: disList.slice(0, 8).map((d) => ({
+        code: d.code,
+        name: d.name,
+        category: d.category || 'Surveilans IBS SKDR',
+        cases: 0,
+        alerts: 0,
+        reports: 0,
+        href: '/dashboard-skdr/ibs',
+      })),
+      searchCatalog: {
+        provinces: provs.map((p) => ({ id: p.id, code: p.code, name: p.name })),
+        diseases: disList.map((d) => ({ code: d.code, name: d.name, category: d.category || 'Surveilans IBS SKDR' })),
       },
     })
   }

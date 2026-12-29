@@ -174,6 +174,7 @@ export type SidebarItemConfig = {
   badge?: string
   description?: string
   source?: string
+  openInNewTab?: boolean
   subItems?: SidebarSubItemConfig[]
 }
 
@@ -206,6 +207,7 @@ export type SidebarItem = {
   badge?: string
   description?: string
   source?: string
+  openInNewTab?: boolean
   subItems?: SidebarItem[]
 }
 
@@ -430,8 +432,9 @@ export const DEFAULT_NAVIGATION_CONFIG: SidebarGroupConfig[] = [
     enabled: true,
     area: 'dashboard',
     items: [
-      it('mod_dashboard', 'Dashboard', '/dashboard', 'LayoutDashboard', 1, {
+      it('mod_dashboard', 'Dashboard', '/dashboard-skdr', 'LayoutDashboard', 1, {
         description: 'Ringkasan dan komando utama dasbor surveilans SKDR Indonesia',
+        openInNewTab: true,
       }),
       it('mod_konfigurasi', 'Konfigurasi', '#', 'Settings', 2, {
         subItems: KONFIGURASI_SUB_ITEMS,
@@ -527,6 +530,7 @@ export function convertConfigToSidebarGroups(config: SidebarGroupConfig[]): Side
           href: item.href,
           badge: item.badge,
           description: item.description,
+          openInNewTab: item.openInNewTab,
           subItems: item.subItems
             ?.filter((sub) => sub.enabled)
             .sort((a, b) => (a.order || 0) - (b.order || 0))
@@ -543,11 +547,18 @@ export function ensureZoonosisLiteMenu(menu: SidebarGroupConfig[]): SidebarGroup
   return menu
 }
 
-/** Keeps Konfigurasi -> Parameter -> (Umum, IBS, EBS, MBG, Zoonosis) synchronized with PARAMETER_SUB_ITEMS even if DB navigation_menu is older. */
+/** Keeps Dashboard portal link and Konfigurasi -> Parameter -> (Umum, IBS, EBS, MBG, Zoonosis) synchronized even if DB navigation_menu is older. */
 export function syncParameterNavigation(menu: SidebarGroupConfig[]): SidebarGroupConfig[] {
   return menu.map((grp) => ({
     ...grp,
     items: (grp.items || []).map((item) => {
+      if (item.id === 'mod_dashboard') {
+        return {
+          ...item,
+          href: '/dashboard-skdr',
+          openInNewTab: true,
+        }
+      }
       if (item.id !== 'mod_konfigurasi') return item
       return {
         ...item,

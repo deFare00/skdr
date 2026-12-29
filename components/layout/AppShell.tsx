@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavGroups, useNavMatch } from '@/lib/nav'
 import AuthGuard from '@/components/AuthGuard'
 import DashboardHeader from '@/components/layout/DashboardHeader'
+import DashboardPortalSidebar from '@/components/layout/DashboardPortalSidebar'
 import DashboardSidebar from '@/components/layout/DashboardSidebar'
 import MenuSidebar from '@/components/layout/MenuSidebar'
 import Footer from '@/components/layout/Footer'
@@ -15,7 +16,7 @@ export default function AppShell({
   variant = 'dashboard',
 }: {
   children: React.ReactNode
-  variant?: 'dashboard' | 'menu'
+  variant?: 'dashboard' | 'dashboard-portal' | 'menu'
 }) {
   const groups = useNavGroups()
   const match = useNavMatch(groups)
@@ -40,7 +41,14 @@ export default function AppShell({
 
   return (
     <div className="flex min-h-screen w-full bg-[#F4F5F7] font-sans text-[#141313] antialiased">
-      {variant === 'menu' ? (
+      {variant === 'dashboard-portal' ? (
+        <DashboardPortalSidebar
+          open={mobileOpen}
+          collapsed={collapsed}
+          onClose={() => setMobileOpen(false)}
+          onToggleCollapse={toggleCollapse}
+        />
+      ) : variant === 'menu' ? (
         <MenuSidebar
           open={mobileOpen}
           collapsed={collapsed}

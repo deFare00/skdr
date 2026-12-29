@@ -15,6 +15,8 @@ export default function LayoutContent({ children }: { children: React.ReactNode 
     pathname === '/tv' ||
     pathname.startsWith('/tv/')
 
+  const isDashboardPortal =
+    pathname === '/dashboard-skdr' || pathname.startsWith('/dashboard-skdr/')
   const isMenu = pathname === '/menu' || pathname.startsWith('/menu/')
 
   return (
@@ -22,7 +24,11 @@ export default function LayoutContent({ children }: { children: React.ReactNode 
       {isBare ? (
         <AuthGuard>{children}</AuthGuard>
       ) : (
-        <AppShell variant={isMenu ? 'menu' : 'dashboard'}>{children}</AppShell>
+        <AppShell
+          variant={isDashboardPortal ? 'dashboard-portal' : isMenu ? 'menu' : 'dashboard'}
+        >
+          {children}
+        </AppShell>
       )}
       <TtdkToaster position="bottom-right" richColors closeButton />
     </>

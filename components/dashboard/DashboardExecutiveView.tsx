@@ -96,13 +96,18 @@ const AlertVerificationMap = dynamic(
 )
 
 const QUICK_MODULE_NAV = [
-  { key: 'home', label: 'Home Dashboard', href: '/dashboard', icon: LayoutDashboard },
-  { key: 'ibs', label: 'IBS', href: '/dashboard?modul=ibs', icon: FileSpreadsheet },
-  { key: 'ebs', label: 'EBS', href: '/dashboard?modul=ebs', icon: Radio },
-  { key: 'mbg', label: 'MBG', href: '/dashboard?modul=mbg', icon: Utensils },
-  { key: 'zoonosis', label: 'Zoonosis', href: '/dashboard?modul=zoonosis', icon: Bug },
-  { key: 'spasial', label: 'Pemetaan Risiko', href: '/dashboard?modul=risiko', icon: MapPin },
+  { key: 'home', label: 'Home Dashboard', href: '/dashboard', portalHref: '/dashboard-skdr', icon: LayoutDashboard },
+  { key: 'ibs', label: 'IBS', href: '/dashboard?modul=ibs', portalHref: '/dashboard-skdr/ibs', icon: FileSpreadsheet },
+  { key: 'ebs', label: 'EBS', href: '/dashboard?modul=ebs', portalHref: '/dashboard-skdr/ebs', icon: Radio },
+  { key: 'mbg', label: 'MBG', href: '/dashboard?modul=mbg', portalHref: '/dashboard-skdr/mbg', icon: Utensils },
+  { key: 'zoonosis', label: 'Zoonosis', href: '/dashboard?modul=zoonosis', portalHref: '/dashboard-skdr/zoonosis', icon: Bug },
+  { key: 'spasial', label: 'Pemetaan Risiko', href: '/dashboard?modul=risiko', portalHref: '/dashboard-skdr/pemetaan-risiko', icon: MapPin },
 ] as const
+
+export interface DashboardExecutiveViewProps {
+  portalMode?: boolean
+  activeModuleOverride?: 'home' | 'ibs' | 'ebs' | 'mbg' | 'zoonosis' | 'risiko'
+}
 
 type BadgeVariant = 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral'
 
@@ -354,13 +359,22 @@ function PanelHeader({
   )
 }
 
-export default function DashboardExecutiveView() {
+export default function DashboardExecutiveView({
+  portalMode = false,
+  activeModuleOverride,
+}: DashboardExecutiveViewProps = {}) {
   const { user, loading: authLoading } = useAuth()
   const scope = user?.scope || null
   const scopeKey = scope ? `${scope.level}:${scope.province_id}:${scope.kabkota_id || ''}` : 'nasional'
 
   const searchParams = useSearchParams()
-  const activeModul = (searchParams.get('modul') || '').toLowerCase()
+  const activeModul = activeModuleOverride
+    ? activeModuleOverride === 'home'
+      ? ''
+      : activeModuleOverride
+    : (searchParams.get('modul') || '').toLowerCase()
+  const homeHref = portalMode ? '/dashboard-skdr' : '/dashboard'
+  const risikoHref = portalMode ? '/dashboard-skdr/pemetaan-risiko' : '/dashboard?modul=risiko'
   const isIbsModul = activeModul === 'ibs'
   const isEbsModul = activeModul === 'ebs'
   const isMbgModul = activeModul === 'mbg'
@@ -984,7 +998,7 @@ export default function DashboardExecutiveView() {
         ],
         actionButton: {
           label: 'Buka di Pemetaan Risiko →',
-          href: '/dashboard?modul=risiko',
+          href: risikoHref,
         },
       }
     }
@@ -1012,7 +1026,7 @@ export default function DashboardExecutiveView() {
       selectedDetail,
       emptyDetailHint: `Klik klaster ${areaUnit} pada peta atau pilih baris di tab Hotspot untuk melihat rincian verifikasi, kelengkapan, dan ketepatan laporan.`,
     }
-  }, [charts, totals, activeWeek, activeYear, scope, kpi, selectedProv, breakdownUnitLabel])
+  }, [charts, totals, activeWeek, activeYear, scope, kpi, selectedProv, breakdownUnitLabel, risikoHref])
 
   return (
     <div className="skdr-page px-4 py-6 sm:px-8" data-testid="dashboard-executive">
@@ -1079,7 +1093,7 @@ export default function DashboardExecutiveView() {
             )}
             {(isIbsModul || isEbsModul || isMbgModul || isZoonosisModul || isRisikoModul) && (
               <Link
-                href="/dashboard"
+                href={homeHref}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0d6b67] transition hover:underline"
                 data-testid="back-dashboard-overview"
               >
@@ -1098,6 +1112,7 @@ export default function DashboardExecutiveView() {
           >
             {QUICK_MODULE_NAV.map((nav) => {
               const Icon = nav.icon
+              const targetHref = portalMode ? nav.portalHref : nav.href
               const isHomeOverview =
                 !isIbsModul && !isEbsModul && !isMbgModul && !isZoonosisModul && !isRisikoModul
               const isActive = isHomeOverview
@@ -1115,8 +1130,8 @@ export default function DashboardExecutiveView() {
                 : false
               return (
                 <Link
-                  key={nav.href}
-                  href={nav.href}
+                  key={targetHref}
+                  href={targetHref}
                   className="block w-full min-w-0 2xl:w-[144px]"
                 >
                   <TtdkButton
@@ -1590,7 +1605,7 @@ export default function DashboardExecutiveView() {
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#62686f]">
                   <span>Klik titik klaster untuk memperbesar sebaran wilayah.</span>
                   <Link
-                    href="/dashboard?modul=risiko"
+                    href={risikoHref}
                     className="font-semibold text-[#0d6b67] hover:underline"
                   >
                     Buka Pemetaan Risiko →

@@ -1,602 +1,824 @@
 'use client'
 
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, BookOpen, LayoutDashboard, List, Search } from 'lucide-react'
-import { peFetch } from '@/lib/pe-api'
-import { fmt } from '@/lib/analytics-api'
-import { SOURCE_COLOR } from '@/lib/theme'
-import { useTranslation } from '@/lib/i18n/LanguageContext'
-import { getCurrentEpiWeek } from '@/lib/epi-week'
-import { SourceKey } from '@/components/analytics/SourceBadge'
+import {
+  ArrowRight,
+  BookOpen,
+  LayoutDashboard,
+  List,
+  Search,
+} from 'lucide-react'
 import { ErrorState, Skeleton } from '@/components/ui/Skeleton'
 import { TtdkBadge, TtdkButton, TtdkCard, TtdkInput, TtdkText } from '@/components/ui/Satusehat'
+import { peFetch } from '@/lib/pe-api'
+import { useAuth } from '@/lib/skdr-auth'
+import type { UserRegionScope } from '@/lib/region-scope'
 
-type Kpi = { ebs: { alerts: number; provinces: number } | null; pe: { cases: number; provinces: number } | null }
-type Trend = {
-  days: string[]
-  bucket: string
-  until: string | null
-  ebs: { alerts: number[]; provinces: number[] } | null
-  pe: { cases: number[]; provinces: number[] } | null
+interface BerandaLatestReport {
+  key: string
+  label: string
+  source: 'ebs' | 'ibs' | 'pe'
+  sourceLabel: string
+  meta: string
+  href: string
 }
-type Summary = { kpi: Kpi; kpi_trend: Trend; diseases: { ebs: { alerts: number } | null; pe: { cases: number } | null }[] }
-type Latest = {
-  ebs_latest: string | null
-  pe_latest: string | null
-  diseases_monitored: number
-  provinces: { name: string; source: 'ebs' | 'pe'; last_date: string }[]
-  diseases: { name: string; code: string; source: 'ebs' | 'pe'; last_date: string }[]
+
+interface BerandaTopProvince {
+  id: number
+  code: string
+  name: string
+  ebsCases: number
+  ibsCases: number
+  ebsAlerts: number
+  ibsAlerts: number
+  ebsDeaths: number
+  ibsDeaths: number
+  unitCount: number
 }
-type Home = {
-  week: {
-    ebs?: { until: string; records: number; cases: number; provinces: number }
-    pe?: { until: string; records: number; cases: number; provinces: number }
+
+interface BerandaTopDisease {
+  code: string
+  name: string
+  category: string
+  cases: number
+  alerts: number
+  reports: number
+  href: string
+}
+
+interface BerandaOverviewPayload {
+  success: boolean
+  preview_mode?: boolean
+  meta: {
+    tahun: number
+    latestWeek: number
+    sw: number
+    periodStartIso: string
+    periodEndIso: string
+    rangeLabel: string
+    dataPer: string
+    scope?: UserRegionScope | null
   }
-  provinces_reviewed: number
-  counts: {
-    provinces_total: number
-    diseases_total: number
-    provinces_with_data: number
-    diseases_with_data: number
-    ebs_records: number
-    pe_records: number
-    indicators: number
+  release: {
+    ebsAlerts: number
+    ebsLaporan: number
+    ebsCurve: number[]
+    ibsCases: number
+    ibsAlerts: number
+    ibsLaporan: number
+    ibsCurve: number[]
+    zoonosisCases: number
+    ebsProvinces: number
+    ibsProvinces: number
+    totalProvinces: number
+    provCurve: number[]
+    diseasesMonitored: number
+    diseasesWithReports: number
+    latestReports: BerandaLatestReport[]
   }
-  top_provinces: {
-    id: number
-    code: string | null
-    name: string
-    diseases: number
-    ebs: { cases: number; deaths: number; alerts: number }
-    pe: { cases: number; deaths: number }
-    first: string
-    last: string
-  }[]
-  top_diseases: { code: string; name: string; category: string | null; ebs: number; pe: number }[]
+  situation: {
+    ebsWeekReports: number
+    ibsWeekAlerts: number
+    ibsWeekCases: number
+    provincesReviewed: number
+    ebsDeteksiPct: number | null
+    mbgEvents: number
+    mbgCases: number
+    ghprCases: number
+    zoonosisCases: number
+  }
+  topProvinces: BerandaTopProvince[]
+  topDiseases: BerandaTopDisease[]
+  searchCatalog: {
+    provinces: { id: number; code: string; name: string }[]
+    diseases: { code: string; name: string; category: string }[]
+  }
 }
-type Opt = { id: number; name: string }
-type Dis = { code: string; name: string; english_name?: string | null }
 
 const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 
-/** Format tanggal informasional sesuai Panduan Penulisan SATUSEHAT: dd MMM yyyy (mis. 21 Okt 2022). */
-const dmy = (s?: string | null) => {
-  if (!s) return '—'
-  const parts = s.split('-')
-  if (parts.length !== 3) return s
-  const [y, m, d] = parts
-  const mIdx = parseInt(m, 10) - 1
-  const dd = String(parseInt(d, 10)).padStart(2, '0')
-  const mon = MONTHS_ID[mIdx]
-  return mon ? `${dd} ${mon} ${y}` : `${dd}/${m}/${y}`
+function formatDateId(iso?: string | null): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return '—'
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  const mIdx = Math.max(0, Math.min(11, parseInt(m, 10) - 1))
+  return `${parseInt(d, 10)} ${MONTHS_ID[mIdx]} ${y}`
 }
 
-function Spark({ values, src }: { values: number[]; src: 'ebs' | 'pe' | 'brand' }) {
-  if (!values.length) return null
-  const W = 120
-  const H = 28
-  const max = Math.max(1, ...values)
-  const pts = values.map((v, i) => `${(i / Math.max(1, values.length - 1)) * W},${H - 2 - (v / max) * (H - 4)}`)
-  const color = src === 'brand' ? 'var(--ttdk-brand-700)' : `rgb(var(--src-${src}))`
+function fmtNum(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—'
+  return Math.round(v).toLocaleString('id-ID')
+}
+
+function MiniSparkline({
+  values,
+  color,
+}: {
+  values: number[]
+  color: string
+}) {
+  const clean = values.filter((n) => Number.isFinite(n))
+  if (clean.length < 2) {
+    return <div className="mt-2.5 h-7 w-full border-b border-dashed border-[#e4e5e7]" aria-hidden="true" />
+  }
+  const W = 160
+  const H = 30
+  const min = Math.min(...clean)
+  const max = Math.max(...clean)
+  const span = max - min || 1
+  const pts = clean
+    .map((v, i) => {
+      const x = (i / (clean.length - 1)) * W
+      const y = H - 3 - ((v - min) / span) * (H - 6)
+      return `${x.toFixed(1)},${y.toFixed(1)}`
+    })
+    .join(' ')
+  const areaPts = `0,${H} ${pts} ${W},${H}`
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-2 h-7 w-full" aria-hidden>
-      <polyline points={`0,${H} ${pts.join(' ')} ${W},${H}`} fill={color} fillOpacity={0.12} stroke="none" />
-      <polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-2 h-7 w-full" aria-hidden="true">
+      <polygon points={areaPts} fill={color} fillOpacity={0.14} />
+      <polyline
+        points={pts}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
     </svg>
   )
 }
 
-function Tile({
-  label,
-  value,
-  sub,
-  children,
-  testId,
-}: {
-  label: React.ReactNode
-  value: string
-  sub?: React.ReactNode
-  children?: React.ReactNode
-  testId: string
-}) {
+function SourceDot({ source, label }: { source: 'ebs' | 'ibs' | 'pe'; label?: string }) {
+  const color =
+    source === 'ebs' ? '#f59e0b' : source === 'ibs' ? '#0d6b67' : '#16b3ac'
+  const text = label || (source === 'ebs' ? 'EBS' : source === 'ibs' ? 'IBS' : 'Kasus PE')
   return (
-    <TtdkCard variant="bordered" rounded="sm" size="sm" className="p-3.5" data-testid={testId}>
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#62686f]">
-        {label}
-      </div>
-      <div className="mt-1.5 text-2xl font-bold leading-none text-[#141313] tabular-nums">
-        {value}
-      </div>
-      {sub ? <div className="mt-1.5 text-[11px] text-[#62686f]">{sub}</div> : null}
-      {children}
-    </TtdkCard>
+    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4a4f53]">
+      <span
+        className="inline-block h-2 w-2 shrink-0 rounded-full"
+        style={{ backgroundColor: color }}
+        aria-hidden="true"
+      />
+      <span>{text}</span>
+    </span>
   )
 }
 
-export default function Beranda() {
-  const { t } = useTranslation()
+export default function BerandaPage() {
   const router = useRouter()
-  const [sm, setSm] = useState<Summary | null>(null)
-  const [lt, setLt] = useState<Latest | null>(null)
-  const [hm, setHm] = useState<Home | null>(null)
-  const [err, setErr] = useState('')
-  const [tick, setTick] = useState(0)
-  const [q, setQ] = useState('')
-  const [dis, setDis] = useState<Dis[]>([])
-  const [provs, setProvs] = useState<Opt[]>([])
-  const cur = getCurrentEpiWeek()
-  const range = `start_year=${cur.year}&start_week=1&end_year=${cur.year}&end_week=${cur.week}`
+  const { user, loading: authLoading } = useAuth()
+  const scope = user?.scope || null
 
-  useEffect(() => {
-    let a = true
-    setErr('')
-    setSm(null)
-    setLt(null)
-    setHm(null)
-    Promise.all([
-      peFetch<{ data: Summary }>(`/api/v1/analytics/summary?${range}`),
-      peFetch<{ data: Latest }>('/api/v1/analytics/latest'),
-      peFetch<{ data: Home }>('/api/v1/analytics/home'),
-    ])
-      .then(([s, l, h]) => {
-        if (a) {
-          setSm(s.data)
-          setLt(l.data)
-          setHm(h.data)
-        }
-      })
-      .catch((e) => a && setErr(e.message))
-    return () => {
-      a = false
+  const [data, setData] = useState<BerandaOverviewPayload | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await peFetch<BerandaOverviewPayload>('/api/v1/beranda/overview')
+      setData(res)
+    } catch (e: any) {
+      setError(e?.message || 'Gagal memuat ringkasan data Beranda SKDR.')
+    } finally {
+      setLoading(false)
     }
-  }, [range, tick])
-
-  useEffect(() => {
-    peFetch<{ data: Dis[] }>('/api/v1/analytics/diseases').then((j) => setDis(j.data)).catch(() => setDis([]))
-    peFetch<{ data: Opt[] }>('/api/v1/master/provinces').then((j) => setProvs(j.data)).catch(() => setProvs([]))
   }, [])
 
-  const suggestions = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    if (s.length < 2) return []
-    const d = dis
-      .filter((x) => [x.name, x.code, x.english_name].some((v) => (v || '').toLowerCase().includes(s)))
-      .slice(0, 5)
-      .map((x) => ({
-        key: `d-${x.code}`,
-        label: x.name,
-        kind: t('skdr.home.kindDisease'),
-        href: `/penyakit/${x.code.toLowerCase()}`,
-      }))
-    const p = provs
-      .filter((x) => x.name.toLowerCase().includes(s))
-      .slice(0, 4)
-      .map((x) => ({
-        key: `p-${x.id}`,
-        label: x.name,
-        kind: t('skdr.home.kindRegion'),
-        href: `/main-dashboard?province_id=${x.id}`,
-      }))
-    return [...d, ...p]
-  }, [q, dis, provs, t])
+  useEffect(() => {
+    if (authLoading) return
+    void loadOverview()
+  }, [authLoading, loadOverview])
 
-  const go = (e: React.FormEvent) => {
+  const suggestions = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (q.length < 2 || !data?.searchCatalog) return []
+    const disHits = data.searchCatalog.diseases
+      .filter((d) => d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q))
+      .slice(0, 5)
+      .map((d) => ({
+        key: `dis-${d.code}`,
+        label: d.name,
+        kind: 'Penyakit IBS',
+        href: '/dashboard-skdr/ibs',
+      }))
+    const provHits = data.searchCatalog.provinces
+      .filter((p) => p.name.toLowerCase().includes(q))
+      .slice(0, 4)
+      .map((p) => ({
+        key: `prov-${p.id}`,
+        label: p.name,
+        kind: 'Wilayah',
+        href: '/dashboard-skdr/pemetaan-risiko',
+      }))
+    return [...disHits, ...provHits]
+  }, [query, data?.searchCatalog])
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (suggestions[0]) router.push(suggestions[0].href)
-    else if (q.trim()) router.push(`/penyakit?q=${encodeURIComponent(q.trim())}`)
+    if (suggestions[0]) {
+      router.push(suggestions[0].href)
+      return
+    }
+    if (query.trim()) {
+      router.push('/dashboard-skdr/ibs')
+    }
   }
 
-  const te = sm?.kpi_trend?.ebs
-  const tp = sm?.kpi_trend?.pe
-  const withReports = sm
-    ? sm.diseases.filter((d) => (d.ebs?.alerts || 0) > 0 || (d.pe?.cases || 0) > 0).length
-    : 0
+  const meta = data?.meta
+  const rel = data?.release
+  const sit = data?.situation
+  const scopeLabel = scope?.label || 'Indonesia'
+
+  const exploreCards = useMemo(
+    () => [
+      {
+        num: '01',
+        title: 'Jelajahi per Provinsi',
+        desc: 'Lihat sebaran sinyal EBS, kasus IBS, dan profil risiko per provinsi serta kabupaten/kota pada peta dan tabel wilayah.',
+        foot: rel
+          ? `${fmtNum(Math.max(rel.ebsProvinces, rel.ibsProvinces))} dari ${fmtNum(rel.totalProvinces)} wilayah memiliki data`
+          : 'Memuat cakupan wilayah…',
+        href: '/dashboard-skdr/pemetaan-risiko',
+      },
+      {
+        num: '02',
+        title: 'Jelajahi per Penyakit',
+        desc: 'Profil tren mingguan setiap penyakit potensial KLB, distribusi wilayah, dan perbandingan periode indikator IBS.',
+        foot: rel
+          ? `${fmtNum(rel.diseasesMonitored)} penyakit terdaftar · ${fmtNum(rel.diseasesWithReports)} memiliki laporan`
+          : 'Memuat daftar penyakit…',
+        href: '/dashboard-skdr/ibs',
+      },
+      {
+        num: '03',
+        title: 'Analisa Kinerja EBS (7-1-7)',
+        desc: 'Pemantauan kecepatan deteksi (≤7 hari), notifikasi (≤1 hari), dan respons (≤7 hari) laporan kejadian EBS SKDR.',
+        foot: sit
+          ? `${fmtNum(sit.ebsWeekReports)} laporan M${meta?.latestWeek || 41}${
+              sit.ebsDeteksiPct != null ? ` · Deteksi ${sit.ebsDeteksiPct.toFixed(1)}%` : ''
+            }`
+          : 'Memuat kinerja EBS…',
+        href: '/dashboard-skdr/ebs',
+      },
+      {
+        num: '04',
+        title: 'Program MBG & Zoonosis',
+        desc: 'Pantau kejadian keracunan pangan Program MBG, audit SLHS, serta surveilans Zoonosis (GHPR, Rabies, Leptospirosis).',
+        foot: sit
+          ? `${fmtNum(sit.mbgEvents)} kejadian MBG · ${fmtNum(sit.ghprCases)} kasus GHPR`
+          : 'Memuat data MBG & Zoonosis…',
+        href: '/dashboard-skdr/mbg',
+      },
+    ],
+    [rel, sit, meta?.latestWeek],
+  )
 
   return (
-    <div className="relative w-full bg-white" data-testid="beranda">
-      <div className="relative overflow-hidden border-b border-[#e4e5e7]" data-testid="home-hero">
-        <div className="ssds-dots-corner absolute inset-0 opacity-65" aria-hidden="true" />
-        <div className="relative grid w-full grid-cols-1 gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:py-10">
-          <section className="min-w-0 space-y-4">
-            <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full" dot>
-              {t('skdr.home.eyebrow')}
-            </TtdkBadge>
+    <div className="flex flex-col bg-white text-[#141313]" data-testid="beranda-page">
+      {/* HERO SECTION — Airy SATUSEHAT Mint-White Canvas + RILIS DATA TERKINI Card */}
+      <section
+        className="relative overflow-hidden border-b border-[#e4e5e7]"
+        style={{
+          background:
+            'linear-gradient(135deg, #f3fbfa 0%, #ffffff 48%, #edf7f7 100%)',
+        }}
+        data-testid="beranda-hero"
+      >
+        {/* Subtle SATUSEHAT dot pattern & soft surveillance wash */}
+        <div className="ssds-dots-corner pointer-events-none absolute inset-0 opacity-75" aria-hidden="true" />
+        <div
+          className="pointer-events-none absolute -right-24 -top-24 h-[420px] w-[420px] rounded-full opacity-35 blur-3xl"
+          style={{ background: 'radial-gradient(circle, #b2eeec 0%, transparent 70%)' }}
+          aria-hidden="true"
+        />
+
+        <div className="relative mx-auto grid max-w-[1440px] grid-cols-1 items-start gap-7 px-4 py-7 sm:px-6 lg:px-8 xl:grid-cols-12 xl:gap-8 xl:py-9">
+          {/* Left Column: Headline, Copy, Search & Quick Actions */}
+          <div className="min-w-0 space-y-4 xl:col-span-6 xl:pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="ssds-eyebrow">
+                SKDR · SISTEM KEWASPADAAN DINI DAN RESPONS
+              </span>
+              {scope && (
+                <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full" dot>
+                  {scope.label}
+                </TtdkBadge>
+              )}
+            </div>
+
             <TtdkText
               as="h1"
               weight="bold"
-              className="block text-[32px] font-extrabold leading-[1.15] tracking-[-0.03em] sm:text-[40px]"
-              style={{ color: '#141313', fontStyle: 'normal' }}
+              className="block text-[28px] font-extrabold leading-[1.12] tracking-[-0.03em] text-[#141313] sm:text-[34px] xl:text-[38px]"
+              style={{ fontStyle: 'normal' }}
             >
-              {t('skdr.home.headline1')}
+              Kenali sinyal lebih awal.
               <br />
-              {t('skdr.home.headline2')}
+              Respons lebih cepat.
             </TtdkText>
-            <p className="text-base font-semibold text-[#0d6b67] sm:text-lg">
-              {t('skdr.home.subheadline')}
-            </p>
-            <p className="max-w-2xl text-sm font-normal leading-relaxed text-[#62686f]">
-              {t('skdr.home.description')}
-            </p>
 
-            <form onSubmit={go} className="relative max-w-2xl pt-2" data-testid="home-search">
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <div className="flex-1">
-                  <TtdkInput
-                    value={q}
-                    onChange={(e: any) => setQ(e?.target?.value ?? '')}
-                    placeholder={t('skdr.home.searchPh')}
-                    aria-label={t('skdr.home.searchPh')}
-                    size="md"
-                    rounded="lg"
-                    block
-                    iconLeft={<Search className="h-4 w-4 text-[var(--ttdk-text-icon-secondary)]" />}
-                  />
+              <p className="text-base font-semibold leading-snug text-[#0d6b67] sm:text-[18px]">
+                Surveilans penyakit zoonosis dan penyakit potensial KLB di {scopeLabel}
+              </p>
+
+              <p className="max-w-xl text-sm leading-relaxed text-[#62686f]">
+                SKDR menghimpun sinyal kejadian dari <em>Event-Based Surveillance</em> (EBS),
+                laporan mingguan agregat <em>Indicator-Based Surveillance</em> (IBS), dan laporan
+                individual Penyelidikan Epidemiologi (Kasus PE) agar tim program, Dinas Kesehatan
+                provinsi, dan Dinas Kesehatan kabupaten/kota dapat memantau situasi, menilai
+                ketepatan respons, dan menindaklanjuti kasus. Angka dari setiap sumber selalu diberi
+                label dan tidak dijumlahkan.
+              </p>
+
+              {/* Search Bar */}
+              <form
+                onSubmit={handleSearchSubmit}
+                className="relative max-w-xl pt-1"
+                data-testid="beranda-search"
+              >
+                <div className="flex items-stretch gap-2">
+                  <div className="flex-1">
+                    <TtdkInput
+                      value={query}
+                      onChange={(e: any) => setQuery(e?.target?.value ?? '')}
+                      placeholder="Cari penyakit, provinsi, atau laporan…"
+                      aria-label="Cari penyakit, provinsi, atau laporan"
+                      size="sm"
+                      rounded="md"
+                      block
+                      iconLeft={<Search className="h-4 w-4 text-[#62686f]" aria-hidden="true" />}
+                    />
+                  </div>
+                  <TtdkButton
+                    type="submit"
+                    variant="primary"
+                    appearance="solid"
+                    size="sm"
+                    rounded="md"
+                    className="shrink-0 px-5 font-semibold tracking-wide"
+                  >
+                    CARI
+                  </TtdkButton>
                 </div>
-                <TtdkButton type="submit" variant="primary" size="md" rounded="lg">
-                  {t('skdr.home.searchBtn')}
-                </TtdkButton>
+
+                {suggestions.length > 0 && (
+                  <ul className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-[#e4e5e7] bg-white shadow-lg">
+                    {suggestions.map((item) => (
+                      <li key={item.key} className="border-b border-[#f1f2f3] last:border-b-0">
+                        <Link
+                          href={item.href}
+                          className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm transition hover:bg-[#f2fefe]"
+                        >
+                          <span className="truncate font-semibold text-[#141313]">
+                            {item.label}
+                          </span>
+                          <span className="shrink-0 text-[11px] font-medium text-[#62686f]">
+                            {item.kind}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </form>
+
+              {/* 3 Quick Action Buttons */}
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                <Link href="/dashboard-skdr" data-testid="beranda-cta-dasbor">
+                  <TtdkButton
+                    type="button"
+                    variant="primary"
+                    appearance="solid"
+                    size="sm"
+                    rounded="md"
+                    iconLeft={<LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />}
+                  >
+                    Lihat Dasbor
+                  </TtdkButton>
+                </Link>
+                <Link href="/konfigurasi/parameter/umum/penyakit" data-testid="beranda-cta-penyakit">
+                  <TtdkButton
+                    type="button"
+                    variant="neutral"
+                    appearance="outline"
+                    size="sm"
+                    rounded="md"
+                    iconLeft={<List className="h-3.5 w-3.5" aria-hidden="true" />}
+                  >
+                    Daftar Penyakit
+                  </TtdkButton>
+                </Link>
+                <Link href="/dokumentasi" data-testid="beranda-cta-docs">
+                  <TtdkButton
+                    type="button"
+                    variant="neutral"
+                    appearance="outline"
+                    size="sm"
+                    rounded="md"
+                    iconLeft={<BookOpen className="h-3.5 w-3.5" aria-hidden="true" />}
+                  >
+                    Dokumentasi
+                  </TtdkButton>
+                </Link>
               </div>
-              {suggestions.length ? (
-                <ul className="skdr-card absolute z-20 mt-1.5 w-full overflow-hidden shadow-lg">
-                  {suggestions.map((s) => (
-                    <li key={s.key}>
-                      <Link
-                        href={s.href}
-                        className="flex items-center justify-between px-4 py-2.5 text-sm hover:bg-[var(--ttdk-brand-50)]"
-                      >
-                        <span className="font-semibold text-[var(--ttdk-text-icon-primary)]">{s.label}</span>
-                        <span className="text-[11px] text-[var(--ttdk-text-icon-secondary)]">{s.kind}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </form>
-
-            <div className="flex flex-wrap gap-2.5 pt-2">
-              <Link href="/main-dashboard">
-                <TtdkButton type="button" variant="primary" size="md" rounded="lg">
-                  <LayoutDashboard className="mr-2 h-4 w-4" />
-                  {t('skdr.home.ctaDashboard')}
-                </TtdkButton>
-              </Link>
-              <Link href="/penyakit">
-                <TtdkButton type="button" variant="primary" appearance="soft" size="md" rounded="lg">
-                  <List className="mr-2 h-4 w-4" />
-                  {t('skdr.home.ctaDiseases')}
-                </TtdkButton>
-              </Link>
-              <Link href="/dokumentasi">
-                <TtdkButton type="button" variant="neutral" appearance="outline" size="md" rounded="lg">
-                  <BookOpen className="mr-2 h-4 w-4" />
-                  {t('skdr.home.ctaDocs')}
-                </TtdkButton>
-              </Link>
             </div>
-          </section>
 
-          <TtdkCard variant="bordered" rounded="md" size="md" className="min-w-0 p-5" data-testid="home-release">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 className="skdr-section-eyebrow">{t('skdr.home.releaseTitle')}</h2>
-              {sm ? (
-                <span className="text-[11px] text-[var(--ttdk-text-icon-secondary)]" data-testid="home-until">
-                  {t('skdr.home.dataUntil', { date: dmy(sm.kpi_trend?.until) })}
-                </span>
-              ) : null}
-            </div>
-            {err ? (
-              <ErrorState className="mt-4" message={err} onRetry={() => setTick((x) => x + 1)} />
-            ) : !sm || !lt ? (
-              <div className="mt-4 space-y-3" role="status" aria-label={t('skdr.state.loading')}>
-                <div className="grid grid-cols-2 gap-3">
-                  {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="skdr-card space-y-2 p-3">
-                      <Skeleton className="h-3 w-20" />
-                      <Skeleton className="h-6 w-16" />
-                      <Skeleton className="h-6 w-full" />
-                    </div>
-                  ))}
+            {/* Right Column: RILIS DATA TERKINI Floating SATUSEHAT Card */}
+            <div className="min-w-0 xl:col-span-6">
+              <TtdkCard
+                variant="bordered"
+                rounded="md"
+                size="md"
+                className="bg-white/95 shadow-[0_8px_30px_rgba(9,73,70,0.06)] backdrop-blur-xs"
+                data-testid="beranda-release-card"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#0d6b67]">
+                      RILIS DATA TERKINI
+                    </h2>
+                    <p className="mt-0.5 text-[11px] text-[#62686f]">
+                      {meta
+                        ? `Periode ${meta.rangeLabel} (${formatDateId(meta.periodStartIso)} – ${formatDateId(meta.periodEndIso)})`
+                        : 'Memuat periode pelaporan aktif…'}
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center rounded-md bg-[#141313] px-2.5 py-1 text-[10.5px] font-semibold text-white tabular-nums">
+                    {meta ? `s.d. ${formatDateId(meta.periodEndIso)}` : 'Memuat…'}
+                  </span>
                 </div>
-                {[0, 1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="h-4 w-full" />
+
+                {error ? (
+                  <ErrorState className="mt-4" message={error} onRetry={loadOverview} />
+                ) : loading && !rel ? (
+                  <div className="mt-4 space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      {[0, 1, 2, 3].map((i) => (
+                        <div key={i} className="rounded-xl border border-[#e4e5e7] p-3">
+                          <Skeleton className="h-3 w-20" />
+                          <Skeleton className="mt-2 h-7 w-24" />
+                          <Skeleton className="mt-2 h-6 w-full" />
+                        </div>
+                      ))}
+                    </div>
+                    {[0, 1, 2, 3, 4].map((i) => (
+                      <Skeleton key={i} className="h-5 w-full" />
+                    ))}
+                  </div>
+                ) : rel ? (
+                  <>
+                    {/* 2x2 KPI Mini Tiles with Real Live Sparklines */}
+                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="rounded-xl border border-[#e4e5e7] bg-[#fcfdfd] p-3.5">
+                        <SourceDot source="ebs" label="SINYAL EBS" />
+                        <div className="mt-1.5 text-2xl font-extrabold leading-none tracking-tight text-[#141313] tabular-nums">
+                          {fmtNum(rel.ebsAlerts)}
+                        </div>
+                        <MiniSparkline values={rel.ebsCurve} color="#f59e0b" />
+                      </div>
+
+                      <div className="rounded-xl border border-[#e4e5e7] bg-[#fcfdfd] p-3.5">
+                        <SourceDot source="ibs" label="KASUS IBS" />
+                        <div className="mt-1.5 text-2xl font-extrabold leading-none tracking-tight text-[#141313] tabular-nums">
+                          {fmtNum(rel.ibsCases)}
+                        </div>
+                        <MiniSparkline values={rel.ibsCurve} color="#16b3ac" />
+                      </div>
+
+                      <div className="rounded-xl border border-[#e4e5e7] bg-[#fcfdfd] p-3.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[#62686f]">
+                          {scope ? 'WILAYAH TERDAMPAK' : 'PROVINSI TERDAMPAK'}
+                        </div>
+                        <div className="mt-1.5 text-2xl font-extrabold leading-none tracking-tight text-[#141313] tabular-nums">
+                          {fmtNum(rel.ebsProvinces)} · {fmtNum(rel.ibsProvinces)}
+                        </div>
+                        <p className="mt-1 text-[10.5px] text-[#62686f]">
+                          EBS · IBS (tidak dijumlahkan)
+                        </p>
+                        <MiniSparkline values={rel.provCurve} color="#f59e0b" />
+                      </div>
+
+                      <div className="rounded-xl border border-[#e4e5e7] bg-[#fcfdfd] p-3.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[#62686f]">
+                          PENYAKIT DIPANTAU
+                        </div>
+                        <div className="mt-1.5 text-2xl font-extrabold leading-none tracking-tight text-[#141313] tabular-nums">
+                          {fmtNum(rel.diseasesMonitored)}
+                        </div>
+                        <p className="mt-1.5 text-[11px] leading-snug text-[#62686f]">
+                          {fmtNum(rel.diseasesWithReports)} penyakit IBS memiliki laporan aktif ·{' '}
+                          {fmtNum(rel.zoonosisCases)} kasus PE Zoonosis
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* LAPORAN TERBARU Live Feed */}
+                    <div className="mt-5">
+                      <h3 className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#141313]">
+                        LAPORAN TERBARU
+                      </h3>
+                      <ul
+                        className="mt-2 divide-y divide-[#eef0f2] text-[12.5px]"
+                        data-testid="beranda-latest-list"
+                      >
+                        {rel.latestReports.map((item) => (
+                          <li key={item.key}>
+                            <Link
+                              href={item.href}
+                              className="flex items-center justify-between gap-3 py-2 transition hover:bg-[#f7fafa]"
+                            >
+                              <span className="min-w-0 truncate font-semibold text-[#141313]">
+                                {item.label}
+                              </span>
+                              <span className="flex shrink-0 items-center gap-3">
+                                <SourceDot source={item.source} label={item.sourceLabel} />
+                                <span className="text-[11px] text-[#62686f] tabular-nums">
+                                  {item.meta}
+                                </span>
+                              </span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <p className="mt-4 border-t border-[#eef0f2] pt-3 text-[10.5px] leading-relaxed text-[#62686f]">
+                      Sinyal EBS adalah hasil penyaringan laporan kejadian, bukan penetapan KLB.
+                      Laporan IBS dan Kasus PE berasal dari laporan surveilans resmi fasyankes dan
+                      Dinas Kesehatan yang disajikan terpisah menurut sumbernya.
+                    </p>
+                    <Link
+                      href="/dokumentasi"
+                      className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#0d6b67] hover:underline"
+                    >
+                      Sumber & metode <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  </>
+                ) : null}
+              </TtdkCard>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 2: TINJAUAN SITUASI — Perhatian Saat Ini */}
+        <section
+          className="border-b border-[#e4e5e7] bg-white"
+          data-testid="beranda-situation"
+        >
+          <div className="mx-auto grid max-w-[1440px] grid-cols-1 items-center gap-7 px-4 py-8 sm:px-6 lg:px-8 xl:grid-cols-12 xl:py-10">
+            <div className="xl:col-span-5">
+              <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#62686f]">
+                TINJAUAN SITUASI · {meta ? formatDateId(meta.periodEndIso) : 'Minggu Aktif'}
+              </div>
+              <h2 className="mt-1.5 text-2xl font-extrabold tracking-[-0.02em] text-[#141313] sm:text-[26px]">
+                Perhatian Saat Ini
+              </h2>
+              <p className="mt-2.5 max-w-md text-xs leading-relaxed text-[#62686f] sm:text-[13px]">
+                Sinyal EBS adalah hasil penyaringan laporan kejadian dan bukan penetapan KLB.
+                Setiap sinyal perlu diverifikasi oleh petugas sebelum ditindaklanjuti.
+              </p>
+              <Link
+                href="/dashboard-skdr"
+                className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#0d6b67] hover:underline"
+              >
+                Buka dasbor lengkap <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-3 xl:col-span-7">
+              <div>
+                <div className="text-3xl font-extrabold leading-none tracking-[-0.03em] text-[#141313] tabular-nums sm:text-4xl">
+                  {loading && !sit ? '—' : fmtNum(sit?.ebsWeekReports)}
+                </div>
+                <div className="mt-2 text-xs font-semibold text-[#141313]">
+                  Sinyal EBS minggu terakhir
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#62686f]">
+                  {meta
+                    ? `M${meta.latestWeek} (${formatDateId(meta.periodStartIso)} – ${formatDateId(meta.periodEndIso)})`
+                    : 'Periode minggu aktif'}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-3xl font-extrabold leading-none tracking-[-0.03em] text-[#141313] tabular-nums sm:text-4xl">
+                  {loading && !sit ? '—' : fmtNum(sit?.ibsWeekAlerts)}
+                </div>
+                <div className="mt-2 text-xs font-semibold text-[#141313]">
+                  Alert IBS minggu terakhir
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#62686f]">
+                  {sit
+                    ? `dari ${fmtNum(sit.ibsWeekCases)} kasus IBS M${meta?.latestWeek || 41}`
+                    : 'Laporan agregat mingguan'}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-3xl font-extrabold leading-none tracking-[-0.03em] text-[#141313] tabular-nums sm:text-4xl">
+                  {loading && !sit ? '—' : fmtNum(sit?.provincesReviewed)}
+                </div>
+                <div className="mt-2 text-xs font-semibold text-[#141313]">
+                  {scope ? 'Wilayah ditinjau' : 'Provinsi ditinjau'}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#62686f]">
+                  memiliki laporan aktif pada minggu terakhir
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 3: Mulai Menjelajah (4 Numbered SATUSEHAT Cards) */}
+        <section
+          className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 xl:py-9"
+          data-testid="beranda-explore"
+        >
+          <h2 className="text-lg font-extrabold tracking-[-0.02em] text-[#141313] sm:text-xl">
+            Mulai Menjelajah
+          </h2>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {exploreCards.map((card) => (
+              <Link key={card.num} href={card.href} className="block h-full">
+                <TtdkCard
+                  variant="bordered"
+                  rounded="md"
+                  size="md"
+                  hoverable
+                  className="flex h-full flex-col bg-white"
+                >
+                  <div className="flex h-full flex-col">
+                    <span className="ssds-mono text-[11px] font-bold text-[#0d6b67]">
+                      {card.num}
+                    </span>
+                    <h3 className="mt-1.5 text-sm font-bold text-[#141313]">{card.title}</h3>
+                    <p className="mt-1.5 flex-1 text-xs leading-relaxed text-[#62686f]">
+                      {card.desc}
+                    </p>
+                    <div className="mt-4 border-t border-[#eef0f2] pt-2.5 text-[11px] font-semibold text-[#4a4f53]">
+                      {card.foot}
+                    </div>
+                  </div>
+                </TtdkCard>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* SECTION 4: Provinsi dengan Cakupan Tertinggi (2x3) + Penyakit Utama (Right List) */}
+        <section className="mx-auto grid w-full max-w-[1440px] grid-cols-1 gap-8 px-4 pb-10 sm:px-6 lg:px-8 xl:grid-cols-12">
+          {/* Left: Top 6 Provinces */}
+          <div className="xl:col-span-8" data-testid="beranda-top-provinces">
+            <div className="flex items-baseline justify-between gap-3 border-b border-[#e4e5e7] pb-3">
+              <h2 className="text-base font-extrabold tracking-[-0.015em] text-[#141313] sm:text-lg">
+                {scope ? `Wilayah dengan Cakupan Tertinggi (${scope.label})` : 'Provinsi dengan Cakupan Tertinggi'}
+              </h2>
+              <Link
+                href="/dashboard-skdr"
+                className="shrink-0 text-xs font-bold text-[#0d6b67] hover:underline"
+              >
+                Lihat semua {rel ? fmtNum(rel.totalProvinces) : '38'} →
+              </Link>
+            </div>
+
+            {loading && !data ? (
+              <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <Skeleton key={i} className="h-32 w-full rounded-xl" />
+                ))}
+              </div>
+            ) : data?.topProvinces?.length ? (
+              <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+                {data.topProvinces.map((prov) => (
+                  <Link
+                    key={`${prov.id}-${prov.code}`}
+                    href="/dashboard-skdr"
+                    className="block h-full"
+                  >
+                    <TtdkCard
+                      variant="bordered"
+                      rounded="md"
+                      size="sm"
+                      hoverable
+                      className="h-full bg-white"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="truncate text-sm font-bold text-[#141313]">
+                          {prov.name}
+                        </span>
+                        <span className="ssds-mono shrink-0 text-[11px] font-semibold text-[#62686f]">
+                          {prov.code || '—'}
+                        </span>
+                      </div>
+
+                      <dl className="mt-3 grid grid-cols-3 gap-2">
+                        <div>
+                          <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#62686f]">
+                            KASUS
+                          </dt>
+                          <dd className="mt-0.5 text-[11.5px] font-bold tabular-nums">
+                            <span className="text-[#d97706]">{fmtNum(prov.ebsCases)}</span>
+                            <span className="mx-1 text-[#cacccf]">·</span>
+                            <span className="text-[#0d6b67]">{fmtNum(prov.ibsCases)}</span>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#62686f]">
+                            ALERT
+                          </dt>
+                          <dd className="mt-0.5 text-[11.5px] font-bold tabular-nums">
+                            <span className="text-[#d97706]">{fmtNum(prov.ebsAlerts)}</span>
+                            <span className="mx-1 text-[#cacccf]">·</span>
+                            <span className="text-[#0d6b67]">{fmtNum(prov.ibsAlerts)}</span>
+                          </dd>
+                        </div>
+                        <div className="text-right">
+                          <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#62686f]">
+                            UNIT
+                          </dt>
+                          <dd className="mt-0.5 text-[11.5px] font-bold text-[#141313] tabular-nums">
+                            {fmtNum(prov.unitCount)}
+                          </dd>
+                        </div>
+                      </dl>
+
+                      <div className="mt-3 border-t border-[#f1f2f3] pt-2 text-[10.5px] text-[#62686f]">
+                        Data {meta?.rangeLabel || 'M30–M41 2026'}
+                      </div>
+                    </TtdkCard>
+                  </Link>
                 ))}
               </div>
             ) : (
-              <>
-                <p className="mt-1 text-[11px] text-[var(--ttdk-text-icon-secondary)]">
-                  {t('skdr.home.periodLine', { year: cur.year, week: cur.week })}
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  <Tile testId="tile-ebs" label={<SourceKey source="ebs" label={t('skdr.home.tileEbs')} />} value={sm.kpi.ebs ? fmt(sm.kpi.ebs.alerts) : '—'}>
-                    <Spark values={te?.alerts || []} src="ebs" />
-                  </Tile>
-                  <Tile testId="tile-pe" label={<SourceKey source="pe" label={t('skdr.home.tilePe')} />} value={sm.kpi.pe ? fmt(sm.kpi.pe.cases) : '—'}>
-                    <Spark values={tp?.cases || []} src="pe" />
-                  </Tile>
-                  <Tile
-                    testId="tile-prov"
-                    label={t('skdr.home.tileProv')}
-                    value={`${fmt(sm.kpi.ebs?.provinces ?? 0)} · ${fmt(sm.kpi.pe?.provinces ?? 0)}`}
-                    sub={t('skdr.home.tileProvSub')}
-                  >
-                    <Spark values={te?.provinces || []} src="ebs" />
-                  </Tile>
-                  <Tile
-                    testId="tile-dis"
-                    label={t('skdr.home.tileDis')}
-                    value={fmt(lt.diseases_monitored)}
-                    sub={t('skdr.home.tileDisSub', { n: fmt(withReports) })}
-                  />
-                </div>
-
-                <h3 className="mt-5 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-primary)]">
-                  {t('skdr.home.latestTitle')}
-                </h3>
-                <ul className="mt-2 divide-y divide-[var(--ttdk-stroke-subtle)] text-sm" data-testid="home-latest">
-                  {lt.provinces.slice(0, 5).map((p) => (
-                    <li key={`${p.name}-${p.source}`} className="flex items-center justify-between gap-3 py-1.5">
-                      <span className="min-w-0 truncate font-semibold text-[var(--ttdk-text-icon-primary)]">
-                        {p.name}
-                      </span>
-                      <span className="flex shrink-0 items-center gap-3 text-[11px] text-[var(--ttdk-text-icon-secondary)]">
-                        <SourceKey source={p.source} />
-                        {t('skdr.home.lastUpdate', { date: dmy(p.last_date) })}
-                      </span>
-                    </li>
-                  ))}
-                  {lt.diseases.slice(0, 3).map((d) => (
-                    <li key={`${d.code}-${d.source}`} className="flex items-center justify-between gap-3 py-1.5">
-                      <Link
-                        href={`/penyakit/${d.code.toLowerCase()}`}
-                        className="min-w-0 truncate font-semibold text-[var(--ttdk-brand-strong)] hover:underline"
-                      >
-                        {d.name}
-                      </Link>
-                      <span className="flex shrink-0 items-center gap-3 text-[11px] text-[var(--ttdk-text-icon-secondary)]">
-                        <SourceKey source={d.source} />
-                        {t('skdr.home.lastUpdate', { date: dmy(d.last_date) })}
-                      </span>
-                    </li>
-                  ))}
-                  {!lt.provinces.length && !lt.diseases.length ? (
-                    <li className="py-2 text-[var(--ttdk-text-icon-secondary)]">{t('skdr.state.empty')}</li>
-                  ) : null}
-                </ul>
-                <p className="mt-4 text-[11px] leading-relaxed text-[var(--ttdk-text-icon-secondary)]">
-                  {t('skdr.home.footnote')}
-                </p>
-                <Link
-                  href="/dokumentasi"
-                  className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[var(--ttdk-brand-strong)] hover:underline"
-                >
-                  {t('skdr.home.methods')} <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </>
+              <p className="mt-4 text-sm text-[#62686f]">Belum ada data cakupan wilayah.</p>
             )}
-          </TtdkCard>
-        </div>
-      </div>
 
-      <HomeSections hm={hm} err={err} onRetry={() => setTick((x) => x + 1)} />
-    </div>
-  )
-}
-
-function HomeSections({ hm, err, onRetry }: { hm: Home | null; err: string; onRetry: () => void }) {
-  const { t } = useTranslation()
-  if (err)
-    return (
-      <div className="relative px-4 py-6 sm:px-6 lg:px-8">
-        <ErrorState message={err} onRetry={onRetry} />
-      </div>
-    )
-  if (!hm)
-    return (
-      <div className="relative space-y-6 px-4 py-8 sm:px-6 lg:px-8" role="status" aria-label={t('skdr.state.loading')}>
-        <Skeleton className="h-44 w-full rounded-xl" />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-36 w-full rounded-xl" />
-          ))}
-        </div>
-        <Skeleton className="h-72 w-full rounded-xl" />
-      </div>
-    )
-
-  const until = [hm.week.ebs?.until, hm.week.pe?.until].filter(Boolean).sort().pop() || null
-  const c = hm.counts
-  const tiles = [
-    {
-      n: '01',
-      title: t('skdr.home.ex1'),
-      desc: t('skdr.home.ex1Desc'),
-      foot: t('skdr.home.ex1Foot', { a: fmt(c.provinces_with_data), b: fmt(c.provinces_total) }),
-      href: '/main-dashboard',
-    },
-    {
-      n: '02',
-      title: t('skdr.home.ex2'),
-      desc: t('skdr.home.ex2Desc'),
-      foot: t('skdr.home.ex2Foot', { a: fmt(c.diseases_total), b: fmt(c.diseases_with_data) }),
-      href: '/penyakit',
-    },
-    {
-      n: '03',
-      title: t('skdr.home.ex3'),
-      desc: t('skdr.home.ex3Desc'),
-      foot: t('skdr.home.ex3Foot', { a: fmt(c.ebs_records), b: fmt(c.pe_records) }),
-      href: '/dokumentasi',
-    },
-    {
-      n: '04',
-      title: t('skdr.home.ex4'),
-      desc: t('skdr.home.ex4Desc'),
-      foot: t('skdr.home.ex4Foot', { a: fmt(c.indicators) }),
-      href: '/dokumentasi',
-    },
-  ]
-
-  const stat = (label: React.ReactNode, v: number | undefined, sub?: string) => (
-    <div className="min-w-0">
-      <div className="text-3xl font-extrabold leading-none tracking-[-0.025em] text-[#0d6b67] tabular-nums sm:text-4xl">
-        {v === undefined ? '—' : fmt(v)}
-      </div>
-      <div className="mt-2 text-xs font-semibold text-[#141313]">{label}</div>
-      {sub ? <div className="mt-0.5 text-[11px] text-[#62686f]">{sub}</div> : null}
-    </div>
-  )
-
-  return (
-    <div className="relative space-y-10 py-8 sm:space-y-12 sm:py-10">
-      <section
-        className="w-full border-y border-[#e4e5e7] bg-[#f7f8f9] px-4 py-8 sm:px-8 sm:py-10"
-        data-testid="home-situation"
-      >
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)] lg:items-end">
-          <div>
-            <div className="skdr-section-eyebrow">{t('skdr.home.sitEyebrow', { date: dmy(until) })}</div>
-            <h2 className="mt-2 text-2xl font-bold text-[var(--ttdk-text-icon-primary)] sm:text-3xl">
-              {t('skdr.home.sitTitle')}
-            </h2>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--ttdk-text-icon-secondary)]">
-              {t('skdr.home.sitNote')}
+            <p className="mt-3 text-[11px] text-[#62686f]">
+              Kasus dan alert ditampilkan terpisah:{' '}
+              <span className="font-semibold text-[#d97706]">EBS (jingga)</span> ·{' '}
+              <span className="font-semibold text-[#0d6b67]">IBS (hijau toska)</span>. Peringkat
+              berdasarkan total volume kasus aktif.
             </p>
-            <Link
-              href="/main-dashboard"
-              className="mt-4 inline-flex items-center gap-1 text-sm font-bold text-[var(--ttdk-brand-strong)] hover:underline"
-            >
-              {t('skdr.home.openDash')} <ArrowRight className="h-4 w-4" />
-            </Link>
           </div>
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-            {stat(
-              t('skdr.home.sitEbs'),
-              hm.week.ebs?.records,
-              hm.week.ebs ? t('skdr.home.sevenDays', { date: dmy(hm.week.ebs.until) }) : t('skdr.home.noData'),
-            )}
-            {stat(
-              t('skdr.home.sitPe'),
-              hm.week.pe?.records,
-              hm.week.pe ? t('skdr.home.sevenDays', { date: dmy(hm.week.pe.until) }) : t('skdr.home.noData'),
-            )}
-            {stat(t('skdr.home.sitProv'), hm.provinces_reviewed, t('skdr.home.sitProvSub'))}
-          </div>
-        </div>
-      </section>
 
-      <section className="px-4 sm:px-8" data-testid="home-explore">
-        <div className="skdr-section-head">
-          <h2 className="skdr-section-title">{t('skdr.home.exploreTitle')}</h2>
-        </div>
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {tiles.map((x) => (
-            <Link key={x.n} href={x.href} className="block">
-              <TtdkCard variant="bordered" rounded="md" size="md" hoverable className="flex h-full flex-col p-5">
-                <span className="ssds-mono text-xs font-semibold text-[#00A896]">{x.n}</span>
-                <span className="mt-2 text-base font-bold tracking-[-0.01em] text-[#141313]">{x.title}</span>
-                <span className="mt-1.5 flex-1 text-sm leading-relaxed text-[#62686f]">
-                  {x.desc}
-                </span>
-                <span className="mt-4 border-t border-[#e4e5e7] pt-3 text-xs font-semibold text-[#62686f]">
-                  {x.foot}
-                </span>
-              </TtdkCard>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section className="grid grid-cols-1 gap-8 px-4 sm:px-8 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div data-testid="home-provinces">
-          <div className="skdr-section-head flex items-baseline justify-between gap-3">
-            <h2 className="skdr-section-title">{t('skdr.home.provTitle')}</h2>
-            <Link href="/main-dashboard" className="text-xs font-bold text-[var(--ttdk-brand-strong)] hover:underline">
-              {t('skdr.home.seeAllProv', { n: fmt(c.provinces_total) })} →
-            </Link>
-          </div>
-          {hm.top_provinces.length ? (
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-              {hm.top_provinces.map((p) => (
-                <Link key={p.id} href={`/main-dashboard?province_id=${p.id}`} className="block">
-                  <TtdkCard variant="bordered" rounded="md" size="md" hoverable className="p-4">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate font-bold text-[var(--ttdk-text-icon-primary)]">{p.name}</span>
-                      <span className="text-[11px] font-bold text-[var(--ttdk-text-icon-secondary)]">
-                        {p.code || '—'}
-                      </span>
-                    </div>
-                    <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-                      <div>
-                        <dt className="text-[10.5px] uppercase tracking-wide text-[var(--ttdk-text-icon-secondary)]">
-                          {t('skdr.home.cases')}
-                        </dt>
-                        <dd className="text-xs font-bold">
-                          <span style={{ color: SOURCE_COLOR.ebs }}>{fmt(p.ebs.cases)}</span> ·{' '}
-                          <span style={{ color: SOURCE_COLOR.pe }}>{fmt(p.pe.cases)}</span>
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10.5px] uppercase tracking-wide text-[var(--ttdk-text-icon-secondary)]">
-                          {t('skdr.home.deaths')}
-                        </dt>
-                        <dd className="text-xs font-bold">
-                          <span style={{ color: SOURCE_COLOR.ebs }}>{fmt(p.ebs.deaths)}</span> ·{' '}
-                          <span style={{ color: SOURCE_COLOR.pe }}>{fmt(p.pe.deaths)}</span>
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10.5px] uppercase tracking-wide text-[var(--ttdk-text-icon-secondary)]">
-                          {t('skdr.home.diseases')}
-                        </dt>
-                        <dd className="text-xs font-bold text-[var(--ttdk-text-icon-primary)]">{fmt(p.diseases)}</dd>
-                      </div>
-                    </dl>
-                    <div className="mt-3 text-[11px] text-[var(--ttdk-text-icon-secondary)]">
-                      {t('skdr.home.range', { a: dmy(p.first), b: dmy(p.last) })}
-                    </div>
-                  </TtdkCard>
-                </Link>
-              ))}
+          {/* Right: Penyakit Utama */}
+          <div className="xl:col-span-4" data-testid="beranda-top-diseases">
+            <div className="flex items-baseline justify-between gap-3 border-b border-[#e4e5e7] pb-3">
+              <h2 className="text-base font-extrabold tracking-[-0.015em] text-[#141313] sm:text-lg">
+                Penyakit Utama
+              </h2>
+              <Link
+                href="/dashboard-skdr/ibs"
+                className="shrink-0 text-xs font-bold text-[#0d6b67] hover:underline"
+              >
+                Lihat semua →
+              </Link>
             </div>
-          ) : (
-            <p className="mt-4 text-sm text-[var(--ttdk-text-icon-secondary)]">{t('skdr.home.noData')}</p>
-          )}
-          <p className="mt-2 text-[11px] text-[var(--ttdk-text-icon-secondary)]">{t('skdr.home.provLegend')}</p>
-        </div>
 
-        <div data-testid="home-diseases">
-          <div className="skdr-section-head flex items-baseline justify-between gap-3">
-            <h2 className="skdr-section-title">{t('skdr.home.disTitle')}</h2>
-            <Link href="/penyakit" className="text-xs font-bold text-[var(--ttdk-brand-strong)] hover:underline">
-              {t('skdr.home.seeAll')} →
-            </Link>
+            {loading && !data ? (
+              <div className="mt-4 space-y-2.5">
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <Skeleton key={i} className="h-12 w-full rounded-lg" />
+                ))}
+              </div>
+            ) : data?.topDiseases?.length ? (
+              <ul className="mt-3 divide-y divide-[#e4e5e7] border-b border-[#e4e5e7]">
+                {data.topDiseases.map((dis) => (
+                  <li key={dis.code}>
+                    <Link
+                      href={dis.href}
+                      className="group flex items-center justify-between gap-3 px-2 py-3 transition hover:bg-[#f2fefe]"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-[#141313] group-hover:text-[#0d6b67]">
+                          {dis.name}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-[#62686f]">
+                          {dis.category}
+                          {dis.cases > 0 ? ` · ${fmtNum(dis.cases)} kasus` : ''}
+                        </div>
+                      </div>
+                      <ArrowRight
+                        className="h-4 w-4 shrink-0 text-[#0d6b67] transition-transform group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-4 text-sm text-[#62686f]">Belum ada data penyakit utama.</p>
+            )}
           </div>
-          {hm.top_diseases.length ? (
-            <ul className="mt-3 divide-y divide-[var(--ttdk-stroke-subtle)] border-y border-[var(--ttdk-stroke-subtle)]">
-              {hm.top_diseases.map((d) => (
-                <li key={d.code}>
-                  <Link
-                    href={`/penyakit/${d.code.toLowerCase()}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--ttdk-brand-50)]"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-bold text-[var(--ttdk-text-icon-primary)]">{d.name}</span>
-                      <span className="block text-[11px] text-[var(--ttdk-text-icon-secondary)]">
-                        {d.category || t('skdr.home.noCategory')}
-                      </span>
-                    </span>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-[var(--ttdk-brand-strong)]" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-4 text-sm text-[var(--ttdk-text-icon-secondary)]">{t('skdr.home.noData')}</p>
-          )}
-        </div>
-      </section>
+        </section>
     </div>
   )
 }

@@ -397,6 +397,7 @@ async function resolveZoonosisScopeIds(
  */
 export function isStgV1HandledPath(subPath: string): boolean {
   return (
+    subPath === '/beranda/overview' ||
     subPath === '/dasbor/skdr/kinerja' ||
     subPath.startsWith('/analisa/') ||
     subPath.startsWith('/dasbor/mbg/') ||
@@ -1119,6 +1120,401 @@ export async function buildStgKinerjaPayload(
         target: 80.0,
         status: statusOf(r.ketPct),
       })),
+    },
+  }
+}
+
+const DISEASE_CATEGORY_MAP: Record<string, string> = {
+  ISPA: 'Viral / Respiratori',
+  '01AWD': 'Bakteri-Viral / Food & Water-borne',
+  '04ARI': 'Respiratori',
+  '21STF': 'Bakteri / Food & Water-borne',
+  '16SDF': 'Viral / Mosquito-borne',
+  '08DBT': 'Viral / Zoonosis',
+  '24ILI': 'Viral / Respiratori',
+  '27HFMD': 'Viral / Menular Langsung',
+  '05BDR': 'Bakteri / Food & Water-borne',
+  '12MAL': 'Parasit / Mosquito-borne',
+  '18MEA': 'Viral / PD3I',
+  '07DPR': 'Bakteri / PD3I',
+  '13PTS': 'Bakteri / PD3I',
+  '25CHK': 'Viral / Mosquito-borne',
+  '26LPT': 'Bakteri / Zoonosis',
+  '14ATX': 'Bakteri / Zoonosis',
+  '11HAF': 'Viral / Zoonosis',
+  '02JAD': 'Viral / Food & Water-borne',
+  '03AFP': 'Viral / PD3I',
+  '19COV': 'Viral / Respiratori',
+  '19MEN': 'Bakteri-Viral / Neurologis',
+  '20STT': 'Bakteri / PD3I',
+  '23STN': 'Bakteri / PD3I',
+  '15SCR': 'Bakteri / Food & Water-borne',
+}
+
+/**
+ * Builds the live post-login Beranda (`/api/v1/beranda/overview`) payload strictly from
+ * live `skdr-stg.web.id` endpoints (`analisa/spasial`, `analisa/pivot`, `analisa/opsi`,
+ * `ebs-717`, `dasbor/mbg/keracunan`, `zoonosis/summary`, and `master/provinces`).
+ */
+export async function buildStgBerandaPayload(rawScope?: UserRegionScope | null) {
+  const base = getStgApiBaseUrl()
+  const zBase = getZoonosisApiBaseUrl()
+  const scope = await resolveStgScope(rawScope ?? null)
+  const tahun = 2026
+  const latestWeek = await getLatestActiveWeek(tahun)
+  const sw = Math.max(1, latestWeek - 11)
+  const pivSw = Math.max(1, latestWeek - 3)
+
+  const commonScope = new URLSearchParams()
+  if (scope) {
+    commonScope.set('prov', String(scope.province_id))
+    if (scope.kabkota_id) commonScope.set('kab', String(scope.kabkota_id))
+  }
+
+  const ebsSpasQs = new URLSearchParams({
+    sumber: 'ebs',
+    sy: String(tahun),
+    sw: String(sw),
+    ey: String(tahun),
+    ew: String(latestWeek),
+    ...Object.fromEntries(commonScope),
+  })
+  const ibsSpasQs = new URLSearchParams({
+    sumber: 'ibs',
+    sy: String(tahun),
+    sw: String(sw),
+    ey: String(tahun),
+    ew: String(latestWeek),
+    ...Object.fromEntries(commonScope),
+  })
+  const ibsPivQs = new URLSearchParams({
+    sumber: 'ibs',
+    sy: String(tahun),
+    sw: String(pivSw),
+    ey: String(tahun),
+    ew: String(latestWeek),
+    baris: 'periode',
+    kolom: 'penyakit',
+    periode: 'minggu',
+    ...Object.fromEntries(commonScope),
+  })
+  const ebs717Qs = new URLSearchParams({
+    mode: 'minggu',
+    tahun: String(tahun),
+    minggu: String(latestWeek),
+    t3_mode: 'pe',
+    sumber: 'semua_ebs',
+    level: scope?.kabkota_id ? 'kabkota' : scope?.province_id ? 'provinsi' : 'nasional',
+    ...Object.fromEntries(commonScope),
+  })
+  const mbgQs = new URLSearchParams({
+    from: `${tahun}-01-01`,
+    to: `${tahun}-12-31`,
+  })
+  if (scope) {
+    mbgQs.set('province_id', String(scope.province_id))
+    if (scope.kabkota_id) mbgQs.set('kabkota_id', String(scope.kabkota_id))
+  }
+
+  const zIds = await resolveZoonosisScopeIds(scope)
+  const zSumQs = new URLSearchParams({
+    tgl1: `${tahun}-01-01`,
+    tgl2: `${tahun}-12-31`,
+    id_prop: zIds.id_prop,
+    id_kota: zIds.id_kota,
+  })
+
+  const [provs, ebsSpasRes, ibsSpasRes, ibsOpsiRes, ibsPivRes, ebs717Res, mbgRes, zSumRes] =
+    await Promise.all([
+      getStgProvinces(),
+      fetchStgJson(`${base}/api/v1/analisa/spasial?${ebsSpasQs.toString()}`, {
+        ttlMs: DEFAULT_TTL_MS,
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+      }),
+      fetchStgJson(`${base}/api/v1/analisa/spasial?${ibsSpasQs.toString()}`, {
+        ttlMs: DEFAULT_TTL_MS,
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+      }),
+      fetchStgJson(`${base}/api/v1/analisa/opsi?sumber=ibs`, {
+        ttlMs: MASTER_TTL_MS,
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+      }),
+      fetchStgJson(`${base}/api/v1/analisa/pivot?${ibsPivQs.toString()}`, {
+        ttlMs: DEFAULT_TTL_MS,
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+      }),
+      fetchStgJson(`${base}/api/ebs-717?${ebs717Qs.toString()}`, {
+        ttlMs: DEFAULT_TTL_MS,
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+      }),
+      fetchStgJson(`${base}/api/v1/dasbor/mbg/keracunan?${mbgQs.toString()}`, {
+        ttlMs: DEFAULT_TTL_MS,
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+      }),
+      zBase
+        ? fetchStgJson(`${zBase}/summary?${zSumQs.toString()}`, {
+            token: getZoonosisApiToken(),
+            ttlMs: DEFAULT_TTL_MS,
+            timeoutMs: DEFAULT_TIMEOUT_MS,
+          })
+        : Promise.resolve({ ok: false, status: 503, data: null }),
+    ])
+
+  const ebsSpas = ebsSpasRes.ok ? ebsSpasRes.data : null
+  const ibsSpas = ibsSpasRes.ok ? ibsSpasRes.data : null
+  const ebs717 = ebs717Res.ok ? ebs717Res.data : null
+  const mbgData = mbgRes.ok ? mbgRes.data?.data : null
+  const zSum = zSumRes.ok ? zSumRes.data : null
+  const opsiDiseases: { value: string; label: string }[] = Array.isArray(ibsOpsiRes.data?.penyakit)
+    ? ibsOpsiRes.data.penyakit
+    : []
+
+  const ebsKurva: Array<{ label?: string; kasus?: number; alert?: number }> = Array.isArray(
+    ebsSpas?.ringkasan?.kurva
+  )
+    ? ebsSpas.ringkasan.kurva
+    : []
+  const ibsKurva: Array<{ label?: string; kasus?: number; alert?: number }> = Array.isArray(
+    ibsSpas?.ringkasan?.kurva
+  )
+    ? ibsSpas.ringkasan.kurva
+    : []
+
+  const ebsWilayah: any[] = Array.isArray(ebsSpas?.wilayah) ? ebsSpas.wilayah : []
+  const ibsWilayah: any[] = Array.isArray(ibsSpas?.wilayah) ? ibsSpas.wilayah : []
+  const weeksMeta: Array<{ ws?: string; label?: string }> = Array.isArray(ebsSpas?.minggu)
+    ? ebsSpas.minggu
+    : []
+
+  const provCurve = weeksMeta.map((_, idx) =>
+    ebsWilayah.reduce(
+      (acc, w) => acc + ((Number(w?.seri?.a?.[idx] || 0) > 0 || Number(w?.seri?.l?.[idx] || 0) > 0) ? 1 : 0),
+      0
+    )
+  )
+
+  // Combine EBS & IBS per-region stats cleanly (keeping EBS & IBS figures separated by source)
+  const regionMap = new Map<
+    string,
+    {
+      id: number
+      code: string
+      name: string
+      ebsCases: number
+      ibsCases: number
+      ebsAlerts: number
+      ibsAlerts: number
+      ebsDeaths: number
+      ibsDeaths: number
+      ebsReports: number
+      ibsReports: number
+      unitCount: number
+    }
+  >()
+
+  for (const w of ibsWilayah) {
+    const key = String(w?.code || w?.id || w?.nama)
+    regionMap.set(key, {
+      id: Number(w?.id || 0),
+      code: String(w?.code || '').trim(),
+      name: String(w?.nama || '').trim(),
+      ebsCases: 0,
+      ibsCases: Number(w?.kasus || 0),
+      ebsAlerts: 0,
+      ibsAlerts: Number(w?.alert || 0),
+      ebsDeaths: 0,
+      ibsDeaths: Number(w?.kematian || 0),
+      ebsReports: 0,
+      ibsReports: Number(w?.laporan || 0),
+      unitCount: Number(w?.unit || 0),
+    })
+  }
+  for (const w of ebsWilayah) {
+    const key = String(w?.code || w?.id || w?.nama)
+    const cur = regionMap.get(key) || {
+      id: Number(w?.id || 0),
+      code: String(w?.code || '').trim(),
+      name: String(w?.nama || '').trim(),
+      ebsCases: 0,
+      ibsCases: 0,
+      ebsAlerts: 0,
+      ibsAlerts: 0,
+      ebsDeaths: 0,
+      ibsDeaths: 0,
+      ebsReports: 0,
+      ibsReports: 0,
+      unitCount: Number(w?.unit || 0),
+    }
+    cur.ebsCases = Number(w?.kasus || 0)
+    cur.ebsAlerts = Number(w?.alert || 0)
+    cur.ebsDeaths = Number(w?.kematian || 0)
+    cur.ebsReports = Number(w?.laporan || 0)
+    if (!cur.unitCount) cur.unitCount = Number(w?.unit || 0)
+    regionMap.set(key, cur)
+  }
+
+  const allRegions = Array.from(regionMap.values())
+  const topProvinces = [...allRegions]
+    .sort((a, b) => b.ibsCases + b.ebsCases - (a.ibsCases + a.ebsCases))
+    .slice(0, 6)
+
+  // Aggregate live diseases from pivot (`M(latest-3)..M(latest)`)
+  const disAgg = new Map<
+    string,
+    { code: string; name: string; category: string; cases: number; alerts: number; reports: number }
+  >()
+  for (const row of Array.isArray(ibsPivRes.data?.data) ? ibsPivRes.data.data : []) {
+    const dName = String(row?.[2] || '').trim()
+    const rawKey = String(row?.[3] || '').trim()
+    if (!dName) continue
+    const cleanCode = rawKey.replace(/^k/i, '').toUpperCase() || dName.toUpperCase()
+    const cur = disAgg.get(cleanCode) || {
+      code: cleanCode,
+      name: dName,
+      category: DISEASE_CATEGORY_MAP[cleanCode] || 'Surveilans IBS SKDR',
+      cases: 0,
+      alerts: 0,
+      reports: 0,
+    }
+    cur.reports += Number(row?.[4] || 0)
+    cur.cases += Number(row?.[5] || 0)
+    cur.alerts += Number(row?.[7] || 0)
+    disAgg.set(cleanCode, cur)
+  }
+
+  const topDiseases = Array.from(disAgg.values())
+    .sort((a, b) => b.cases - a.cases)
+    .slice(0, 8)
+    .map((d) => ({
+      ...d,
+      href: '/dashboard-skdr/ibs',
+    }))
+
+  const ghprTotal = Number(zSum?.['8_18']?.total || 0)
+  const rabiesTotal = Number(zSum?.['8_31']?.total || 0)
+  const aiTotal = Number(zSum?.['11']?.total || 0)
+  const antraksTotal = Number(zSum?.['14']?.total || 0)
+  const leptoTotal = Number(zSum?.['26']?.total || 0)
+  const zoonosisTotal = ghprTotal + rabiesTotal + aiTotal + antraksTotal + leptoTotal
+
+  const periodStartIso = ebs717?.period?.tgl1 || '2026-10-18'
+  const periodEndIso = ebs717?.period?.tgl2 || '2026-10-24'
+
+  // Live "Laporan Terbaru" feed combining top active provinces (EBS & IBS) and key diseases (Zoonosis PE & IBS)
+  const ebsTopRows: any[] = Array.isArray(ebs717?.rows)
+    ? [...ebs717.rows].sort((a, b) => Number(b?.totalLaporan || 0) - Number(a?.totalLaporan || 0))
+    : []
+  const latestReports: Array<{
+    key: string
+    label: string
+    source: 'ebs' | 'ibs' | 'pe'
+    sourceLabel: string
+    meta: string
+    href: string
+  }> = []
+
+  for (const r of ebsTopRows.slice(0, 4)) {
+    latestReports.push({
+      key: `ebs-${r.key || r.wilayah}`,
+      label: String(r.wilayah || '—'),
+      source: 'ebs',
+      sourceLabel: 'EBS',
+      meta: `${Number(r.totalLaporan || 0).toLocaleString('id-ID')} laporan · M${latestWeek}`,
+      href: '/dashboard-skdr/ebs',
+    })
+  }
+  for (const p of topProvinces.slice(0, 2)) {
+    latestReports.push({
+      key: `ibs-${p.code || p.name}`,
+      label: p.name,
+      source: 'ibs',
+      sourceLabel: 'IBS',
+      meta: `${p.ibsAlerts.toLocaleString('id-ID')} alert · M${sw}–M${latestWeek}`,
+      href: '/dashboard-skdr/ibs',
+    })
+  }
+  if (ghprTotal > 0) {
+    latestReports.push({
+      key: 'pe-ghpr',
+      label: 'GHPR / Rabies',
+      source: 'pe',
+      sourceLabel: 'Kasus PE',
+      meta: `${ghprTotal.toLocaleString('id-ID')} kasus · ${tahun}`,
+      href: '/dashboard-skdr/zoonosis',
+    })
+  }
+  if (leptoTotal > 0) {
+    latestReports.push({
+      key: 'pe-lepto',
+      label: 'Leptospirosis',
+      source: 'pe',
+      sourceLabel: 'Kasus PE',
+      meta: `${leptoTotal.toLocaleString('id-ID')} kasus · ${tahun}`,
+      href: '/dashboard-skdr/zoonosis',
+    })
+  }
+
+  const lastIbsPt = ibsKurva.length > 0 ? ibsKurva[ibsKurva.length - 1] : null
+  const ebsActiveProvs = ebsWilayah.filter((w) => Number(w?.laporan || 0) > 0 || Number(w?.alert || 0) > 0).length
+  const ibsActiveProvs = ibsWilayah.filter((w) => Number(w?.laporan || 0) > 0 || Number(w?.kasus || 0) > 0).length
+  const totalProvs = scope ? (scope.level === 'kabkota' ? 1 : Math.max(ebsWilayah.length, ibsWilayah.length, 6)) : provs.length || 38
+
+  const searchProvinces = (scope ? allRegions : provs.map((p) => ({ id: p.id, code: String(p.code || ''), name: p.name })))
+    .filter((p) => p.name)
+    .map((p) => ({ id: p.id, code: p.code, name: p.name }))
+
+  const searchDiseases = opsiDiseases.map((d) => ({
+    code: String(d.value || '').trim(),
+    name: String(d.label || d.value || '').trim(),
+    category: DISEASE_CATEGORY_MAP[String(d.value || '').toUpperCase()] || 'Surveilans IBS SKDR',
+  }))
+
+  return {
+    success: true,
+    preview_mode: false,
+    meta: {
+      tahun,
+      latestWeek,
+      sw,
+      periodStartIso,
+      periodEndIso,
+      rangeLabel: `M${sw}–M${latestWeek} ${tahun}`,
+      dataPer: ibsSpas?.meta?.data_per || ebsSpas?.meta?.data_per || new Date().toISOString(),
+      scope,
+    },
+    release: {
+      ebsAlerts: Number(ebsSpas?.ringkasan?.alert || 0),
+      ebsLaporan: Number(ebsSpas?.ringkasan?.laporan || 0),
+      ebsCurve: ebsKurva.map((k) => Number(k?.alert || 0)),
+      ibsCases: Number(ibsSpas?.ringkasan?.kasus || 0),
+      ibsAlerts: Number(ibsSpas?.ringkasan?.alert || 0),
+      ibsLaporan: Number(ibsSpas?.ringkasan?.laporan || 0),
+      ibsCurve: ibsKurva.map((k) => Number(k?.kasus || 0)),
+      zoonosisCases: zoonosisTotal,
+      ebsProvinces: ebsActiveProvs,
+      ibsProvinces: ibsActiveProvs,
+      totalProvinces: totalProvs,
+      provCurve,
+      diseasesMonitored: opsiDiseases.length || disAgg.size || 24,
+      diseasesWithReports: disAgg.size || opsiDiseases.length || 24,
+      latestReports,
+    },
+    situation: {
+      ebsWeekReports: Number(ebs717?.totalLaporan || 0),
+      ibsWeekAlerts: Number(lastIbsPt?.alert || 0),
+      ibsWeekCases: Number(lastIbsPt?.kasus || 0),
+      provincesReviewed: Math.max(ebsActiveProvs, ibsActiveProvs, ebsTopRows.length),
+      ebsDeteksiPct: typeof ebs717?.kpis?.deteksi?.pct === 'number' ? Number(ebs717.kpis.deteksi.pct) : null,
+      mbgEvents: Number(mbgData?.kpis?.total_kejadian || 0),
+      mbgCases: Number(mbgData?.kpis?.total_kasus || 0),
+      ghprCases: ghprTotal,
+      zoonosisCases: zoonosisTotal,
+    },
+    topProvinces,
+    topDiseases,
+    searchCatalog: {
+      provinces: searchProvinces,
+      diseases: searchDiseases,
     },
   }
 }

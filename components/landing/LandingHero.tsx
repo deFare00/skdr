@@ -17,7 +17,7 @@ import { useAuth } from '@/lib/skdr-auth'
 
 export default function LandingHero() {
   const { user } = useAuth()
-  const portalHref = user ? '/dashboard' : '/login?redirect=%2Fdashboard'
+  const portalHref = user ? '/beranda' : '/login?redirect=%2Fberanda'
 
   const quickModules = [
     {

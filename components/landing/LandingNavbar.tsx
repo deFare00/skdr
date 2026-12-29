@@ -22,8 +22,8 @@ export default function LandingNavbar() {
   const pathname = usePathname() || '/'
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  const portalHref = user ? '/dashboard' : '/login?redirect=%2Fdashboard'
-  const ctaLabel = !loading && user ? 'Buka Dasbor' : 'Akses SKDR'
+  const portalHref = user ? '/beranda' : '/login?redirect=%2Fberanda'
+  const ctaLabel = !loading && user ? 'Buka Beranda' : 'Akses SKDR'
 
   const isRouteActive = (href: string) => {
     if (href === '/') return pathname === '/'

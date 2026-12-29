@@ -8,9 +8,19 @@ import { useNavGroups, useNavMatch } from '@/lib/nav'
 import { routeArea } from '@/lib/access'
 import { PUBLIC_BASE_PATH } from '@/lib/public-path'
 
+const DASHBOARD_PORTAL_CRUMBS: Record<string, string> = {
+  '/dashboard-skdr': 'Home Dashboard',
+  '/dashboard-skdr/ibs': 'IBS',
+  '/dashboard-skdr/ebs': 'EBS',
+  '/dashboard-skdr/mbg': 'MBG',
+  '/dashboard-skdr/zoonosis': 'Zoonosis',
+  '/dashboard-skdr/pemetaan-risiko': 'Pemetaan Risiko',
+}
+
 const SPECIAL_TITLES: Record<string, string> = {
   '/beranda': 'Beranda',
   '/dashboard': 'Dashboard',
+  '/dashboard-skdr': 'Home Dashboard',
   '/tatakelola': 'Tata Kelola',
   '/konfigurasi/parameter/umum/penyakit': 'Penyakit',
   '/menu': 'Menu Aplikasi',
@@ -44,6 +54,27 @@ export default function Breadcrumbs({ inline = false }: { inline?: boolean }) {
 
     if (pathname === '/beranda') {
       return [{ label: 'Beranda', current: true }]
+    }
+
+    if (pathname === '/dashboard-skdr' || pathname.startsWith('/dashboard-skdr/')) {
+      const subLabel = DASHBOARD_PORTAL_CRUMBS[pathname]
+      if (pathname === '/dashboard-skdr') {
+        return [
+          { label: 'Dashboard', route: '/dashboard-skdr' },
+          { label: 'Home Dashboard', current: true },
+        ]
+      }
+      return [
+        { label: 'Dashboard', route: '/dashboard-skdr' },
+        {
+          label:
+            subLabel ||
+            decodeURIComponent(pathname.split('/').pop() || '')
+              .replace(/[-_]/g, ' ')
+              .replace(/\b\w/g, (c) => c.toUpperCase()),
+          current: true,
+        },
+      ]
     }
 
     if (match) {

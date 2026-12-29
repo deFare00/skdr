@@ -235,7 +235,7 @@ function DashboardModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
             Tutup
           </TtdkButton>
           <Link
-            href={user ? '/dashboard' : '/login?redirect=%2Fdashboard'}
+            href={user ? '/beranda' : '/login?redirect=%2Fberanda'}
             onClick={onClose}
             className="ttdk-button"
             data-variant="primary"
@@ -243,7 +243,7 @@ function DashboardModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
             data-size="sm"
             style={{ borderRadius: 'var(--ttdk-radius-sm)' }}
           >
-            <span>{user ? 'Buka Dasbor SKDR' : 'Masuk untuk Lihat Data Live'}</span>
+            <span>{user ? 'Buka Beranda SKDR' : 'Masuk untuk Lihat Data Live'}</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
@@ -392,7 +392,7 @@ function PortalLoginModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
       await login(username.trim(), password)
       setIsSuccess(true)
       onClose()
-      router.push('/dashboard')
+      router.push('/beranda')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal masuk. Periksa nama pengguna dan kata sandi.')
     } finally {
@@ -429,7 +429,7 @@ function PortalLoginModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
             </p>
           </div>
           <Link
-            href="/dashboard"
+            href="/beranda"
             onClick={onClose}
             className="ttdk-button w-full"
             data-variant="primary"
@@ -437,7 +437,7 @@ function PortalLoginModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
             data-size="md"
             style={{ borderRadius: 'var(--ttdk-radius-sm)' }}
           >
-            <span>Buka Dasbor SKDR</span>
+            <span>Buka Beranda SKDR</span>
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
