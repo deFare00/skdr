@@ -834,7 +834,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                     <TtdkTableHead>
                       <SortHead field="kasus" label="Kasus / Mati" />
                     </TtdkTableHead>
-                    <TtdkTableHead>Respon Awal (7 Komponen)</TtdkTableHead>
+                    <TtdkTableHead className="whitespace-nowrap">Respon Awal</TtdkTableHead>
                     <TtdkTableHead>Domisili Kasus</TtdkTableHead>
                   </>
                 ) : ind ? (
@@ -1026,11 +1026,10 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                           </TtdkBadge>
                           {ebs && (
                             <span
-                              className={`rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold tabular-nums ${
-                                (r.update_count ?? 0) > 0
-                                  ? 'bg-sky-50 text-sky-700'
-                                  : 'bg-slate-100 text-slate-500'
-                              }`}
+                              className={`rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold tabular-nums ${(r.update_count ?? 0) > 0
+                                ? 'bg-sky-50 text-sky-700'
+                                : 'bg-slate-100 text-slate-500'
+                                }`}
                               title={(r.update_count ?? 0) > 0 ? `Diperbarui ${r.update_count} kali` : 'Belum diupdate'}
                             >
                               {(r.update_count ?? 0) > 0 ? `U${r.update_count}` : 'Baru'}
