@@ -1,5 +1,68 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { NextResponse } from 'next/server'
 import { DKI_KABKOTA_META, JAKBAR_KECAMATAN_META, type UserRegionScope } from '@/lib/region-scope'
+
+interface ProvinceCentroid {
+  lat: number
+  lon: number
+}
+
+let provinceCentroidCache: Map<string, ProvinceCentroid> | null = null
+
+function getOfficialProvinceCentroids(): Map<string, ProvinceCentroid> {
+  if (provinceCentroidCache) return provinceCentroidCache
+  const map = new Map<string, ProvinceCentroid>()
+  try {
+    const filePath = path.join(process.cwd(), 'public', 'data', 'indonesia-38-provinces.geojson')
+    if (fs.existsSync(filePath)) {
+      const geo = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+      for (const f of Array.isArray(geo?.features) ? geo.features : []) {
+        const props = f?.properties || {}
+        const code = String(props.id_provinsi ?? props.KODE_PROV ?? props.PROVNO ?? '')
+          .replace(/\D/g, '')
+          .padStart(2, '0')
+        const lat = Number(props.centerlat)
+        const lon = Number(props.centerlong)
+        if (code && Number.isFinite(lat) && Number.isFinite(lon)) {
+          map.set(code, { lat, lon })
+        }
+      }
+    }
+  } catch {
+    // Fallback cleanly if geojson file cannot be read
+  }
+  provinceCentroidCache = map
+  return map
+}
+
+/**
+ * Corrects corrupt staging province coordinates (e.g., Sumatera Selatan `16` having Bandung coords
+ * `-6.925, 107.662` on staging) using official polygon centroids from indonesia-38-provinces.geojson.
+ */
+function sanitizeProvinceCoord(
+  rawCode: string | null | undefined,
+  rawLat: number | null | undefined,
+  rawLon: number | null | undefined
+): { lat: number; lon: number } {
+  const code = digitsOnly(rawCode).padStart(2, '0')
+  const official = code.length === 2 ? getOfficialProvinceCentroids().get(code) : undefined
+  const lat = Number(rawLat)
+  const lon = Number(rawLon)
+  const hasValidRaw = Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0)
+
+  if (official) {
+    if (!hasValidRaw) return official
+    const dLat = Math.abs(lat - official.lat)
+    const dLon = Math.abs(lon - official.lon)
+    // If staging coordinate deviates > 2.5 degrees from official province polygon centroid, use official
+    if (dLat > 2.5 || dLon > 2.5) {
+      return official
+    }
+  }
+
+  return hasValidRaw ? { lat, lon } : { lat: -2.5, lon: 118.0 }
+}
 
 interface CacheEntry {
   expiresAt: number
@@ -397,14 +460,20 @@ export async function proxyStgV1(
     const upstream = await fetchStgJson(`${base}/api/v1/master/provinces?${params.toString()}`, {
       ttlMs: MASTER_TTL_MS,
     })
-    if (upstream.ok && scope && Array.isArray(upstream.data?.data)) {
-      const filtered = upstream.data.data.filter((p: any) => Number(p?.id) === scope.province_id)
+    if (upstream.ok && Array.isArray(upstream.data?.data)) {
+      const sanitized = upstream.data.data.map((p: any) => {
+        const coord = sanitizeProvinceCoord(p?.code, p?.latitude, p?.longitude)
+        return { ...p, latitude: coord.lat, longitude: coord.lon }
+      })
+      const filtered = scope
+        ? sanitized.filter((p: any) => Number(p?.id) === scope.province_id)
+        : sanitized
       return NextResponse.json({
         ...upstream.data,
         preview_mode: false,
         data: filtered,
         total: filtered.length,
-        total_pages: 1,
+        total_pages: scope ? 1 : upstream.data.total_pages,
       })
     }
     return NextResponse.json(upstream.data, { status: upstream.status })
@@ -545,6 +614,24 @@ export async function proxyStgV1(
           ...(upstream.data.data && typeof upstream.data.data === 'object' ? upstream.data.data : {}),
           kecamatan: kec,
         },
+      })
+    }
+
+    // Sanitize corrupt staging province coordinates in `analisa/spasial` (level=provinsi)
+    if (
+      subPath === '/analisa/spasial' &&
+      upstream.ok &&
+      upstream.data?.level === 'provinsi' &&
+      Array.isArray(upstream.data?.wilayah)
+    ) {
+      const fixedWilayah = upstream.data.wilayah.map((w: any) => {
+        const coord = sanitizeProvinceCoord(w?.code, w?.lat, w?.lon)
+        return { ...w, lat: coord.lat, lon: coord.lon }
+      })
+      return NextResponse.json({
+        ...upstream.data,
+        preview_mode: false,
+        wilayah: fixedWilayah,
       })
     }
 
@@ -846,18 +933,23 @@ export async function buildStgKinerjaPayload(
       const ketPct = unitTotal > 0 ? round1((unitTepat * 100) / unitTotal) : 0
 
       const dkiFallback = DKI_KABKOTA_META.find((m) => normName(m.name) === normName(name))
-      const lat =
+      const rawLat =
         Number(w?.lat) ||
         Number(pMeta?.latitude) ||
         Number(kMeta?.latitude) ||
         dkiFallback?.latitude ||
         -2.5
-      const lon =
+      const rawLon =
         Number(w?.lon) ||
         Number(pMeta?.longitude) ||
         Number(kMeta?.longitude) ||
         dkiFallback?.longitude ||
         118.0
+      const resolvedCoord = !scope
+        ? sanitizeProvinceCoord(code, rawLat, rawLon)
+        : { lat: rawLat, lon: rawLon }
+      const lat = resolvedCoord.lat
+      const lon = resolvedCoord.lon
 
       regionEntries.push({
         name,

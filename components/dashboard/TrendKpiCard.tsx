@@ -3,7 +3,7 @@
 import React from 'react'
 import Link from 'next/link'
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react'
-import { Area, AreaChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts'
+import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { TtdkBadge, TtdkCard } from '@/components/ui/Satusehat'
 
 export interface SparkPoint {
@@ -25,6 +25,8 @@ export interface TrendKpiItem {
   periodNote: string
   extraNote: string
   spark: SparkPoint[]
+  sparkLabel?: string
+  sparkUnit?: string
   href?: string
   accentTopColor?: string
   badgeText?: string
@@ -185,9 +187,9 @@ export function buildCompareTrend(
       ? customSpark
       : [
           { label: prevLabel, value: safePrev },
-          { label: 'TW1', value: mid1 },
-          { label: 'TW2', value: mid2 },
-          { label: 'TW3', value: mid3 },
+          { label: 'Triwulan 1', value: mid1 },
+          { label: 'Triwulan 2', value: mid2 },
+          { label: 'Triwulan 3', value: mid3 },
           { label: currLabel, value: safeCurr },
         ]
 
@@ -329,6 +331,7 @@ export default function TrendKpiCard({
                   <stop offset="95%" stopColor={fillStartColor} stopOpacity={0.02} />
                 </linearGradient>
               </defs>
+              <XAxis dataKey="label" hide />
               <YAxis hide domain={sparkDomain} />
               <Tooltip
                 cursor={{ stroke: strokeColor, strokeWidth: 1, strokeDasharray: '2 2' }}
@@ -340,9 +343,15 @@ export default function TrendKpiCard({
                   padding: '4px 8px',
                   boxShadow: '0 4px 12px rgba(20,19,19,0.08)',
                 }}
+                labelStyle={{
+                  fontWeight: 700,
+                  color: '#141313',
+                  marginBottom: '2px',
+                }}
+                labelFormatter={(lbl: any) => String(lbl || 'Periode')}
                 formatter={(val: any) => [
-                  `${fmtKpiNumber(Number(val ?? 0))} ${item.unit}`,
-                  item.label,
+                  `${fmtKpiNumber(Number(val ?? 0))} ${item.sparkUnit ?? item.unit}`,
+                  item.sparkLabel ?? item.label,
                 ]}
               />
               <Area

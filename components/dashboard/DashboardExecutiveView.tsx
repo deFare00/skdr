@@ -658,6 +658,8 @@ export default function DashboardExecutiveView() {
         iconBg: '#e1fbfa',
         iconColor: '#0d6b67',
         extraNote: scope ? (scope.level === 'provinsi' ? 'Provinsi' : 'Terdaftar') : 'Nasional',
+        sparkLabel: hasVariation(activeWilayahSeries) ? 'Wilayah Melapor' : 'Laporan Masuk',
+        sparkUnit: hasVariation(activeWilayahSeries) ? 'wilayah' : 'laporan',
         ...buildSeriesTrend(wilayahBase, r.chg?.laporan),
       },
       {
@@ -669,6 +671,8 @@ export default function DashboardExecutiveView() {
         iconBg: '#ebf3ff',
         iconColor: '#1e81e8',
         extraNote: 'Wilayah aktif',
+        sparkLabel: 'Laporan Masuk',
+        sparkUnit: 'laporan',
         ...buildSeriesTrend(lapBase, r.chg?.laporan),
       },
       {
@@ -680,6 +684,8 @@ export default function DashboardExecutiveView() {
         iconBg: '#e1fbfa',
         iconColor: '#128f8a',
         extraNote: 'Area surveilans',
+        sparkLabel: hasVariation(kasusSeries) ? 'Kasus Mingguan' : 'Laporan Masuk',
+        sparkUnit: hasVariation(kasusSeries) ? 'kasus' : 'laporan',
         ...buildSeriesTrend(kecBase, r.chg?.kasus),
       },
       {
@@ -691,6 +697,8 @@ export default function DashboardExecutiveView() {
         iconBg: '#fff3e0',
         iconColor: '#f88000',
         extraNote: `${complianceStats.kelAvg.toFixed(0)}% kelengkapan`,
+        sparkLabel: 'Laporan Masuk',
+        sparkUnit: 'laporan',
         ...buildSeriesTrend(lapBase, r.chg?.laporan),
       },
       {
@@ -702,6 +710,8 @@ export default function DashboardExecutiveView() {
         iconBg: '#fdecec',
         iconColor: '#f02d2d',
         extraNote: `${totals.sudah.toLocaleString('id-ID')} verifikasi`,
+        sparkLabel: 'Alert Mingguan',
+        sparkUnit: 'sinyal',
         ...buildSeriesTrend(alertBase, r.chg?.alert),
       },
       {
@@ -713,6 +723,8 @@ export default function DashboardExecutiveView() {
         iconBg: '#e6f7f0',
         iconColor: '#047b5d',
         extraNote: `M-${activeWeek} · ${activeYear}`,
+        sparkLabel: 'Laporan Masuk',
+        sparkUnit: 'laporan',
         ...buildSeriesTrend(lapBase, r.chg?.laporan),
       },
     ]
@@ -762,6 +774,8 @@ export default function DashboardExecutiveView() {
         iconBg: '#e1fbfa',
         iconColor: '#0d6b67',
         extraNote: 'Terdampak MBG',
+        sparkLabel: 'Provinsi Terdampak',
+        sparkUnit: 'provinsi',
         href: '/dashboard/mbg/keracunan',
         ...buildSeriesTrend(activeProvSeries),
       },
@@ -774,6 +788,8 @@ export default function DashboardExecutiveView() {
         iconBg: '#ebf3ff',
         iconColor: '#1e81e8',
         extraNote: `${fmtId(mbgKpi?.sppg_unik)} SPPG`,
+        sparkLabel: 'Kejadian Mingguan',
+        sparkUnit: 'kejadian',
         href: '/dashboard/mbg/keracunan',
         ...buildSeriesTrend(kejadianSeries),
       },

@@ -89,6 +89,7 @@ export default function AlertVerificationMap({
   const baseLayerRef = useRef<TileLayer<any> | null>(null)
   const boundaryLayerRef = useRef<VectorLayer<any> | null>(null)
   const clusterLayerRef = useRef<VectorLayer<any> | null>(null)
+  const clusterSourceRef = useRef<Cluster | null>(null)
   const pointsSourceRef = useRef<VectorSource | null>(null)
 
   const selectedProvRef = useRef<string | null>(selectedProv)
@@ -164,10 +165,11 @@ export default function AlertVerificationMap({
     pointsSourceRef.current = rawSource
 
     const clusterSource = new Cluster({
-      distance: 42,
-      minDistance: 24,
+      distance: 28,
+      minDistance: 16,
       source: rawSource,
     })
+    clusterSourceRef.current = clusterSource
 
     const styleCache: Record<string, Style[]> = {}
 
@@ -234,6 +236,16 @@ export default function AlertVerificationMap({
       }),
     })
 
+    // Automatically disable clustering when zoomed in (>= 5.2) or when a region is selected
+    // so every province bubble displays its exact individual alert count matching Detail Wilayah.
+    const syncClusterDistance = () => {
+      const z = map.getView().getZoom() ?? baseZoom
+      const shouldSplit = z >= 5.2 || Boolean(selectedProvRef.current)
+      clusterSource.setDistance(shouldSplit ? 0 : 28)
+    }
+    map.getView().on('change:resolution', syncClusterDistance)
+    syncClusterDistance()
+
     map.on('pointermove', (evt) => {
       if (evt.dragging) return
       // Check external API overlay points first (BMKG, FIRMS, Open-Meteo AQI & Weather)
@@ -259,8 +271,16 @@ export default function AlertVerificationMap({
           const total = sub.reduce((a, b) => a + Number(b.get('total_alert') || 0), 0)
           const verif = sub.reduce((a, b) => a + Number(b.get('terverifikasi') || 0), 0)
           const unv = sub.reduce((a, b) => a + Number(b.get('belum_verifikasi') || 0), 0)
+          const names = sub
+            .map((f) => String(f.get('provinsi') || '').trim())
+            .filter(Boolean)
+            .slice(0, 3)
+          const labelSuffix =
+            names.length > 0
+              ? ` (${names.join(', ')}${sub.length > 3 ? ', …' : ''})`
+              : ''
           setHovered({
-            provinsi: `${sub.length} Wilayah Terklaster`,
+            provinsi: `${sub.length} Wilayah Terklaster${labelSuffix}`,
             kode: 'KLUSTER',
             latitude: 0,
             longitude: 0,
@@ -319,6 +339,7 @@ export default function AlertVerificationMap({
       baseLayerRef.current = null
       boundaryLayerRef.current = null
       clusterLayerRef.current = null
+      clusterSourceRef.current = null
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -328,10 +349,15 @@ export default function AlertVerificationMap({
     clusterLayerRef.current?.setOpacity(layerConfig.primaryOpacity)
   }, [layerConfig.showBoundaries, layerConfig.primaryOpacity, mapReady])
 
-  // Force cluster redraw when selectedProv changes
+  // Force cluster split & redraw when selectedProv changes
   useEffect(() => {
+    const cs = clusterSourceRef.current
+    const z = mapRef.current?.getView().getZoom() ?? baseZoom
+    if (cs) {
+      cs.setDistance(selectedProv || z >= 5.2 ? 0 : 28)
+    }
     clusterLayerRef.current?.changed()
-  }, [selectedProv])
+  }, [selectedProv, baseZoom])
 
   // Sync features when data updates
   useEffect(() => {
