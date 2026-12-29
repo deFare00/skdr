@@ -47,7 +47,7 @@ export const PARAMETER_CATALOG: Record<ParameterDomainSlug, ParameterCatalogItem
     item('umum', 2, 'parameter-type', 'Parameter Type', 'Tags', false),
     item('umum', 3, 'parameter-alert', 'Parameter Alert', 'Bell', false),
     item('umum', 4, 'penyakit', 'Penyakit', 'Stethoscope', false),
-    item('umum', 5, 'tahun', 'Tahun', 'Calendar'),
+    item('umum', 5, 'tahun', 'Tahun', 'Calendar', false),
     item('umum', 6, 'jenis-unit-pelapor', 'Jenis Unit Pelapor', 'Building2'),
     item('umum', 7, 'universitas-fetp', 'Universitas FETP', 'BookOpen'),
     item('umum', 8, 'peminatan-fetp', 'Peminatan FETP', 'Compass'),
