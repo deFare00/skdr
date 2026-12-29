@@ -20,7 +20,7 @@ export default function Footer() {
           &copy; {new Date().getFullYear()}{' '}
           <span className="font-semibold text-slate-700">{footerText}</span>
         </p>
-        <span>{t('footer.subtitle')}</span>
+        {/* <span>{t('footer.subtitle')}</span> */}
       </div>
     </footer>
   )

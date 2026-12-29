@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 // PR 071: Penyelarasan Layout Peta Spasial 2-Dock Terpadu (mengacu pada /dashboard/skdr/ringkasan)
 // - Header Interaktif: Eyebrow MapPin, Quick Metric Pills, Level/Count badge, Analisa Wilayah & Pengaturan Lapisan toggles
 // - Kontainer Auto-Layout 640px: Left Dock (340px / 40px) + Center Map Canvas + Right Dock (320px / 40px)
