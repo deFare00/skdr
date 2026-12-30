@@ -163,6 +163,47 @@ export const EBS_OPSI: Record<string, { value: string; label: string }[]> = {
     { value: 'Polri', label: 'Polri' },
     { value: 'Swasta', label: 'Swasta' },
   ],
+  kelamin: [
+    { value: 'Pria', label: 'Laki-laki (Pria)' },
+    { value: 'Wanita', label: 'Perempuan (Wanita)' },
+  ],
+  pekerjaan: [
+    { value: 'Dokter hewan', label: 'Dokter Hewan' },
+    { value: 'Karyawan', label: 'Karyawan' },
+    { value: 'Mahasiswa', label: 'Mahasiswa' },
+    { value: 'Pekerja pabrik makanan ternak', label: 'Pekerja Pabrik Makanan Ternak' },
+    { value: 'Pekerja pabrik pupuk', label: 'Pekerja Pabrik Pupuk' },
+    { value: 'Pekerja Pabrik Tekstil', label: 'Pekerja Pabrik Tekstil' },
+    { value: 'Pekerja Peternakan', label: 'Pekerja Peternakan' },
+    { value: 'Pekerja tempat pemotongan hewan', label: 'Pekerja Tempat Pemotongan Hewan' },
+    { value: 'Pelajar', label: 'Pelajar' },
+    { value: 'Petani', label: 'Petani' },
+    { value: 'Swasta', label: 'Swasta' },
+    { value: 'Tidak bekerja', label: 'Tidak Bekerja' },
+    { value: 'Wiraswasta', label: 'Wiraswasta' },
+    { value: 'Lain-lain', label: 'Lain-lain' },
+  ],
+  status_imunisasi: [
+    { value: '1x', label: '1x' },
+    { value: '2x', label: '2x' },
+    { value: '3x', label: '3x' },
+    { value: '4x', label: '4x' },
+    { value: 'Lengkap', label: 'Lengkap' },
+    { value: 'Tidak lengkap', label: 'Tidak Lengkap' },
+    { value: 'Tidak pernah', label: 'Tidak Pernah' },
+    { value: 'Tidak diketahui', label: 'Tidak Diketahui' },
+  ],
+  status_akhir: [
+    { value: 'Masih dalam perawatan', label: 'Masih Dalam Perawatan' },
+    { value: 'Sakit', label: 'Sakit' },
+    { value: 'Sehat', label: 'Sehat' },
+    { value: 'Meninggal', label: 'Meninggal' },
+  ],
+  kanal_simpan: [
+    { value: 'Web', label: 'Web' },
+    { value: 'WA', label: 'WA (WhatsApp)' },
+    { value: 'E-PUSK', label: 'E-PUSK' },
+  ],
 }
 
 const RAW_76_PENYAKIT: string[] = [

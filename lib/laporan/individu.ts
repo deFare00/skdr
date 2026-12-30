@@ -45,6 +45,43 @@ const diseaseCodes = (refs: Refs) => refs.ibs_penyakit.filter((p) => !p.is_total
 const meninggal = (d: Data) => d.status_akhir === 'Meninggal'
 const wilayahReset = ['kecamatan', 'kecamatan_nama', 'unit_pelapor', 'unit_kode']
 
+/** Pemetaan awalan kode ICD-10 (ICD-X) ke salah satu dari 24 kode penyakit agregat SKDR-IBS resmi */
+const ICDX_TO_IBS: [RegExp, string][] = [
+  [/^A09/i, '01AWD'], // A — Diare Akut
+  [/^B5[0-4]/i, '12MAL'], // B — Malaria Konfirmasi
+  [/^A9[01]/i, '16SDF'], // C — Suspek Dengue / DBD
+  [/^J1[2-8]/i, '04ARI'], // D — Pneumonia
+  [/^A0[36]/i, '05BDR'], // E — Diare Berdarah / Disentri
+  [/^A01/i, '21STF'], // F — Suspek Demam Tifoid
+  [/^B1[5-7]/i, '02JAD'], // G — Sindrom Jaundice Akut
+  [/^A92\.0/i, '25CHK'], // H — Suspek Chikungunya
+  [/^J09/i, '11HAF'], // J — Suspek Flu Burung
+  [/^B05/i, '18MEA'], // K — Suspek Campak
+  [/^A36/i, '07DPR'], // L — Suspek Difteri
+  [/^A37/i, '13PTS'], // M — Suspek Pertusis
+  [/^(A80|G82)/i, '03AFP'], // N — AFP (Lumpuh Layuh Mendadak)
+  [/^(A82|W54)/i, '08DBT'], // P — Kasus Gigitan Hewan Penular Rabies (GHPR)
+  [/^A22/i, '14ATX'], // Q — Suspek Antraks
+  [/^A27/i, '26LPT'], // R — Suspek Leptospirosis
+  [/^A00/i, '15SCR'], // S — Suspek Kolera
+  [/^(G00|A39|G03)/i, '19MEN'], // T — Suspek Meningitis / Ensefalitis
+  [/^A33/i, '23STN'], // U — Suspek Tetanus Neonatorum
+  [/^A3[45]/i, '20STT'], // V — Suspek Tetanus
+  [/^J1[01]/i, '24ILI'], // W — Influenza-Like Illness (ILI)
+  [/^B08\.4/i, '27HFMD'], // Y — Suspek HFMD
+  [/^R50/i, '09UNF'], // Z — Demam yang tidak diketahui sebabnya
+  [/^J0[0-6]/i, 'ISPA'], // AC — ISPA
+]
+
+export function suggestIbsFromIcdx(icdx: string | null | undefined): string | null {
+  const code = String(icdx || '').trim().toUpperCase()
+  if (!code) return null
+  for (const [rx, ibsKode] of ICDX_TO_IBS) {
+    if (rx.test(code)) return ibsKode
+  }
+  return null
+}
+
 export const INDIVIDU_FORM: FormDef = {
   jenis: 'individu',
   title: 'Laporan Individu IBS',
@@ -59,16 +96,24 @@ export const INDIVIDU_FORM: FormDef = {
   nameKey: 'petugas',
   defaultWeek: true,
   derive: (d) => {
+    const out: Data = {}
     const v = imtOf(d)
-    if (v !== null) return d.imt === v && d.imt_auto ? {} : { imt: v, imt_auto: true }
-    return d.imt_auto ? { imt: null, imt_auto: false } : {}
+    if (v !== null) {
+      if (d.imt !== v || !d.imt_auto) Object.assign(out, { imt: v, imt_auto: true })
+    } else if (d.imt_auto) {
+      Object.assign(out, { imt: null, imt_auto: false })
+    }
+    const cleanIcdx = typeof d.icdx === 'string' ? d.icdx.trim().toUpperCase() : ''
+    const nextSel = cleanIcdx || null
+    if ((d.icdx_terpilih ?? null) !== nextSel) out.icdx_terpilih = nextSel
+    return out
   },
   steps: [
     { id: 's1', title: 'Unit & Periode', desc: 'Umumnya terisi otomatis dari data terakhir Anda.', sections: [
       { id: 's1-unit', title: 'Unit pelapor', fields: [
         { key: 'jenis_unit', label: 'Jenis Unit', type: 'select', options: 'jenis_unit', required: true, resets: ['unit_pelapor', 'unit_kode'], hint: 'Biasanya Puskesmas. (Form resmi: Id Unit)' },
-        { key: 'provinsi_id', label: 'Provinsi', type: 'province', required: true, resets: ['kabkota_id', ...wilayahReset] },
-        { key: 'kabkota_id', label: 'Kab/Kota', type: 'kabkota', depends: 'provinsi_id', required: true, resets: wilayahReset },
+        { key: 'provinsi_id', label: 'Provinsi', type: 'province', required: true, resets: ['provinsi_nama', 'kabkota_id', 'kabkota_nama', ...wilayahReset] },
+        { key: 'kabkota_id', label: 'Kab/Kota', type: 'kabkota', depends: 'provinsi_id', required: true, resets: ['kabkota_nama', ...wilayahReset] },
         { key: 'kecamatan', label: 'Kecamatan', type: 'kecamatan', depends: 'kabkota_id', resets: ['unit_pelapor', 'unit_kode'], hint: 'Opsional — mempersempit daftar Puskesmas.' },
         { key: 'unit_pelapor', label: 'Puskesmas/Unit', type: 'unit', required: true },
         { key: 'petugas', label: 'Nama Petugas', type: 'text', required: true, maxLen: 150, hint: 'Default nama akun Anda.' },
@@ -80,14 +125,16 @@ export const INDIVIDU_FORM: FormDef = {
       ] },
     ] },
     { id: 's2', title: 'Info Pasien', sections: [
-      { id: 's2-pasien', title: 'Identitas pasien', fields: [
+      { id: 's2-pasien', title: 'Identitas & domisili pasien', fields: [
         { key: 'nama_pasien', label: 'Nama Pasien', type: 'text', required: true, maxLen: 150 },
         { key: 'no_epid', label: 'No Epid', type: 'text', maxLen: 50, hint: 'Opsional — nomor epidemiologi bila sudah ada.' },
+        { key: 'nik', label: 'NIK (16 digit)', type: 'text', maxLen: 16, placeholder: '16 digit Nomor Induk Kependudukan', hint: 'Opsional — digunakan untuk padanan E-PUSK & SATUSEHAT.' },
         { key: 'umur', label: 'Umur', type: 'umur', required: true, filled: (d) => umurFilled(d) && UMUR_PARTS.some((p) => Number(d[p.key]) > 0),
           hint: 'Isi minimal satu: tahun, bulan, atau hari. Bayi < 1 tahun: kosongkan/0 tahun lalu isi bulan atau hari.' },
         { key: 'kelamin', label: 'Jenis Kelamin', type: 'select', options: 'kelamin', required: true },
         { key: 'pekerjaan', label: 'Pekerjaan', type: 'select', options: 'pekerjaan' },
         { key: 'alamat', label: 'Alamat', type: 'textarea', maxLen: 500, placeholder: 'Alamat domisili pasien (jalan, RT/RW, desa/kelurahan)…' },
+        { key: 'lokasi', label: 'Titik Lokasi Pasien (OpenStreetMap)', type: 'location', wide: true, hint: 'Klik peta, cari alamat/wilayah, atau tempel koordinat (Lat, Lng).' },
       ] },
     ] },
     { id: 's3', title: 'Penyakit', sections: [
@@ -101,8 +148,9 @@ export const INDIVIDU_FORM: FormDef = {
       { id: 's3-klinis', title: 'Keluhan & diagnosa', fields: [
         { key: 'keluhan', label: 'Keluhan Utama', type: 'text', maxLen: 500, placeholder: 'Contoh: demam 3 hari, mual' },
         { key: 'lama_sakit', label: 'Lama Sakit', type: 'text', maxLen: 100, placeholder: 'Contoh: 3 hari' },
-        { key: 'icdx', label: 'ICD-X', type: 'text', maxLen: 20, placeholder: 'Contoh: A09', hint: 'Opsional — kode ICD-10.' },
-        { key: 'diagnosa', label: 'Diagnosa', type: 'text', maxLen: 500 },
+        { key: 'icdx', label: 'ICD-X 1', type: 'text', maxLen: 20, placeholder: 'Contoh: A09, B05.9, A91', hint: 'Opsional — kode ICD-10 utama pasien.' },
+        { key: 'icdx_terpilih', label: 'ICD-X Terpilih', type: 'info', info: (d) => (d.icdx_terpilih || d.icdx ? String(d.icdx_terpilih || d.icdx).toUpperCase() : 'Otomatis mengikuti ICD-X 1 / pemetaan E-PUSK') },
+        { key: 'diagnosa', label: 'Diagnosa 1', type: 'text', maxLen: 500, wide: true },
       ] },
     ] },
     { id: 's4', title: 'Pemeriksaan', desc: 'Semua opsional. Angka desimal boleh pakai koma (36,5).', sections: [
@@ -142,6 +190,7 @@ export function validateIndividu(d: Data, today: string, rows: string[]) {
   periode(c, d, 's1', today)
 
   c.req('s2', 'nama_pasien', 'Nama Pasien')
+  if (isFilled(d.nik) && !/^\d{16}$/.test(String(d.nik).trim())) c.e('s2', 'nik', 'NIK harus terdiri dari 16 digit angka')
   c.req('s2', 'kelamin', 'Jenis Kelamin')
   let any = false, nonzero = false
   for (const p of UMUR_PARTS) {
@@ -154,6 +203,9 @@ export function validateIndividu(d: Data, today: string, rows: string[]) {
   if (!any) c.e('s2', 'umur_tahun', 'Umur wajib diisi (tahun, bulan, atau hari)')
   else if (!nonzero) c.e('s2', 'umur_tahun', 'Umur tidak boleh 0 semua — isi bulan/hari untuk bayi')
   maxLen('s2', 'alamat', 'Alamat', 500)
+  const la = dec(d.lat), lo = dec(d.lng)
+  if (la !== null && (Number.isNaN(la) || la < -90 || la > 90)) c.e('s2', 'lokasi', 'Latitude harus angka antara -90 hingga 90')
+  if (lo !== null && (Number.isNaN(lo) || lo < -180 || lo > 180)) c.e('s2', 'lokasi', 'Longitude harus angka antara -180 hingga 180')
 
   if (c.req('s3', 'penyakit', 'Penyakit Agregat') && rows.length && !rows.includes(String(d.penyakit))) c.e('s3', 'penyakit', 'Penyakit Agregat tidak ada di daftar penyakit IBS')
   if (c.req('s3', 'tgl_periksa', 'Tanggal Pemeriksaan')) {

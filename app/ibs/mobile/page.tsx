@@ -11,10 +11,10 @@ export default function IbsMobilePage() {
   const [unitCount, setUnitCount] = useState<number | null>(null)
 
   useEffect(() => {
-    peFetch('/api/v1/laporan-ref/opsi')
+    peFetch('/api/v1/master/provinces')
       .then((res) => {
-        const provs = res?.data?.provinces || res?.data?.provinsi || []
-        if (Array.isArray(provs)) setUnitCount(provs.length)
+        const provs = res?.data || res?.provinces || []
+        if (Array.isArray(provs) && provs.length > 0) setUnitCount(provs.length)
       })
       .catch(() => {})
   }, [])
@@ -57,13 +57,13 @@ export default function IbsMobilePage() {
           return (
             <TtdkCard key={item.href} variant="bordered" rounded="md" className="flex flex-col justify-between p-5">
               <div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+                <div className="flex h-10 w-10 items-center justify-center rounded-[var(--ttdk-radius-md)] bg-[var(--ttdk-brand-subtle)] text-[var(--ttdk-brand-strong)]">
                   <Icon className="h-5 w-5" />
                 </div>
-                <h2 className="mt-4 text-base font-bold text-[#141313]">{item.title}</h2>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-500">{item.desc}</p>
+                <h2 className="mt-4 text-base font-bold text-[var(--ttdk-text-icon-primary)]">{item.title}</h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--ttdk-text-icon-secondary)]">{item.desc}</p>
               </div>
-              <div className="mt-5 pt-3 border-t border-slate-100">
+              <div className="mt-5 border-t border-[var(--ttdk-stroke-subtle)] pt-3">
                 <Link href={item.href}>
                   <TtdkButton type="button" variant="primary" appearance="solid" size="sm" rounded="lg">
                     <span>{item.cta}</span>
@@ -79,18 +79,18 @@ export default function IbsMobilePage() {
       <TtdkCard variant="bordered" rounded="md" className="p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#e1fbfa] text-[#0d6b67]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--ttdk-radius-md)] bg-[var(--ttdk-brand-subtle)] text-[var(--ttdk-brand-strong)]">
               <Smartphone className="h-5 w-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-[#141313]">Kesiapan Sinkronisasi Seluler</h3>
+                <h3 className="text-base font-bold text-[var(--ttdk-text-icon-primary)]">Kesiapan Sinkronisasi Seluler</h3>
                 <TtdkBadge variant="success" appearance="soft" size="sm" rounded="full">
                   <CheckCircle2 className="mr-1 h-3 w-3" />
                   Siap Digunakan
                 </TtdkBadge>
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              <p className="mt-1 text-xs leading-relaxed text-[var(--ttdk-text-icon-secondary)]">
                 Seluruh formulir SKDR mendukung layar ponsel dan tablet untuk pengiriman draf maupun finalisasi
                 langsung ke server pusat
                 {unitCount !== null ? ` (${unitCount} provinsi referensi aktif)` : ''}.

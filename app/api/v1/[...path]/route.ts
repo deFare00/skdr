@@ -20,17 +20,32 @@ import {
 import {
   addLocalLampiran,
   checkLocalDupEbs,
+  checkLocalDupIbs,
+  checkLocalDupIndividu,
   computeResponAwal,
   createLocalEbs,
+  createLocalIbs,
+  createLocalIndividu,
   deleteLocalEbs,
+  deleteLocalIbs,
+  deleteLocalIndividu,
   deleteLocalLampiran,
   getLocalEbs,
+  getLocalIbs,
+  getLocalIndividu,
   getLocalLampiranFile,
   getLocalOpsiPayload,
   getLocalPrefill,
   listLocalEbs,
+  listLocalIbs,
+  listLocalIndividu,
   submitLocalEbs,
+  submitLocalIbs,
+  submitLocalIndividu,
+  syncLocalIndividuToIbs,
   updateLocalEbs,
+  updateLocalIbs,
+  updateLocalIndividu,
   updateLocalLampiran,
 } from '@/lib/laporan/local-store'
 import { EBS_LAMPIRAN_LIMITS, EBS_OPSI, EBS_PENYAKIT_LIST, findEbsSop } from '@/lib/laporan/ebs-reference'
@@ -602,7 +617,8 @@ async function handle(
 
   if (subPath === '/laporan-ref/prefill') {
     const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
-    return NextResponse.json({ success: true, preview_mode: true, data: getLocalPrefill(actor) })
+    const jenis = req.nextUrl.searchParams.get('jenis') || 'ebs'
+    return NextResponse.json({ success: true, preview_mode: true, data: getLocalPrefill(actor, jenis) })
   }
 
   if (subPath === '/laporan-ref/duplikat/ebs') {
@@ -615,6 +631,134 @@ async function handle(
       preview_mode: true,
       data: checkLocalDupEbs(penyakit, kab, tgl, exclude),
     })
+  }
+
+  if (subPath === '/laporan-ref/duplikat/ibs') {
+    const ukey = req.nextUrl.searchParams.get('unit_key') || ''
+    const tahun = Number(req.nextUrl.searchParams.get('tahun') || 0)
+    const exclude = Number(req.nextUrl.searchParams.get('exclude') || 0)
+    return NextResponse.json({
+      success: true,
+      preview_mode: true,
+      data: checkLocalDupIbs(ukey, tahun, exclude),
+    })
+  }
+
+  if (subPath === '/laporan-ref/duplikat/individu') {
+    const ukey = req.nextUrl.searchParams.get('unit_key') || ''
+    const nama = req.nextUrl.searchParams.get('nama') || undefined
+    const tgl = req.nextUrl.searchParams.get('tgl') || undefined
+    const tahun = Number(req.nextUrl.searchParams.get('tahun') || 0) || undefined
+    const minggu = Number(req.nextUrl.searchParams.get('minggu') || 0) || undefined
+    const excludeId = Number(req.nextUrl.searchParams.get('exclude') || 0)
+    return NextResponse.json({
+      success: true,
+      preview_mode: true,
+      data: checkLocalDupIndividu(ukey, { nama, tgl, tahun, minggu, excludeId }),
+    })
+  }
+
+  if (subPath === '/laporan/ibs') {
+    if (method === 'GET') {
+      return NextResponse.json({ success: true, preview_mode: true, ...listLocalIbs(req.nextUrl.searchParams) })
+    }
+    if (method === 'POST') {
+      const body = await req.json().catch(() => ({}))
+      const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+      const rec = createLocalIbs(body?.data || {}, actor)
+      return NextResponse.json({ success: true, preview_mode: true, data: rec }, { status: 201 })
+    }
+  }
+
+  const ibsSubmitMatch = subPath.match(/^\/laporan\/ibs\/(\d+)\/kirim$/)
+  if (ibsSubmitMatch && method === 'POST') {
+    const recId = Number(ibsSubmitMatch[1])
+    const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+    const res = submitLocalIbs(recId, actor)
+    if (!res.rec) return NextResponse.json({ success: false, error: res.error }, { status: 404 })
+    if (!res.ok) return NextResponse.json({ success: false, error: res.error, data: res.rec }, { status: 422 })
+    return NextResponse.json({ success: true, preview_mode: true, data: res.rec })
+  }
+
+  const ibsItemMatch = subPath.match(/^\/laporan\/ibs\/(\d+)$/)
+  if (ibsItemMatch) {
+    const recId = Number(ibsItemMatch[1])
+    const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+    if (method === 'GET') {
+      const rec = getLocalIbs(recId)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan IBS tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'PUT') {
+      const body = await req.json().catch(() => ({}))
+      const rec = updateLocalIbs(recId, body?.data || {}, actor)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan IBS tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'DELETE') {
+      const ok = deleteLocalIbs(recId, actor)
+      if (!ok) return NextResponse.json({ success: false, error: 'Laporan IBS tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true })
+    }
+  }
+
+  if (subPath === '/laporan/individu/sync' && method === 'POST') {
+    const body = await req.json().catch(() => ({}))
+    const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+    const res = syncLocalIndividuToIbs(
+      {
+        unit: body?.unit || undefined,
+        tahun: body?.tahun ? Number(body.tahun) : undefined,
+        minggu: body?.minggu ? Number(body.minggu) : undefined,
+        dryRun: Boolean(body?.dry_run),
+      },
+      actor,
+    )
+    return NextResponse.json({ success: true, preview_mode: true, data: res })
+  }
+
+  if (subPath === '/laporan/individu') {
+    if (method === 'GET') {
+      return NextResponse.json({ success: true, preview_mode: true, ...listLocalIndividu(req.nextUrl.searchParams) })
+    }
+    if (method === 'POST') {
+      const body = await req.json().catch(() => ({}))
+      const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+      const rec = createLocalIndividu(body?.data || {}, actor)
+      return NextResponse.json({ success: true, preview_mode: true, data: rec }, { status: 201 })
+    }
+  }
+
+  const indSubmitMatch = subPath.match(/^\/laporan\/individu\/(\d+)\/kirim$/)
+  if (indSubmitMatch && method === 'POST') {
+    const recId = Number(indSubmitMatch[1])
+    const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+    const res = submitLocalIndividu(recId, actor)
+    if (!res.rec) return NextResponse.json({ success: false, error: res.error }, { status: 404 })
+    if (!res.ok) return NextResponse.json({ success: false, error: res.error, data: res.rec }, { status: 422 })
+    return NextResponse.json({ success: true, preview_mode: true, data: res.rec })
+  }
+
+  const indItemMatch = subPath.match(/^\/laporan\/individu\/(\d+)$/)
+  if (indItemMatch) {
+    const recId = Number(indItemMatch[1])
+    const actor = previewUser?.full_name || previewUser?.username || 'Petugas'
+    if (method === 'GET') {
+      const rec = getLocalIndividu(recId)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan Individu tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'PUT') {
+      const body = await req.json().catch(() => ({}))
+      const rec = updateLocalIndividu(recId, body?.data || {}, actor)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan Individu tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'DELETE') {
+      const ok = deleteLocalIndividu(recId, actor)
+      if (!ok) return NextResponse.json({ success: false, error: 'Laporan Individu tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true })
+    }
   }
 
   if (subPath === '/laporan/ebs') {

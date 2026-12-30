@@ -36,8 +36,8 @@ export const IBS_FORM: FormDef = {
       { id: 's1-unit', title: 'Unit pelapor', fields: [
         { key: 'jenis_unit', label: 'Jenis Unit', type: 'select', options: 'jenis_unit', required: true, resets: ['unit_pelapor', 'unit_kode'] },
         { key: 'kelompok', label: 'Kelompok', type: 'select', options: 'kelompok_unit' },
-        { key: 'provinsi_id', label: 'Provinsi', type: 'province', required: true, resets: ['kabkota_id', 'kecamatan', 'kecamatan_nama', 'unit_pelapor', 'unit_kode'] },
-        { key: 'kabkota_id', label: 'Kab/Kota', type: 'kabkota', depends: 'provinsi_id', required: true, resets: ['kecamatan', 'kecamatan_nama', 'unit_pelapor', 'unit_kode'] },
+        { key: 'provinsi_id', label: 'Provinsi', type: 'province', required: true, resets: ['provinsi_nama', 'kabkota_id', 'kabkota_nama', 'kecamatan', 'kecamatan_nama', 'unit_pelapor', 'unit_kode'] },
+        { key: 'kabkota_id', label: 'Kab/Kota', type: 'kabkota', depends: 'provinsi_id', required: true, resets: ['kabkota_nama', 'kecamatan', 'kecamatan_nama', 'unit_pelapor', 'unit_kode'] },
         { key: 'kecamatan', label: 'Kecamatan', type: 'kecamatan', depends: 'kabkota_id', resets: ['unit_pelapor', 'unit_kode'], hint: 'Opsional — mempersempit daftar Puskesmas.' },
         { key: 'unit_pelapor', label: 'Puskesmas/Unit', type: 'unit', required: true, hint: 'Laporan Agregat IBS dicatat per unit (wajib, usulan).' },
         { key: 'petugas', label: 'Petugas', type: 'text', required: true, hint: 'Default nama akun Anda; ganti bila melapor atas nama petugas lain.', maxLen: 150 },

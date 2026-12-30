@@ -80,7 +80,7 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
   const pendingFocus = useRef<string | null>(null)
   const lastJump = useRef<string | null>(null)
 
-  const editable = !viewOnly && can('pe_input') && (jenis === 'ebs' || !rec || rec.status === 'draf')
+  const editable = !viewOnly && can('pe_input')
 
   // ── load ──────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -619,6 +619,39 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
               <ResponAwalBadges flags={computeResponAwal(data)} compact={false} showCount />
             </TtdkCard>
           )}
+          {jenis === 'ibs' && (() => {
+            const dRows = refs.ibs_penyakit.filter((p) => !p.is_total)
+            const t = ibsTotals(data, dRows)
+            const filledCnt = dRows.filter((x) => IBS_COLS.some((c) => Number(data.rows?.[x.kode]?.[c.key]) > 0)).length
+            return (
+              <TtdkCard variant="bordered" size="sm" rounded="md">
+                <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]">
+                  <Stethoscope className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Ringkasan Mingguan IBS
+                </div>
+                <dl className="space-y-1.5 text-xs text-[var(--ttdk-text-icon-secondary)]">
+                  <div className="flex justify-between gap-2"><dt>Penyakit Terisi</dt><dd className="font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">{filledCnt} / {dRows.length}</dd></div>
+                  <div className="flex justify-between gap-2"><dt>Total Kasus</dt><dd className="font-bold tabular-nums text-[var(--ttdk-brand-strong)]">{t.kasus.toLocaleString('id-ID')}</dd></div>
+                  <div className="flex justify-between gap-2"><dt>Total Kematian</dt><dd className={`font-bold tabular-nums ${t.kematian > 0 ? 'text-[var(--ttdk-text-icon-status-error-strong)]' : 'text-[var(--ttdk-text-icon-primary)]'}`}>{t.kematian.toLocaleString('id-ID')}</dd></div>
+                  <div className="flex justify-between gap-2"><dt>Pemeriksaan Lab</dt><dd className="font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">{t.lab.toLocaleString('id-ID')}</dd></div>
+                  <div className="flex justify-between gap-2 border-t border-[var(--ttdk-stroke-subtle)] pt-1.5"><dt>Total Kunjungan (X)</dt><dd className="font-bold tabular-nums text-[var(--ttdk-text-icon-primary)]">{data.total_kunjungan != null && data.total_kunjungan !== '' ? Number(data.total_kunjungan).toLocaleString('id-ID') : '—'}</dd></div>
+                </dl>
+              </TtdkCard>
+            )
+          })()}
+          {jenis === 'individu' && (
+            <TtdkCard variant="bordered" size="sm" rounded="md">
+              <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]">
+                <Stethoscope className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Ringkasan Klinis Pasien
+              </div>
+              <dl className="space-y-1.5 text-xs text-[var(--ttdk-text-icon-secondary)]">
+                <div className="flex justify-between gap-2"><dt>Pasien</dt><dd className="truncate font-semibold text-[var(--ttdk-text-icon-primary)]">{data.nama_pasien || '—'}</dd></div>
+                <div className="flex justify-between gap-2"><dt>NIK</dt><dd className="font-sans tabular-nums text-[var(--ttdk-text-icon-primary)]">{data.nik || '—'}</dd></div>
+                <div className="flex justify-between gap-2"><dt>ICD-X</dt><dd className="font-mono font-semibold text-[var(--ttdk-brand-strong)]">{data.icdx_terpilih || data.icdx || '—'}</dd></div>
+                <div className="flex justify-between gap-2"><dt>IMT</dt><dd className="tabular-nums text-[var(--ttdk-text-icon-primary)]">{data.imt ? `${data.imt} (${imtKategori(Number(data.imt))})` : '—'}</dd></div>
+                <div className="flex justify-between gap-2"><dt>Koordinat</dt><dd className="font-mono text-[11px] tabular-nums text-[var(--ttdk-text-icon-primary)]">{data.lat && data.lng ? `${Number(data.lat).toFixed(4)}, ${Number(data.lng).toFixed(4)}` : 'Belum ditandai'}</dd></div>
+              </dl>
+            </TtdkCard>
+          )}
           {warnings.length > 0 && (
             <TtdkAlert
               variant="warning"
@@ -857,6 +890,7 @@ function display(f: FieldDef, ctx: FieldCtx): string | null {
   const g = ctx.geo
   if (f.type === 'info') return f.info ? f.info(ctx.data, { no: ctx.no }) : null
   if (f.type === 'umur') return umurText(ctx.data)
+  if (f.type === 'location') return ctx.data.lat && ctx.data.lng ? `${ctx.data.lat}, ${ctx.data.lng}` : null
   if (!isFilled(v) && f.type !== 'agegrid') return null
   switch (f.type) {
     case 'province': return g.provinces?.find((o) => o.value === String(v))?.label || `ID ${v}`

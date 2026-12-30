@@ -3,14 +3,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
+  AlertTriangle,
   ArrowUpDown,
   BookOpen,
   CalendarDays,
+  CheckCircle2,
+  Clock,
+  Database,
   Download,
   Eye,
   FilePlus2,
   FileSpreadsheet,
   Filter,
+  GitBranch,
   HeartPulse,
   Pencil,
   Printer,
@@ -18,6 +23,8 @@ import {
   RotateCcw,
   ShieldAlert,
   Trash2,
+  Upload,
+  Wrench,
 } from 'lucide-react'
 import PageHeader from '@/components/PageHeader'
 import Modal from '@/components/Modal'
@@ -32,6 +39,12 @@ import { lapFetch, STATUS_LABEL, useGeo } from '@/lib/laporan/api'
 import type { ResponAwalFlags } from '@/lib/laporan/local-store'
 import { EBS_OPSI, EBS_PENYAKIT_LIST } from '@/lib/laporan/ebs-reference'
 import EbsSopModal from './EbsSopModal'
+import {
+  DiagramAlurModal,
+  downloadNonEpuskTemplate,
+  SyncAgregatModal,
+  UploadEpuskModal,
+} from './IndividuToolsModals'
 import { ResponAwalBadges } from './ResponAwalBadges'
 import {
   TtdkAlert,
@@ -55,7 +68,17 @@ interface Row {
   id: number
   no_laporan: string
   no_pe?: string | null
+  no_epid?: string | null
+  no_ebs?: string | null
   status: string
+  sts_simpan?: 'Web' | 'WA' | 'E-PUSK' | null
+  sts_tepat?: 'Ya' | 'Tidak' | null
+  alert_belum?: number
+  alert_verif?: number
+  synced?: boolean
+  alert_count?: number
+  upload_oleh?: string | null
+  tgl_upload?: string | null
   tahun: number | null
   minggu: number | null
   tgl_laporan: string | null
@@ -65,9 +88,11 @@ interface Row {
   penyakit_terverifikasi: string | null
   kasus: number | null
   kematian: number | null
+  lab?: number | null
   kunjungan: number | null
   unit: string | null
   jenis_unit: string | null
+  kelompok?: string | null
   petugas: string | null
   provinsi?: string | null
   kabkota: string | null
@@ -82,9 +107,14 @@ interface Row {
   respon_awal?: Partial<ResponAwalFlags> | null
   update_count?: number
   nama_pasien?: string | null
+  nik?: string | null
   kelamin?: string | null
   umur?: string | null
   penyakit_label?: string | null
+  keluhan?: string | null
+  lama_sakit?: string | null
+  icdx?: string | null
+  diagnosa?: string | null
   tgl_periksa?: string | null
   status_akhir?: string | null
   error_count: number
@@ -92,12 +122,14 @@ interface Row {
   created_by_name?: string | null
 }
 
-interface EbsFilters {
+interface ListFilters {
   tgl_dari: string
   tgl_sampai: string
   tahun: string
   bulan: string
+  minggu: string
   jenis_unit: string
+  kelompok: string
   provinsi_id: string
   kabkota_id: string
   kecamatan: string
@@ -105,14 +137,21 @@ interface EbsFilters {
   penyakit_rumor: string
   penyakit_terverifikasi: string
   status_kejadian: string
+  sts_simpan: string
+  sts_tepat: string
+  penyakit: string
+  status_akhir: string
+  synced: string
 }
 
-const EMPTY_FILTERS: EbsFilters = {
+const EMPTY_FILTERS: ListFilters = {
   tgl_dari: '',
   tgl_sampai: '',
   tahun: '',
   bulan: '',
+  minggu: '',
   jenis_unit: '',
+  kelompok: '',
   provinsi_id: '',
   kabkota_id: '',
   kecamatan: '',
@@ -120,6 +159,11 @@ const EMPTY_FILTERS: EbsFilters = {
   penyakit_rumor: '',
   penyakit_terverifikasi: '',
   status_kejadian: '',
+  sts_simpan: '',
+  sts_tepat: '',
+  penyakit: '',
+  status_akhir: '',
+  synced: '',
 }
 
 const BULAN_OPTIONS = [
@@ -137,12 +181,19 @@ const BULAN_OPTIONS = [
   { value: '12', label: 'Desember' },
 ]
 
-const LP: Record<string, string> = { L: 'Laki-laki', P: 'Perempuan' }
+const LP: Record<string, string> = { L: 'Laki-laki', P: 'Perempuan', Pria: 'Laki-laki', Wanita: 'Perempuan' }
 
 function statusVariant(s: string): 'primary' | 'success' | 'warning' | 'danger' | 'neutral' {
   if (s === 'terkirim' || s === 'dikirim' || s === 'final' || s === 'terverifikasi') return 'success'
   if (s === 'draf') return 'warning'
   if (s === 'ditolak') return 'danger'
+  return 'neutral'
+}
+
+function kanalVariant(k?: string | null): 'primary' | 'success' | 'info' | 'neutral' {
+  if (k === 'WA') return 'success'
+  if (k === 'E-PUSK') return 'info'
+  if (k === 'Web') return 'primary'
   return 'neutral'
 }
 
@@ -161,6 +212,7 @@ function toIsoDate(v: string | Date | null | undefined): string {
 export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?: string }) {
   const { can } = useAuth()
   const ebs = def.jenis === 'ebs'
+  const ibs = def.jenis === 'ibs'
   const ind = def.jenis === 'individu'
   const geo = useGeo()
 
@@ -170,8 +222,14 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState('all')
   const [search, setSearch] = useState('')
+  // Quick toggles per module
   const [adaKematian, setAdaKematian] = useState(false)
   const [onlyKlb, setOnlyKlb] = useState(false)
+  const [onlyTerlambat, setOnlyTerlambat] = useState(false)
+  const [onlyAdaAlert, setOnlyAdaAlert] = useState(false)
+  const [onlyBelumSinkron, setOnlyBelumSinkron] = useState(false)
+  const [onlyMeninggal, setOnlyMeninggal] = useState(false)
+
   const [sortBy, setSortBy] = useState('updated_at')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [page, setPage] = useState(1)
@@ -179,12 +237,17 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
   const [total, setTotal] = useState(0)
   const [totalPages, setTotalPages] = useState(1)
 
-  // Advanced filter state (EBS)
-  const [filters, setFilters] = useState<EbsFilters>(EMPTY_FILTERS)
-  const [draftFilters, setDraftFilters] = useState<EbsFilters>(EMPTY_FILTERS)
+  // Advanced filter state (shared for EBS, IBS, Individu)
+  const [filters, setFilters] = useState<ListFilters>(EMPTY_FILTERS)
+  const [draftFilters, setDraftFilters] = useState<ListFilters>(EMPTY_FILTERS)
   const [filterOpen, setFilterOpen] = useState(false)
   const [sopPenyakit, setSopPenyakit] = useState<string | null>(null)
   const [refs, setRefs] = useState<Refs | null>(null)
+
+  // Individu tool modals
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
+  const [diagramOpen, setDiagramOpen] = useState(false)
 
   // Selection & delete
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
@@ -192,23 +255,22 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
   const [bulkDelOpen, setBulkDelOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
-  // Load reference options once for EBS advanced filter
+  // Load reference options once for all 3 modes
   useEffect(() => {
-    if (!ebs) return
     let off = false
     lapFetch<{ data: Refs }>('/api/v1/laporan-ref/opsi')
       .then((r) => {
         if (!off) setRefs(r.data)
       })
-      .catch(() => { })
+      .catch(() => {})
     return () => {
       off = true
     }
-  }, [ebs])
+  }, [])
 
   // Cascade geo options when filter modal is open
   useEffect(() => {
-    if (!filterOpen || !ebs) return
+    if (!filterOpen) return
     geo.loadProvinces()
     if (draftFilters.provinsi_id) geo.loadKab(draftFilters.provinsi_id)
     if (draftFilters.kabkota_id) geo.loadKec(draftFilters.kabkota_id)
@@ -217,7 +279,6 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
     }
   }, [
     filterOpen,
-    ebs,
     draftFilters.provinsi_id,
     draftFilters.kabkota_id,
     draftFilters.jenis_unit,
@@ -237,18 +298,43 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
       })
       if (status !== 'all') qs.set('status', status)
       if (search.trim()) qs.set('search', search.trim())
+      if (sortBy) qs.set('sort_by', sortBy)
+      if (sortDir) qs.set('sort_dir', sortDir)
       if (ebs) {
         if (adaKematian) qs.set('ada_kematian', '1')
         if (onlyKlb) qs.set('klb', 'Ya')
-        if (sortBy) qs.set('sort_by', sortBy)
-        if (sortDir) qs.set('sort_dir', sortDir)
-        for (const [k, v] of Object.entries(filters)) {
-          if (v.trim()) qs.set(k, v.trim())
-        }
+      }
+      if (ibs) {
+        if (onlyTerlambat) qs.set('terlambat', '1')
+        if (onlyAdaAlert) qs.set('ada_alert', '1')
+      }
+      if (ind) {
+        if (onlyBelumSinkron) qs.set('belum_sinkron', '1')
+        if (onlyMeninggal) qs.set('meninggal', '1')
+      }
+      for (const [k, v] of Object.entries(filters)) {
+        if (v.trim()) qs.set(k, v.trim())
       }
       return qs
     },
-    [page, perPage, status, search, ebs, adaKematian, onlyKlb, sortBy, sortDir, filters],
+    [
+      page,
+      perPage,
+      status,
+      search,
+      ebs,
+      ibs,
+      ind,
+      adaKematian,
+      onlyKlb,
+      onlyTerlambat,
+      onlyAdaAlert,
+      onlyBelumSinkron,
+      onlyMeninggal,
+      sortBy,
+      sortDir,
+      filters,
+    ],
   )
 
   const load = useCallback(async () => {
@@ -283,7 +369,6 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
   const input = can('pe_input')
 
   const toggleSort = (field: string) => {
-    if (!ebs) return
     if (sortBy === field) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
     } else {
@@ -332,7 +417,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
   }
 
   const exportExcelCsv = async () => {
-    if (filters.tgl_dari && filters.tgl_sampai) {
+    if (ebs && filters.tgl_dari && filters.tgl_sampai) {
       const diffDays =
         (Date.parse(`${filters.tgl_sampai}T00:00:00Z`) - Date.parse(`${filters.tgl_dari}T00:00:00Z`)) / 86400000
       if (diffDays > 31) {
@@ -344,74 +429,80 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
       const qs = buildQueryParams(1000)
       const j = await lapFetch<{ data: Row[] }>(`/api/v1/laporan/${def.jenis}?${qs}`)
       const items = j.data || rows
-      const headers = [
-        'No EBS',
-        'No PE',
-        'Tanggal Laporan',
-        'Jenis Unit Pelapor',
-        'Unit Pelapor',
-        'Tgl Mulai Bergejala',
-        'Tgl Rumor Diketahui',
-        'Penyakit Rumor',
-        'Penyakit Terverifikasi',
-        'Status Kejadian',
-        'KLB',
-        'Status KLB Saat Ini',
-        'Jumlah Kasus',
-        'Jumlah Kematian',
-        'Respon PE',
-        'Respon TLK',
-        'Respon TGC',
-        'Respon FR',
-        'Respon KR',
-        'Respon KLP',
-        'Respon LAB',
-        'Provinsi Domisili Kasus',
-        'Kab/Kota Domisili Kasus',
-        'Kecamatan Domisili Kasus',
-        'Status',
-        'Riwayat Update',
-      ]
-      const lines = [
-        headers.map(csvEscape).join(','),
-        ...items.map((r) =>
+      let headers: string[] = []
+      let body: string[] = []
+
+      if (ebs) {
+        headers = [
+          'No EBS', 'No PE', 'Tanggal Laporan', 'Jenis Unit Pelapor', 'Unit Pelapor',
+          'Tgl Mulai Bergejala', 'Tgl Rumor Diketahui', 'Penyakit Rumor', 'Penyakit Terverifikasi',
+          'Status Kejadian', 'KLB', 'Status KLB Saat Ini', 'Jumlah Kasus', 'Jumlah Kematian',
+          'Respon PE', 'Respon TLK', 'Respon TGC', 'Respon FR', 'Respon KR', 'Respon KLP', 'Respon LAB',
+          'Provinsi Domisili Kasus', 'Kab/Kota Domisili Kasus', 'Kecamatan Domisili Kasus',
+          'Status', 'Riwayat Update',
+        ]
+        body = items.map((r) =>
           [
-            r.no_laporan,
-            r.no_pe || '',
-            r.tgl_laporan || '',
-            r.jenis_unit || '',
-            r.unit || '',
-            r.tgl_onset || '',
-            r.tgl_rumor || '',
-            r.penyakit || '',
-            r.penyakit_terverifikasi || '',
-            r.status_kejadian || '',
-            r.klb || '',
-            r.klb_status || '',
-            r.kasus ?? 0,
-            r.kematian ?? 0,
-            r.respon_awal?.pe ? 'Ya' : 'Tidak',
-            r.respon_awal?.tlk ? 'Ya' : 'Tidak',
-            r.respon_awal?.tgc ? 'Ya' : 'Tidak',
-            r.respon_awal?.fr ? 'Ya' : 'Tidak',
-            r.respon_awal?.kr ? 'Ya' : 'Tidak',
-            r.respon_awal?.klp ? 'Ya' : 'Tidak',
+            r.no_laporan, r.no_pe || '', r.tgl_laporan || '', r.jenis_unit || '', r.unit || '',
+            r.tgl_onset || '', r.tgl_rumor || '', r.penyakit || '', r.penyakit_terverifikasi || '',
+            r.status_kejadian || '', r.klb || '', r.klb_status || '', r.kasus ?? 0, r.kematian ?? 0,
+            r.respon_awal?.pe ? 'Ya' : 'Tidak', r.respon_awal?.tlk ? 'Ya' : 'Tidak', r.respon_awal?.tgc ? 'Ya' : 'Tidak',
+            r.respon_awal?.fr ? 'Ya' : 'Tidak', r.respon_awal?.kr ? 'Ya' : 'Tidak', r.respon_awal?.klp ? 'Ya' : 'Tidak',
             r.respon_awal?.lab ? 'Ya' : 'Tidak',
-            r.dom_provinsi || r.provinsi || '',
-            r.dom_kabkota || r.kabkota || '',
-            r.dom_kecamatan || r.kecamatan || '',
-            STATUS_LABEL[r.status] || r.status,
-            r.update_count ? `U${r.update_count}` : 'Belum diupdate',
+            r.dom_provinsi || r.provinsi || '', r.dom_kabkota || r.kabkota || '', r.dom_kecamatan || r.kecamatan || '',
+            STATUS_LABEL[r.status] || r.status, r.update_count ? `U${r.update_count}` : 'Belum diupdate',
           ]
             .map(csvEscape)
             .join(','),
-        ),
-      ]
+        )
+      } else if (ibs) {
+        headers = [
+          'No Laporan', 'Jenis Unit', 'Kelompok', 'Kanal Simpan', 'Provinsi', 'Kab/Kota', 'Kecamatan',
+          'Puskesmas / Unit', 'Nama Petugas', 'Minggu Epid', 'Tahun', 'Sts Tepat',
+          'Total Kasus', 'Total Kematian', 'Total Lab', 'Total Kunjungan',
+          'Alert Belum Verif', 'Alert Terverif', 'Status', 'Riwayat Update', 'Diperbarui',
+        ]
+        body = items.map((r) =>
+          [
+            r.no_laporan, r.jenis_unit || '', r.kelompok || '', r.sts_simpan || 'Web',
+            r.provinsi || '', r.kabkota || '', r.kecamatan || '', r.unit || '', r.petugas || '',
+            r.minggu ?? '', r.tahun ?? '', r.sts_tepat || 'Ya',
+            r.kasus ?? 0, r.kematian ?? 0, r.lab ?? 0, r.kunjungan ?? '',
+            r.alert_belum ?? 0, r.alert_verif ?? 0,
+            STATUS_LABEL[r.status] || r.status, r.update_count ? `U${r.update_count}` : 'Baru', r.updated_at || '',
+          ]
+            .map(csvEscape)
+            .join(','),
+        )
+      } else {
+        headers = [
+          'No Laporan', 'No Epid', 'No EBS', 'Tahun', 'Minggu', 'Jenis Unit', 'Provinsi', 'Kab/Kota', 'Kecamatan',
+          'Puskesmas / Unit', 'Tgl Periksa', 'Nama Pasien', 'NIK', 'L/P', 'Umur', 'Penyakit Agregat',
+          'Keluhan Utama', 'Lama Sakit', 'ICD-X Terpilih', 'Diagnosa 1', 'Status Akhir',
+          'Alert', 'Status Sinkron', 'Upload Oleh', 'Tgl Upload', 'Status',
+        ]
+        body = items.map((r) =>
+          [
+            r.no_laporan, r.no_epid || '', r.no_ebs || '', r.tahun ?? '', r.minggu ?? '',
+            r.jenis_unit || '', r.provinsi || '', r.kabkota || '', r.kecamatan || '',
+            r.unit || '', r.tgl_periksa || '', r.nama_pasien || '', r.nik || '',
+            r.kelamin ? LP[r.kelamin] || r.kelamin : '', r.umur || '',
+            r.penyakit_label || r.penyakit || '', r.keluhan || '', r.lama_sakit || '',
+            r.icdx || '', r.diagnosa || '', r.status_akhir || '',
+            r.alert_count ?? 0, r.synced ? 'Tersinkron' : 'Belum Sinkron',
+            r.upload_oleh || '', r.tgl_upload || '', STATUS_LABEL[r.status] || r.status,
+          ]
+            .map(csvEscape)
+            .join(','),
+        )
+      }
+
+      const lines = [headers.map(csvEscape).join(','), ...body]
       const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `skdr-ebs-${new Date().toISOString().slice(0, 10)}.csv`
+      a.download = `skdr-${def.jenis}-${new Date().toISOString().slice(0, 10)}.csv`
       a.click()
       URL.revokeObjectURL(url)
       toast.success(`Export Excel/CSV (${items.length} baris) berhasil diunduh`)
@@ -430,42 +521,68 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
     const w = window.open('', '_blank', 'width=840,height=680')
     if (!w) return
     const esc = (s: unknown) => String(s ?? '—').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    const ra = r.respon_awal || {}
-    const raText = [
-      `PE: ${ra.pe ? '✓' : '✗'}`,
-      `TLK: ${ra.tlk ? '✓' : '✗'}`,
-      `TGC: ${ra.tgc ? '✓' : '✗'}`,
-      `FR: ${ra.fr ? '✓' : '✗'}`,
-      `KR: ${ra.kr ? '✓' : '✗'}`,
-      `KLP: ${ra.klp ? '✓' : '✗'}`,
-      `LAB: ${ra.lab ? '✓' : '✗'}`,
-    ].join(' · ')
+
+    let heading = 'Formulir SKDR'
+    let rowsHtml = ''
+    if (ebs) {
+      heading = 'Formulir Surveilans Berbasis Kejadian (SKDR-EBS)'
+      const ra = r.respon_awal || {}
+      const raText = [
+        `PE: ${ra.pe ? '✓' : '✗'}`, `TLK: ${ra.tlk ? '✓' : '✗'}`, `TGC: ${ra.tgc ? '✓' : '✗'}`,
+        `FR: ${ra.fr ? '✓' : '✗'}`, `KR: ${ra.kr ? '✓' : '✗'}`, `KLP: ${ra.klp ? '✓' : '✗'}`, `LAB: ${ra.lab ? '✓' : '✗'}`,
+      ].join(' · ')
+      rowsHtml = `
+        <tr><th>Tanggal Laporan</th><td>${esc(r.tgl_laporan)}</td></tr>
+        <tr><th>No. PE</th><td>${esc(r.no_pe || '-')}</td></tr>
+        <tr><th>Unit Pelapor</th><td>${esc(r.unit)} (${esc(r.jenis_unit)})</td></tr>
+        <tr><th>Penyakit Rumor</th><td>${esc(r.penyakit)}</td></tr>
+        <tr><th>Penyakit Terverifikasi</th><td>${esc(r.penyakit_terverifikasi || '-')}</td></tr>
+        <tr><th>Tanggal Mulai Bergejala / Rumor</th><td>${esc(r.tgl_onset || '-')} / ${esc(r.tgl_rumor || '-')}</td></tr>
+        <tr><th>Jumlah Kasus / Kematian</th><td>${esc(r.kasus ?? 0)} kasus / ${esc(r.kematian ?? 0)} kematian</td></tr>
+        <tr><th>Status Kejadian</th><td>${esc(r.status_kejadian || '-')}</td></tr>
+        <tr><th>KLB / Status KLB</th><td>${esc(r.klb || '-')} ${r.klb_status ? `(${esc(r.klb_status)})` : ''}</td></tr>
+        <tr><th>Respon Awal (7 Komponen)</th><td>${esc(raText)}</td></tr>
+        <tr><th>Domisili Kasus</th><td>${esc([r.dom_kecamatan, r.dom_kabkota, r.dom_provinsi].filter(Boolean).join(', ') || r.kabkota || '-')}</td></tr>`
+    } else if (ibs) {
+      heading = 'Laporan Agregat Mingguan (SKDR-IBS)'
+      rowsHtml = `
+        <tr><th>Periode</th><td>Minggu ${esc(r.minggu)} / ${esc(r.tahun)}</td></tr>
+        <tr><th>Kanal Simpan / Ketepatan</th><td>${esc(r.sts_simpan || 'Web')} · ${r.sts_tepat === 'Tidak' ? 'Terlambat' : 'Tepat Waktu'}</td></tr>
+        <tr><th>Unit Pelapor</th><td>${esc(r.unit)} (${esc(r.jenis_unit)}${r.kelompok ? ` · ${esc(r.kelompok)}` : ''})</td></tr>
+        <tr><th>Wilayah</th><td>${esc([r.kecamatan, r.kabkota, r.provinsi].filter(Boolean).join(', '))}</td></tr>
+        <tr><th>Nama Petugas</th><td>${esc(r.petugas || '-')}</td></tr>
+        <tr><th>Total Kasus / Kematian / Lab</th><td>${esc(r.kasus ?? 0)} kasus · ${esc(r.kematian ?? 0)} kematian · ${esc(r.lab ?? 0)} lab</td></tr>
+        <tr><th>Total Kunjungan (X · TOTA)</th><td>${esc(r.kunjungan ?? '-')}</td></tr>
+        <tr><th>Status Alert</th><td>${esc(r.alert_belum ?? 0)} belum verif · ${esc(r.alert_verif ?? 0)} terverifikasi</td></tr>`
+    } else {
+      heading = 'Laporan Individu Pasien (SKDR-IBS)'
+      rowsHtml = `
+        <tr><th>No. Epid / No. EBS</th><td>${esc(r.no_epid || '-')} / ${esc(r.no_ebs || '-')}</td></tr>
+        <tr><th>Periode</th><td>Minggu ${esc(r.minggu)} / ${esc(r.tahun)} (Tgl Periksa: ${esc(r.tgl_periksa || '-')})</td></tr>
+        <tr><th>Unit & Wilayah</th><td>${esc(r.unit)} · ${esc([r.kecamatan, r.kabkota, r.provinsi].filter(Boolean).join(', '))}</td></tr>
+        <tr><th>Pasien</th><td>${esc(r.nama_pasien)} (${esc(r.kelamin ? LP[r.kelamin] || r.kelamin : '-')}, ${esc(r.umur || '-')})</td></tr>
+        <tr><th>NIK</th><td>${esc(r.nik || '-')}</td></tr>
+        <tr><th>Penyakit Agregat</th><td>${esc(r.penyakit_label || r.penyakit)}</td></tr>
+        <tr><th>ICD-X / Diagnosa</th><td>${esc(r.icdx || '-')} · ${esc(r.diagnosa || '-')}</td></tr>
+        <tr><th>Keluhan Utama / Lama Sakit</th><td>${esc(r.keluhan || '-')} (${esc(r.lama_sakit || '-')})</td></tr>
+        <tr><th>Status Akhir</th><td>${esc(r.status_akhir || '-')}</td></tr>
+        <tr><th>Status Sinkronisasi</th><td>${r.synced ? 'Tersinkron ke Data Agregat' : 'Belum Sinkron'}</td></tr>`
+    }
+
     w.document.write(`<!doctype html>
-<html lang="id"><head><meta charset="utf-8" /><title>Laporan EBS ${esc(r.no_laporan)}</title>
+<html lang="id"><head><meta charset="utf-8" /><title>${esc(heading)} ${esc(r.no_laporan)}</title>
 <style>
-  body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color:#0f172a; margin:28px; }
+  body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color:#141313; margin:28px; }
   h1 { font-size:18px; margin:0 0 4px; color:#0D6B67; }
-  .sub { font-size:12px; color:#64748b; margin-bottom:16px; }
+  .sub { font-size:12px; color:#62686f; margin-bottom:16px; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { border:1px solid #e2e8f0; padding:8px 10px; text-align:left; vertical-align:top; }
-  th { width:34%; background:#f8fafc; color:#475569; font-weight:600; }
+  th, td { border:1px solid #e4e5e7; padding:8px 10px; text-align:left; vertical-align:top; }
+  th { width:34%; background:#f6f7f8; color:#475569; font-weight:600; }
 </style></head><body>
-  <h1>Formulir Surveilans Berbasis Kejadian (SKDR-EBS)</h1>
-  <div class="sub">No. EBS: <b>${esc(r.no_laporan)}</b> · Status: <b>${esc(STATUS_LABEL[r.status] || r.status)}</b></div>
-  <table>
-    <tr><th>Tanggal Laporan</th><td>${esc(r.tgl_laporan)}</td></tr>
-    <tr><th>No. PE</th><td>${esc(r.no_pe || '-')}</td></tr>
-    <tr><th>Unit Pelapor</th><td>${esc(r.unit)} (${esc(r.jenis_unit)})</td></tr>
-    <tr><th>Penyakit Rumor</th><td>${esc(r.penyakit)}</td></tr>
-    <tr><th>Penyakit Terverifikasi</th><td>${esc(r.penyakit_terverifikasi || '-')}</td></tr>
-    <tr><th>Tanggal Mulai Bergejala / Rumor</th><td>${esc(r.tgl_onset || '-')} / ${esc(r.tgl_rumor || '-')}</td></tr>
-    <tr><th>Jumlah Kasus / Kematian</th><td>${esc(r.kasus ?? 0)} kasus / ${esc(r.kematian ?? 0)} kematian</td></tr>
-    <tr><th>Status Kejadian</th><td>${esc(r.status_kejadian || '-')}</td></tr>
-    <tr><th>KLB / Status KLB</th><td>${esc(r.klb || '-')} ${r.klb_status ? `(${esc(r.klb_status)})` : ''}</td></tr>
-    <tr><th>Respon Awal (7 Komponen)</th><td>${esc(raText)}</td></tr>
-    <tr><th>Domisili Kasus</th><td>${esc([r.dom_kecamatan, r.dom_kabkota, r.dom_provinsi].filter(Boolean).join(', ') || r.kabkota || '-')}</td></tr>
-    <tr><th>Alamat Domisili</th><td>${esc(r.dom_alamat || '-')}</td></tr>
-    <tr><th>Diperbarui</th><td>${esc(r.updated_at || '-')} (${r.update_count ? `U${r.update_count}` : 'Belum diupdate'})</td></tr>
+  <h1>${esc(heading)}</h1>
+  <div class="sub">Nomor: <b>${esc(r.no_laporan)}</b> · Status: <b>${esc(STATUS_LABEL[r.status] || r.status)}</b></div>
+  <table>${rowsHtml}
+    <tr><th>Diperbarui</th><td>${esc(r.updated_at || '-')} (${r.update_count ? `U${r.update_count}` : 'Baru'})</td></tr>
   </table>
   <script>window.onload = () => { window.print(); }</script>
 </body></html>`)
@@ -474,6 +591,18 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
 
   const jenisUnitOpts = useMemo(
     () => (refs?.opsi?.jenis_unit?.length ? refs.opsi.jenis_unit : EBS_OPSI.jenis_unit),
+    [refs],
+  )
+  const kelompokOpts = useMemo(
+    () => (refs?.opsi?.kelompok_unit?.length ? refs.opsi.kelompok_unit : EBS_OPSI.kelompok_unit),
+    [refs],
+  )
+  const kanalOpts = useMemo(
+    () => (refs?.opsi?.kanal_simpan?.length ? refs.opsi.kanal_simpan : EBS_OPSI.kanal_simpan),
+    [refs],
+  )
+  const statusAkhirOpts = useMemo(
+    () => (refs?.opsi?.status_akhir?.length ? refs.opsi.status_akhir : EBS_OPSI.status_akhir),
     [refs],
   )
   const statusKejadianOpts = useMemo(
@@ -488,13 +617,24 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
       })),
     [refs],
   )
+  const ibsPenyakitOpts = useMemo(
+    () =>
+      (refs?.ibs_penyakit || [])
+        .filter((p) => !p.is_total)
+        .map((p) => ({ value: p.kode, label: `${p.kode_sms} — ${p.nama}`, hint: p.kode })),
+    [refs],
+  )
   const tahunOpts = useMemo(() => {
-    const cur = new Date().getFullYear()
-    return Array.from({ length: 10 }, (_, i) => ({ value: String(cur - i), label: String(cur - i) }))
+    const cur = new Date().getFullYear() + 1
+    return Array.from({ length: cur - 2011 }, (_, i) => ({ value: String(cur - i), label: String(cur - i) }))
   }, [])
+  const mingguOpts = useMemo(() => {
+    const y = Number(draftFilters.tahun || new Date().getFullYear())
+    return weeksOf(y).map((w) => ({ value: String(w.week), label: `Minggu ${w.week}`, hint: w.label }))
+  }, [draftFilters.tahun])
 
   const filterChips = useMemo(() => {
-    const chips: { key: keyof EbsFilters; label: string }[] = []
+    const chips: { key: keyof ListFilters; label: string }[] = []
     if (filters.tgl_dari || filters.tgl_sampai) {
       chips.push({ key: 'tgl_dari', label: `Tanggal: ${filters.tgl_dari || '…'} s/d ${filters.tgl_sampai || '…'}` })
     }
@@ -503,7 +643,11 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
       const b = BULAN_OPTIONS.find((x) => x.value === filters.bulan)?.label || filters.bulan
       chips.push({ key: 'bulan', label: `Bulan: ${b}` })
     }
+    if (filters.minggu) chips.push({ key: 'minggu', label: `Minggu: M${filters.minggu}` })
     if (filters.jenis_unit) chips.push({ key: 'jenis_unit', label: `Jenis Unit: ${filters.jenis_unit}` })
+    if (filters.kelompok) chips.push({ key: 'kelompok', label: `Kelompok: ${filters.kelompok}` })
+    if (filters.sts_simpan) chips.push({ key: 'sts_simpan', label: `Kanal: ${filters.sts_simpan}` })
+    if (filters.sts_tepat) chips.push({ key: 'sts_tepat', label: `Ketepatan: ${filters.sts_tepat === 'Ya' ? 'Tepat' : 'Terlambat'}` })
     if (filters.provinsi_id) {
       const pName = geo.provinces?.find((p) => p.value === filters.provinsi_id)?.label || `Prov #${filters.provinsi_id}`
       chips.push({ key: 'provinsi_id', label: `Provinsi: ${pName}` })
@@ -516,12 +660,16 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
     if (filters.kecamatan) chips.push({ key: 'kecamatan', label: `Kecamatan: ${filters.kecamatan}` })
     if (filters.unit) chips.push({ key: 'unit', label: `Unit: ${filters.unit}` })
     if (filters.penyakit_rumor) chips.push({ key: 'penyakit_rumor', label: `Penyakit Rumor: ${filters.penyakit_rumor}` })
-    if (filters.penyakit_terverifikasi) {
-      chips.push({ key: 'penyakit_terverifikasi', label: `Terverifikasi: ${filters.penyakit_terverifikasi}` })
-    }
+    if (filters.penyakit_terverifikasi) chips.push({ key: 'penyakit_terverifikasi', label: `Terverifikasi: ${filters.penyakit_terverifikasi}` })
     if (filters.status_kejadian) chips.push({ key: 'status_kejadian', label: `Status: ${filters.status_kejadian}` })
+    if (filters.penyakit) {
+      const d = ibsPenyakitOpts.find((x) => x.value === filters.penyakit)?.label || filters.penyakit
+      chips.push({ key: 'penyakit', label: `Penyakit: ${d}` })
+    }
+    if (filters.status_akhir) chips.push({ key: 'status_akhir', label: `Status Akhir: ${filters.status_akhir}` })
+    if (filters.synced) chips.push({ key: 'synced', label: filters.synced === '1' ? 'Tersinkron' : 'Belum Sinkron' })
     return chips
-  }, [filters, geo.provinces, geo.kab])
+  }, [filters, geo.provinces, geo.kab, ibsPenyakitOpts])
 
   const allOnPageSelected = rows.length > 0 && rows.every((r) => selectedIds.has(r.id))
   const toggleAllOnPage = (checked: boolean) => {
@@ -537,7 +685,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
     })
   }
 
-  const clearOneChip = (key: keyof EbsFilters) => {
+  const clearOneChip = (key: keyof ListFilters) => {
     setFilters((f) => {
       const next = { ...f, [key]: '' }
       if (key === 'tgl_dari') next.tgl_sampai = ''
@@ -560,29 +708,64 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
     setDraftFilters(EMPTY_FILTERS)
     setAdaKematian(false)
     setOnlyKlb(false)
+    setOnlyTerlambat(false)
+    setOnlyAdaAlert(false)
+    setOnlyBelumSinkron(false)
+    setOnlyMeninggal(false)
     setStatus('all')
     setSearch('')
     setPage(1)
   }
 
-  const SortHead = ({ field, label }: { field: string; label: string }) =>
-    ebs ? (
-      <button
-        type="button"
-        onClick={() => toggleSort(field)}
-        className="inline-flex items-center gap-1 text-left font-semibold hover:text-[var(--ttdk-brand-strong)]"
-      >
-        <span>{label}</span>
-        <ArrowUpDown className={`h-3 w-3 ${sortBy === field ? 'text-[var(--ttdk-brand-strong)]' : 'opacity-40'}`} />
-      </button>
-    ) : (
-      <>{label}</>
-    )
+  const hasAnyActiveFilter =
+    filterChips.length > 0 ||
+    adaKematian ||
+    onlyKlb ||
+    onlyTerlambat ||
+    onlyAdaAlert ||
+    onlyBelumSinkron ||
+    onlyMeninggal
+
+  const SortHead = ({ field, label }: { field: string; label: string }) => (
+    <button
+      type="button"
+      onClick={() => toggleSort(field)}
+      className="inline-flex items-center gap-1 text-left font-semibold hover:text-[var(--ttdk-brand-strong)]"
+    >
+      <span>{label}</span>
+      <ArrowUpDown className={`h-3 w-3 ${sortBy === field ? 'text-[var(--ttdk-brand-strong)]' : 'opacity-40'}`} />
+    </button>
+  )
+
+  const exportOptions = [
+    {
+      label: 'MS-Excel (.csv)',
+      value: 'csv',
+      icon: <FileSpreadsheet className="h-3.5 w-3.5 text-[var(--ttdk-color-green-600)]" />,
+      onClick: () => exportExcelCsv(),
+    },
+    {
+      label: 'Cetak / PDF',
+      value: 'pdf',
+      icon: <Printer className="h-3.5 w-3.5 text-[var(--ttdk-color-red-500)]" />,
+      onClick: () => printTablePdf(),
+    },
+    ...(ind
+      ? [
+          {
+            label: 'Template Non-E-PUSK (.csv)',
+            value: 'template',
+            icon: <Download className="h-3.5 w-3.5 text-[var(--ttdk-brand-strong)]" />,
+            onClick: () => downloadNonEpuskTemplate(),
+          },
+        ]
+      : []),
+  ]
 
   return (
     <div className="skdr-page px-4 py-6 sm:px-6 lg:px-8">
       <PageHeader
-        eyebrow="Transaksi"
+        eyebrow={def.eyebrow}
         title={def.title}
         subtitle={subtitle || def.description}
         actions={
@@ -599,58 +782,79 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
               <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Muat ulang
             </TtdkButton>
-            {ebs && (
-              <>
-                <TtdkDropdown
-                  placement="bottom-end"
-                  options={[
-                    {
-                      label: 'MS-Excel (.csv)',
-                      value: 'csv',
-                      icon: <FileSpreadsheet className="h-3.5 w-3.5 text-[var(--ttdk-color-green-600)]" />,
-                      onClick: () => exportExcelCsv(),
-                    },
-                    {
-                      label: 'Cetak / PDF',
-                      value: 'pdf',
-                      icon: <Printer className="h-3.5 w-3.5 text-[var(--ttdk-color-red-500)]" />,
-                      onClick: () => printTablePdf(),
-                    },
-                  ]}
-                >
-                  <TtdkButton
-                    type="button"
-                    variant="neutral"
-                    appearance="outline"
-                    size="sm"
-                    rounded="md"
-                    iconLeft={<Download className="h-3.5 w-3.5" />}
-                  >
-                    Cetak / Export
-                  </TtdkButton>
-                </TtdkDropdown>
+
+            {ind && (
+              <TtdkDropdown
+                placement="bottom-end"
+                options={[
+                  {
+                    label: 'Upload E-PUSK & Uji Format',
+                    value: 'upload',
+                    icon: <Upload className="h-3.5 w-3.5 text-[var(--ttdk-brand-strong)]" />,
+                    onClick: () => setUploadOpen(true),
+                  },
+                  {
+                    label: 'Sinkronkan ke Data Agregat',
+                    value: 'sync',
+                    icon: <Database className="h-3.5 w-3.5 text-[var(--ttdk-color-brand-blue-600,#1e81e8)]" />,
+                    onClick: () => setSyncOpen(true),
+                  },
+                  {
+                    label: 'Diagram Alur Integrasi',
+                    value: 'diagram',
+                    icon: <GitBranch className="h-3.5 w-3.5 text-[var(--ttdk-text-icon-secondary)]" />,
+                    onClick: () => setDiagramOpen(true),
+                  },
+                ]}
+              >
                 <TtdkButton
                   type="button"
-                  variant={activeFilterCount > 0 ? 'primary' : 'neutral'}
-                  appearance={activeFilterCount > 0 ? 'soft' : 'outline'}
+                  variant="primary"
+                  appearance="soft"
                   size="sm"
                   rounded="md"
-                  onClick={() => {
-                    setDraftFilters(filters)
-                    setFilterOpen(true)
-                  }}
-                  data-testid="ebs-open-filter"
+                  iconLeft={<Wrench className="h-3.5 w-3.5" />}
+                  data-testid="individu-tools-menu"
                 >
-                  <Filter className="mr-1.5 h-3.5 w-3.5" />
-                  Filter Lanjutan
-                  {activeFilterCount > 0 && (
-                    <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--ttdk-brand-strong)] px-1 text-[10px] font-bold text-white">
-                      {activeFilterCount}
-                    </span>
-                  )}
+                  Alat E-PUSK &amp; Sinkron
                 </TtdkButton>
-              </>
+              </TtdkDropdown>
             )}
+
+            <TtdkDropdown placement="bottom-end" options={exportOptions}>
+              <TtdkButton
+                type="button"
+                variant="neutral"
+                appearance="outline"
+                size="sm"
+                rounded="md"
+                iconLeft={<Download className="h-3.5 w-3.5" />}
+              >
+                Cetak / Export
+              </TtdkButton>
+            </TtdkDropdown>
+
+            <TtdkButton
+              type="button"
+              variant={activeFilterCount > 0 ? 'primary' : 'neutral'}
+              appearance={activeFilterCount > 0 ? 'soft' : 'outline'}
+              size="sm"
+              rounded="md"
+              onClick={() => {
+                setDraftFilters(filters)
+                setFilterOpen(true)
+              }}
+              data-testid={`${def.jenis}-open-filter`}
+            >
+              <Filter className="mr-1.5 h-3.5 w-3.5" />
+              Filter Lanjutan
+              {activeFilterCount > 0 && (
+                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--ttdk-brand-strong)] px-1 text-[10px] font-bold text-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </TtdkButton>
+
             {input && (
               <Link href={`${def.listHref}/baru`} data-testid={`lap-add-${def.jenis}`}>
                 <TtdkButton type="button" variant="primary" size="sm" rounded="md">
@@ -676,8 +880,8 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                 ebs
                   ? 'Cari No EBS, No PE, penyakit, unit, domisili…'
                   : ind
-                    ? 'Cari nomor, pasien, NIK, penyakit, unit, kab/kota…'
-                    : 'Cari nomor, minggu, petugas, unit, kab/kota…'
+                    ? 'Cari nomor, pasien, NIK, No Epid, ICD-X, unit…'
+                    : 'Cari nomor, minggu, kanal, petugas, unit, wilayah…'
               }
             />
           </div>
@@ -737,12 +941,89 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
             </div>
           )}
 
+          {ibs && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span data-testid="ibs-filter-terlambat" className="inline-flex">
+                <TtdkChip
+                  size="sm"
+                  rounded="full"
+                  variant={onlyTerlambat ? 'warning' : 'neutral'}
+                  appearance={onlyTerlambat ? 'soft' : 'outline'}
+                  selected={onlyTerlambat}
+                  label="Terlambat"
+                  onClick={() => {
+                    setOnlyTerlambat((v) => !v)
+                    setPage(1)
+                  }}
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                </TtdkChip>
+              </span>
+              <span data-testid="ibs-filter-alert" className="inline-flex">
+                <TtdkChip
+                  size="sm"
+                  rounded="full"
+                  variant={onlyAdaAlert ? 'danger' : 'neutral'}
+                  appearance={onlyAdaAlert ? 'soft' : 'outline'}
+                  selected={onlyAdaAlert}
+                  label="Ada Alert"
+                  onClick={() => {
+                    setOnlyAdaAlert((v) => !v)
+                    setPage(1)
+                  }}
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                </TtdkChip>
+              </span>
+            </div>
+          )}
+
+          {ind && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span data-testid="ind-filter-unsynced" className="inline-flex">
+                <TtdkChip
+                  size="sm"
+                  rounded="full"
+                  variant={onlyBelumSinkron ? 'warning' : 'neutral'}
+                  appearance={onlyBelumSinkron ? 'soft' : 'outline'}
+                  selected={onlyBelumSinkron}
+                  label="Belum Sinkron"
+                  onClick={() => {
+                    setOnlyBelumSinkron((v) => !v)
+                    setPage(1)
+                  }}
+                >
+                  <Database className="h-3.5 w-3.5" />
+                </TtdkChip>
+              </span>
+              <span data-testid="ind-filter-meninggal" className="inline-flex">
+                <TtdkChip
+                  size="sm"
+                  rounded="full"
+                  variant={onlyMeninggal ? 'danger' : 'neutral'}
+                  appearance={onlyMeninggal ? 'soft' : 'outline'}
+                  selected={onlyMeninggal}
+                  label="Meninggal"
+                  onClick={() => {
+                    setOnlyMeninggal((v) => !v)
+                    setPage(1)
+                  }}
+                >
+                  <HeartPulse className="h-3.5 w-3.5" />
+                </TtdkChip>
+              </span>
+            </div>
+          )}
+
           <div className="ml-auto text-xs font-medium text-[var(--ttdk-text-icon-secondary)]">
-            Total: <span className="font-bold tabular-nums text-[var(--ttdk-text-icon-primary)]">{total.toLocaleString('id-ID')}</span>
+            Total:{' '}
+            <span className="font-bold tabular-nums text-[var(--ttdk-text-icon-primary)]">
+              {total.toLocaleString('id-ID')}
+            </span>
           </div>
         </div>
 
-        {ebs && (filterChips.length > 0 || adaKematian || onlyKlb) && (
+        {hasAnyActiveFilter && (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--ttdk-stroke-subtle)] pt-2">
             <span className="text-xs font-semibold text-[var(--ttdk-text-icon-secondary)]">Filter aktif:</span>
             {filterChips.map((c) => (
@@ -771,7 +1052,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
           </div>
         )}
 
-        {ebs && input && selectedIds.size > 0 && (
+        {input && selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--ttdk-radius-sm)] border border-[var(--ttdk-color-red-200)] bg-[var(--ttdk-color-red-100)] px-3 py-2 text-xs text-[var(--ttdk-text-icon-status-error-strong)]">
             <span className="font-semibold tabular-nums">{selectedIds.size} laporan dipilih</span>
             <div className="flex items-center gap-2">
@@ -805,7 +1086,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
           <TtdkTable variant="default" size="md" hoverable>
             <TtdkTableHeader>
               <TtdkTableRow>
-                {ebs && input && (
+                {input && (
                   <TtdkTableHead className="w-10">
                     <TtdkCheckbox
                       size="sm"
@@ -816,60 +1097,57 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   </TtdkTableHead>
                 )}
                 <TtdkTableHead>
-                  <SortHead field="no_laporan" label={ebs ? 'No EBS / No PE' : 'Nomor'} />
+                  <SortHead
+                    field="no_laporan"
+                    label={ebs ? 'No EBS / No PE' : ind ? 'Nomor / Epid' : 'Nomor & Kanal'}
+                  />
                 </TtdkTableHead>
                 {ebs ? (
                   <>
-                    <TtdkTableHead>
-                      <SortHead field="tgl_laporan" label="Tgl Laporan" />
-                    </TtdkTableHead>
-                    <TtdkTableHead>
-                      <SortHead field="unit" label="Unit Pelapor" />
-                    </TtdkTableHead>
-                    <TtdkTableHead>
-                      <SortHead field="tgl_rumor" label="Tgl Bergejala / Rumor" />
-                    </TtdkTableHead>
-                    <TtdkTableHead>
-                      <SortHead field="penyakit" label="Penyakit Rumor / Terverifikasi" />
-                    </TtdkTableHead>
-                    <TtdkTableHead>
-                      <SortHead field="status_kejadian" label="Status Rumor & KLB" />
-                    </TtdkTableHead>
-                    <TtdkTableHead>
-                      <SortHead field="kasus" label="Kasus / Mati" />
-                    </TtdkTableHead>
+                    <TtdkTableHead><SortHead field="tgl_laporan" label="Tgl Laporan" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="unit" label="Unit Pelapor" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="tgl_rumor" label="Tgl Bergejala / Rumor" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="penyakit" label="Penyakit Rumor / Terverifikasi" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="status_kejadian" label="Status Rumor & KLB" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="kasus" label="Kasus / Mati" /></TtdkTableHead>
                     <TtdkTableHead className="whitespace-nowrap">Respon Awal</TtdkTableHead>
                     <TtdkTableHead>Domisili Kasus</TtdkTableHead>
                   </>
                 ) : ind ? (
                   <>
-                    <TtdkTableHead>Pasien</TtdkTableHead>
-                    <TtdkTableHead>Penyakit Agregat</TtdkTableHead>
-                    <TtdkTableHead>Tgl Periksa</TtdkTableHead>
-                    <TtdkTableHead>Periode</TtdkTableHead>
-                    <TtdkTableHead>Unit · Wilayah</TtdkTableHead>
+                    <TtdkTableHead><SortHead field="nama_pasien" label="Pasien & NIK" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="penyakit" label="Penyakit & Klinis" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="tgl_periksa" label="Tgl Periksa & Periode" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="unit" label="Unit · Wilayah" /></TtdkTableHead>
+                    <TtdkTableHead>Sinkron &amp; Upload</TtdkTableHead>
                   </>
                 ) : (
                   <>
-                    <TtdkTableHead>Periode</TtdkTableHead>
-                    <TtdkTableHead>Kasus / Mati</TtdkTableHead>
-                    <TtdkTableHead>Kunjungan</TtdkTableHead>
-                    <TtdkTableHead>Unit · Wilayah</TtdkTableHead>
+                    <TtdkTableHead><SortHead field="minggu" label="Periode" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="unit" label="Unit · Wilayah" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="petugas" label="Petugas" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="kasus" label="Kasus / Mati / Lab" /></TtdkTableHead>
+                    <TtdkTableHead><SortHead field="kunjungan" label="Kunjungan (X)" /></TtdkTableHead>
+                    <TtdkTableHead>Ketepatan &amp; Alert</TtdkTableHead>
                   </>
                 )}
-                <TtdkTableHead>Status & Riwayat</TtdkTableHead>
+                <TtdkTableHead>Status &amp; Riwayat</TtdkTableHead>
                 <TtdkTableHead align="right">Aksi</TtdkTableHead>
               </TtdkTableRow>
             </TtdkTableHeader>
             <TtdkTableBody>
               {rows.map((r) => {
                 const draft = r.status === 'draf'
-                const canEditRow = input && (ebs || draft)
+                const canEditRow = input
                 const wk = !ebs && r.tahun && r.minggu ? weeksOf(r.tahun)[r.minggu - 1] : null
                 const periode = r.minggu ? (
                   <>
-                    Minggu {r.minggu}/{r.tahun}
-                    {wk && <span className="block text-[10px] text-[var(--ttdk-text-icon-secondary)]">{wk.label}</span>}
+                    <span className="font-semibold text-[var(--ttdk-text-icon-primary)]">
+                      Minggu {r.minggu}/{r.tahun}
+                    </span>
+                    {wk && (
+                      <span className="block text-[10.5px] text-[var(--ttdk-text-icon-secondary)]">{wk.label}</span>
+                    )}
                   </>
                 ) : (
                   '—'
@@ -877,7 +1155,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                 const domParts = [r.dom_kecamatan, r.dom_kabkota, r.dom_provinsi].filter(Boolean)
                 return (
                   <TtdkTableRow key={r.id}>
-                    {ebs && input && (
+                    {input && (
                       <TtdkTableCell>
                         <TtdkCheckbox
                           size="sm"
@@ -899,7 +1177,29 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                           PE: {r.no_pe}
                         </span>
                       )}
+                      {ibs && (
+                        <div className="mt-1">
+                          <TtdkBadge variant={kanalVariant(r.sts_simpan)} appearance="soft" size="sm" rounded="full">
+                            {r.sts_simpan || 'Web'}
+                          </TtdkBadge>
+                        </div>
+                      )}
+                      {ind && (
+                        <div className="mt-0.5 space-y-0.5">
+                          {r.no_epid && (
+                            <span className="block font-sans text-[10.5px] tabular-nums text-[var(--ttdk-text-icon-secondary)]">
+                              Epid: {r.no_epid}
+                            </span>
+                          )}
+                          {r.no_ebs && (
+                            <TtdkBadge variant="info" appearance="soft" size="sm" rounded="full">
+                              EBS: {r.no_ebs}
+                            </TtdkBadge>
+                          )}
+                        </div>
+                      )}
                     </TtdkTableCell>
+
                     {ebs ? (
                       <>
                         <TtdkTableCell className="whitespace-nowrap font-sans text-xs tabular-nums text-[var(--ttdk-text-icon-secondary)]">
@@ -920,10 +1220,10 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                         </TtdkTableCell>
                         <TtdkTableCell className="whitespace-nowrap font-sans text-[11px] tabular-nums text-[var(--ttdk-text-icon-secondary)]">
                           <div>
-                            <span className="text-[10px] text-slate-400">Gejala:</span> {r.tgl_onset || '—'}
+                            <span className="text-[10px] text-[var(--ttdk-text-icon-disabled)]">Gejala:</span> {r.tgl_onset || '—'}
                           </div>
                           <div>
-                            <span className="text-[10px] text-slate-400">Rumor:</span> {r.tgl_rumor || '—'}
+                            <span className="text-[10px] text-[var(--ttdk-text-icon-disabled)]">Rumor:</span> {r.tgl_rumor || '—'}
                           </div>
                         </TtdkTableCell>
                         <TtdkTableCell>
@@ -934,7 +1234,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                             </span>
                           )}
                           {r.penyakit_terverifikasi && r.penyakit_terverifikasi === r.penyakit && (
-                            <span className="block text-[10px] text-emerald-700">✓ Terverifikasi sama</span>
+                            <span className="block text-[10px] text-[var(--ttdk-color-green-600)]">✓ Terverifikasi sama</span>
                           )}
                         </TtdkTableCell>
                         <TtdkTableCell>
@@ -959,8 +1259,8 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                         </TtdkTableCell>
                         <TtdkTableCell className="whitespace-nowrap tabular-nums">
                           <span className="font-semibold text-[var(--ttdk-text-icon-primary)]">{r.kasus ?? '—'}</span>
-                          <span className="mx-1 text-slate-300">/</span>
-                          <span className={(r.kematian ?? 0) > 0 ? 'rounded bg-rose-50 px-1.5 py-0.5 font-bold text-rose-700' : 'text-[var(--ttdk-text-icon-secondary)]'}>
+                          <span className="mx-1 text-[var(--ttdk-stroke-divider)]">/</span>
+                          <span className={(r.kematian ?? 0) > 0 ? 'rounded bg-[var(--ttdk-color-red-100)] px-1.5 py-0.5 font-bold text-[var(--ttdk-text-icon-status-error-strong)]' : 'text-[var(--ttdk-text-icon-secondary)]'}>
                             {r.kematian ?? 0}
                           </span>
                         </TtdkTableCell>
@@ -975,7 +1275,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                                 <div className="text-[10.5px] text-[var(--ttdk-text-icon-secondary)]">Kec. {r.dom_kecamatan}</div>
                               )}
                               {r.dom_provinsi && (
-                                <div className="text-[10px] uppercase text-slate-400">{r.dom_provinsi}</div>
+                                <div className="text-[10px] uppercase text-[var(--ttdk-text-icon-disabled)]">{r.dom_provinsi}</div>
                               )}
                             </div>
                           ) : (
@@ -986,60 +1286,176 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                     ) : ind ? (
                       <>
                         <TtdkTableCell>
-                          <span className="font-medium">{r.nama_pasien || '—'}</span>
+                          <div className="font-semibold text-[var(--ttdk-text-icon-primary)]">{r.nama_pasien || '—'}</div>
                           {(r.kelamin || r.umur) && (
-                            <span className="block text-[10px] text-[var(--ttdk-text-icon-secondary)]">
+                            <span className="block text-[10.5px] text-[var(--ttdk-text-icon-secondary)]">
                               {[r.kelamin ? LP[r.kelamin] || r.kelamin : null, r.umur].filter(Boolean).join(' · ')}
+                            </span>
+                          )}
+                          {r.nik && (
+                            <span className="block font-sans text-[10.5px] tabular-nums text-[var(--ttdk-text-icon-disabled)]">
+                              NIK: {r.nik}
                             </span>
                           )}
                         </TtdkTableCell>
                         <TtdkTableCell>
-                          <span>{r.penyakit_label || r.penyakit || '—'}</span>
-                          {r.status_akhir === 'Meninggal' && (
-                            <span className="block text-[10px] font-bold text-rose-600">Meninggal</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-[var(--ttdk-text-icon-primary)]">
+                              {r.penyakit_label || r.penyakit || '—'}
+                            </span>
+                            {r.icdx && (
+                              <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+                                <span className="font-mono text-[10px]">{r.icdx}</span>
+                              </TtdkBadge>
+                            )}
+                          </div>
+                          {r.diagnosa && (
+                            <span className="block max-w-[220px] truncate text-[11px] text-[var(--ttdk-text-icon-secondary)]" title={r.diagnosa}>
+                              {r.diagnosa}
+                            </span>
+                          )}
+                          {(r.keluhan || r.lama_sakit) && (
+                            <span className="block max-w-[220px] truncate text-[10.5px] text-[var(--ttdk-text-icon-disabled)]" title={r.keluhan || ''}>
+                              {[r.keluhan, r.lama_sakit].filter(Boolean).join(' · ')}
+                            </span>
+                          )}
+                          {r.status_akhir && (
+                            <div className="mt-1">
+                              <TtdkBadge
+                                variant={r.status_akhir === 'Meninggal' ? 'danger' : r.status_akhir === 'Sehat' ? 'success' : 'warning'}
+                                appearance="soft"
+                                size="sm"
+                                rounded="full"
+                              >
+                                {r.status_akhir}
+                              </TtdkBadge>
+                            </div>
                           )}
                         </TtdkTableCell>
-                        <TtdkTableCell className="font-sans tabular-nums text-[var(--ttdk-text-icon-secondary)]">
-                          {r.tgl_periksa || '—'}
+                        <TtdkTableCell className="whitespace-nowrap">
+                          <div className="font-sans text-xs tabular-nums text-[var(--ttdk-text-icon-primary)]">
+                            {r.tgl_periksa || '—'}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--ttdk-text-icon-secondary)]">{periode}</div>
                         </TtdkTableCell>
-                        <TtdkTableCell>{periode}</TtdkTableCell>
                         <TtdkTableCell>
-                          <div>{r.unit || '—'}</div>
-                          {r.kabkota && <span className="block text-[10px] text-[var(--ttdk-text-icon-secondary)]">{r.kabkota}</span>}
+                          <div className="font-semibold text-[var(--ttdk-text-icon-primary)]">{r.unit || '—'}</div>
+                          {r.jenis_unit && (
+                            <span className="block text-[10.5px] font-medium text-[var(--ttdk-brand-700,#0d6b67)]">
+                              {r.jenis_unit}
+                            </span>
+                          )}
+                          {(r.kecamatan || r.kabkota || r.provinsi) && (
+                            <span className="block text-[10.5px] text-[var(--ttdk-text-icon-secondary)]">
+                              {[r.kecamatan, r.kabkota, r.provinsi].filter(Boolean).join(', ')}
+                            </span>
+                          )}
+                        </TtdkTableCell>
+                        <TtdkTableCell>
+                          <div className="flex flex-col items-start gap-1">
+                            <TtdkBadge variant={r.synced ? 'success' : 'warning'} appearance="soft" size="sm" rounded="full">
+                              <span className="inline-flex items-center gap-1">
+                                {r.synced ? <CheckCircle2 className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+                                {r.synced ? 'Tersinkron' : 'Belum Sinkron'}
+                              </span>
+                            </TtdkBadge>
+                            {(r.alert_count ?? 0) > 0 && (
+                              <Link href="/dashboard/skdr/tren">
+                                <TtdkBadge variant="danger" appearance="soft" size="sm" rounded="full">
+                                  {r.alert_count} Alert
+                                </TtdkBadge>
+                              </Link>
+                            )}
+                            {r.upload_oleh && (
+                              <span className="text-[10.5px] text-[var(--ttdk-text-icon-secondary)]">
+                                {r.upload_oleh}
+                                {r.tgl_upload ? ` · ${r.tgl_upload.slice(0, 10)}` : ''}
+                              </span>
+                            )}
+                          </div>
                         </TtdkTableCell>
                       </>
                     ) : (
                       <>
-                        <TtdkTableCell>{periode}</TtdkTableCell>
-                        <TtdkTableCell className="tabular-nums">
-                          {r.kasus ?? 0} / {r.kematian ?? 0}
-                        </TtdkTableCell>
-                        <TtdkTableCell className="tabular-nums">{r.kunjungan ?? '—'}</TtdkTableCell>
+                        <TtdkTableCell className="whitespace-nowrap">{periode}</TtdkTableCell>
                         <TtdkTableCell>
-                          <div>{r.unit || '—'}</div>
-                          {r.kabkota && <span className="block text-[10px] text-[var(--ttdk-text-icon-secondary)]">{r.kabkota}</span>}
-                          {r.petugas && <span className="block text-[10px] text-[var(--ttdk-text-icon-secondary)]">Petugas: {r.petugas}</span>}
+                          <div className="font-semibold text-[var(--ttdk-text-icon-primary)]">{r.unit || '—'}</div>
+                          {(r.jenis_unit || r.kelompok) && (
+                            <span className="block text-[10.5px] font-medium text-[var(--ttdk-brand-700,#0d6b67)]">
+                              {[r.jenis_unit, r.kelompok].filter(Boolean).join(' · ')}
+                            </span>
+                          )}
+                          {(r.kecamatan || r.kabkota || r.provinsi) && (
+                            <span className="block text-[10.5px] text-[var(--ttdk-text-icon-secondary)]">
+                              {[r.kecamatan, r.kabkota, r.provinsi].filter(Boolean).join(', ')}
+                            </span>
+                          )}
+                        </TtdkTableCell>
+                        <TtdkTableCell className="text-xs text-[var(--ttdk-text-icon-primary)]">
+                          {r.petugas || '—'}
+                        </TtdkTableCell>
+                        <TtdkTableCell className="whitespace-nowrap tabular-nums">
+                          <span className="font-semibold text-[var(--ttdk-text-icon-primary)]">{r.kasus ?? 0}</span>
+                          <span className="mx-1 text-[var(--ttdk-stroke-divider)]">/</span>
+                          <span className={(r.kematian ?? 0) > 0 ? 'rounded bg-[var(--ttdk-color-red-100)] px-1.5 py-0.5 font-bold text-[var(--ttdk-text-icon-status-error-strong)]' : 'text-[var(--ttdk-text-icon-secondary)]'}>
+                            {r.kematian ?? 0}
+                          </span>
+                          <span className="mx-1 text-[var(--ttdk-stroke-divider)]">/</span>
+                          <span className="text-[var(--ttdk-text-icon-secondary)]">{r.lab ?? 0}</span>
+                        </TtdkTableCell>
+                        <TtdkTableCell className="tabular-nums font-semibold text-[var(--ttdk-text-icon-primary)]">
+                          {r.kunjungan != null ? r.kunjungan.toLocaleString('id-ID') : '—'}
+                        </TtdkTableCell>
+                        <TtdkTableCell>
+                          <div className="flex flex-col items-start gap-1">
+                            <TtdkBadge
+                              variant={r.sts_tepat === 'Tidak' ? 'warning' : 'success'}
+                              appearance="soft"
+                              size="sm"
+                              rounded="full"
+                            >
+                              {r.sts_tepat === 'Tidak' ? 'Terlambat' : 'Tepat Waktu'}
+                            </TtdkBadge>
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(r.alert_belum ?? 0) > 0 && (
+                                <Link href="/dashboard/skdr/tren">
+                                  <TtdkBadge variant="danger" appearance="soft" size="sm" rounded="full">
+                                    {r.alert_belum} belum
+                                  </TtdkBadge>
+                                </Link>
+                              )}
+                              {(r.alert_verif ?? 0) > 0 && (
+                                <Link href="/dashboard/skdr/tren">
+                                  <TtdkBadge variant="info" appearance="soft" size="sm" rounded="full">
+                                    {r.alert_verif} verif
+                                  </TtdkBadge>
+                                </Link>
+                              )}
+                              {(r.alert_belum ?? 0) === 0 && (r.alert_verif ?? 0) === 0 && (
+                                <span className="text-[10.5px] text-[var(--ttdk-text-icon-disabled)]">Tidak ada alert</span>
+                              )}
+                            </div>
+                          </div>
                         </TtdkTableCell>
                       </>
                     )}
+
                     <TtdkTableCell>
                       <div className="flex flex-col items-start gap-1">
                         <div className="flex items-center gap-1.5">
                           <TtdkBadge variant={statusVariant(r.status)} appearance="soft" size="sm" rounded="full" dot>
                             {STATUS_LABEL[r.status] || r.status}
                           </TtdkBadge>
-                          {ebs && (
-                            <TtdkBadge
-                              variant={(r.update_count ?? 0) > 0 ? 'info' : 'neutral'}
-                              appearance="soft"
-                              size="sm"
-                              rounded="full"
-                            >
-                              {(r.update_count ?? 0) > 0 ? `U${r.update_count}` : 'Baru'}
-                            </TtdkBadge>
-                          )}
+                          <TtdkBadge
+                            variant={(r.update_count ?? 0) > 0 ? 'info' : 'neutral'}
+                            appearance="soft"
+                            size="sm"
+                            rounded="full"
+                          >
+                            {(r.update_count ?? 0) > 0 ? `U${r.update_count}` : 'Baru'}
+                          </TtdkBadge>
                         </div>
-                        <span className={`text-[10.5px] ${r.error_count === 0 ? 'font-medium text-emerald-700' : 'text-amber-700'}`}>
+                        <span className={`text-[10.5px] ${r.error_count === 0 ? 'font-medium text-[var(--ttdk-color-green-600)]' : 'text-[var(--ttdk-text-icon-status-warning-strong)]'}`}>
                           {r.error_count === 0 ? 'Lengkap' : `${r.error_count} belum valid`}
                         </span>
                         <span className="font-sans text-[10.5px] tabular-nums text-[var(--ttdk-text-icon-secondary)]">
@@ -1047,6 +1463,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                         </span>
                       </div>
                     </TtdkTableCell>
+
                     <TtdkTableCell align="right">
                       <div className="inline-flex items-center gap-1">
                         <Link href={`${def.listHref}/${r.id}?mode=lihat`} aria-label={`Lihat ${r.no_laporan}`}>
@@ -1061,22 +1478,20 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                             </TtdkButton>
                           </Link>
                         )}
-                        {ebs && (
-                          <TtdkButton
-                            type="button"
-                            variant="neutral"
-                            appearance="outline"
-                            size="sm"
-                            rounded="md"
-                            iconOnly
-                            onClick={() => printSingleRow(r)}
-                            title="Cetak laporan"
-                            aria-label={`Cetak ${r.no_laporan}`}
-                          >
-                            <Printer className="h-3.5 w-3.5" />
-                          </TtdkButton>
-                        )}
-                        {(draft || ebs) && input && (
+                        <TtdkButton
+                          type="button"
+                          variant="neutral"
+                          appearance="outline"
+                          size="sm"
+                          rounded="md"
+                          iconOnly
+                          onClick={() => printSingleRow(r)}
+                          title="Cetak laporan"
+                          aria-label={`Cetak ${r.no_laporan}`}
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                        </TtdkButton>
+                        {input && (
                           <TtdkButton
                             type="button"
                             variant="danger"
@@ -1119,11 +1534,11 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
         )}
       </div>
 
-      {/* Advanced Search Modal (EBS) with Smart Searchable Selects */}
-      {ebs && (
-        <Modal open={filterOpen} title="Filter Lanjutan — Formulir EBS" onClose={() => setFilterOpen(false)} maxW="max-w-3xl">
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {/* Advanced Search Modal (EBS, IBS, & Individu) */}
+      <Modal open={filterOpen} title={`Filter Lanjutan — ${def.title}`} onClose={() => setFilterOpen(false)} maxW="max-w-3xl">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {ebs && (
               <div className="ttdk-form-item sm:col-span-2">
                 <TtdkDropdown
                   size="sm"
@@ -1163,15 +1578,19 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   )}
                 />
               </div>
-              <div className="ttdk-form-item">
-                <label className="ttdk-form-label">Tahun Laporan</label>
-                <SearchSelect
-                  options={tahunOpts}
-                  value={draftFilters.tahun || null}
-                  placeholder="Semua tahun…"
-                  onChange={(v) => setDraftFilters((f) => ({ ...f, tahun: v || '' }))}
-                />
-              </div>
+            )}
+
+            <div className="ttdk-form-item">
+              <label className="ttdk-form-label">Tahun</label>
+              <SearchSelect
+                options={tahunOpts}
+                value={draftFilters.tahun || null}
+                placeholder="Semua tahun (2012–2027)…"
+                onChange={(v) => setDraftFilters((f) => ({ ...f, tahun: v || '', minggu: '' }))}
+              />
+            </div>
+
+            {ebs ? (
               <div className="ttdk-form-item">
                 <label className="ttdk-form-label">Bulan Laporan</label>
                 <SearchSelect
@@ -1181,15 +1600,67 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   onChange={(v) => setDraftFilters((f) => ({ ...f, bulan: v || '' }))}
                 />
               </div>
+            ) : (
               <div className="ttdk-form-item">
-                <label className="ttdk-form-label">Jenis Unit Pelapor</label>
+                <label className="ttdk-form-label">Minggu Epid (1–52)</label>
                 <SearchSelect
-                  options={jenisUnitOpts}
-                  value={draftFilters.jenis_unit || null}
-                  placeholder="Cari jenis unit…"
-                  onChange={(v) => setDraftFilters((f) => ({ ...f, jenis_unit: v || '', unit: '' }))}
+                  options={mingguOpts}
+                  value={draftFilters.minggu || null}
+                  placeholder="Semua minggu epid…"
+                  onChange={(v) => setDraftFilters((f) => ({ ...f, minggu: v || '' }))}
                 />
               </div>
+            )}
+
+            <div className="ttdk-form-item">
+              <label className="ttdk-form-label">Jenis Unit Pelapor</label>
+              <SearchSelect
+                options={jenisUnitOpts}
+                value={draftFilters.jenis_unit || null}
+                placeholder="Cari jenis unit…"
+                onChange={(v) => setDraftFilters((f) => ({ ...f, jenis_unit: v || '', unit: '' }))}
+              />
+            </div>
+
+            {ibs && (
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Kelompok Unit</label>
+                <SearchSelect
+                  options={kelompokOpts}
+                  value={draftFilters.kelompok || null}
+                  placeholder="Semua kelompok…"
+                  onChange={(v) => setDraftFilters((f) => ({ ...f, kelompok: v || '' }))}
+                />
+              </div>
+            )}
+
+            {ibs && (
+              <>
+                <div className="ttdk-form-item">
+                  <label className="ttdk-form-label">Kanal Simpan</label>
+                  <SearchSelect
+                    options={kanalOpts}
+                    value={draftFilters.sts_simpan || null}
+                    placeholder="Semua kanal (Web / WA / E-PUSK)…"
+                    onChange={(v) => setDraftFilters((f) => ({ ...f, sts_simpan: v || '' }))}
+                  />
+                </div>
+                <div className="ttdk-form-item">
+                  <label className="ttdk-form-label">Ketepatan Laporan</label>
+                  <SearchSelect
+                    options={[
+                      { value: 'Ya', label: 'Tepat Waktu' },
+                      { value: 'Tidak', label: 'Terlambat' },
+                    ]}
+                    value={draftFilters.sts_tepat || null}
+                    placeholder="Semua ketepatan…"
+                    onChange={(v) => setDraftFilters((f) => ({ ...f, sts_tepat: v || '' }))}
+                  />
+                </div>
+              </>
+            )}
+
+            {ebs && (
               <div className="ttdk-form-item">
                 <label className="ttdk-form-label">Status Kejadian</label>
                 <SearchSelect
@@ -1199,155 +1670,212 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   onChange={(v) => setDraftFilters((f) => ({ ...f, status_kejadian: v || '' }))}
                 />
               </div>
+            )}
+
+            {ind && (
               <div className="ttdk-form-item">
-                <label className="ttdk-form-label">Provinsi</label>
+                <label className="ttdk-form-label">Penyakit Agregat (24 Penyakit)</label>
                 <SearchSelect
-                  options={geo.provinces || []}
-                  loading={!geo.provinces && geo.loading('prov')}
-                  value={draftFilters.provinsi_id || null}
-                  placeholder="Cari dari 38 provinsi…"
-                  onOpen={geo.loadProvinces}
-                  onChange={(v) =>
-                    setDraftFilters((f) => ({
-                      ...f,
-                      provinsi_id: v || '',
-                      kabkota_id: '',
-                      kecamatan: '',
-                      unit: '',
-                    }))
-                  }
+                  options={ibsPenyakitOpts}
+                  value={draftFilters.penyakit || null}
+                  placeholder="Cari penyakit agregat…"
+                  onChange={(v) => setDraftFilters((f) => ({ ...f, penyakit: v || '' }))}
                 />
               </div>
-              <div className="ttdk-form-item">
-                <label className="ttdk-form-label">Kab/Kota</label>
-                <SearchSelect
-                  options={geo.kab[draftFilters.provinsi_id || 'all'] || []}
-                  loading={geo.loading(`kab:${draftFilters.provinsi_id || 'all'}`)}
-                  value={draftFilters.kabkota_id || null}
-                  placeholder={draftFilters.provinsi_id ? 'Cari kab/kota…' : 'Cari langsung dari 514 kab/kota…'}
-                  onOpen={() => geo.loadKab(draftFilters.provinsi_id || 'all')}
-                  onChange={(v, o) =>
-                    setDraftFilters((f) => ({
-                      ...f,
-                      provinsi_id: f.provinsi_id || (o && 'province_id' in o ? String((o as any).province_id) : ''),
-                      kabkota_id: v || '',
-                      kecamatan: '',
-                      unit: '',
-                    }))
-                  }
-                />
-              </div>
-              <div className="ttdk-form-item">
-                <label className="ttdk-form-label">Kecamatan</label>
-                <SearchSelect
-                  options={draftFilters.kabkota_id ? geo.kec[draftFilters.kabkota_id] || [] : []}
-                  loading={!!draftFilters.kabkota_id && geo.loading(`kec:${draftFilters.kabkota_id}`)}
-                  disabled={!draftFilters.kabkota_id}
-                  disabledHint="Pilih Kab/Kota dulu"
-                  value={draftFilters.kecamatan || null}
-                  placeholder="Cari kecamatan…"
-                  onOpen={() => draftFilters.kabkota_id && geo.loadKec(draftFilters.kabkota_id)}
-                  onChange={(v) => setDraftFilters((f) => ({ ...f, kecamatan: v || '', unit: '' }))}
-                />
-              </div>
-              <div className="ttdk-form-item">
-                <TtdkInput
-                  type="text"
-                  label="Unit Pelapor"
-                  size="sm"
-                  rounded="lg"
-                  block
-                  value={draftFilters.unit}
-                  placeholder="Ketik nama unit / puskesmas / RS…"
-                  onChange={(e: any) => setDraftFilters((f) => ({ ...f, unit: e.target.value }))}
-                />
-              </div>
-              <div className="ttdk-form-item">
-                <label className="ttdk-form-label">Penyakit Rumor</label>
-                <div className="flex items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <SearchSelect
-                      options={penyakitOpts}
-                      value={draftFilters.penyakit_rumor || null}
-                      placeholder={`Cari dari ${penyakitOpts.length} penyakit…`}
-                      onChange={(v) => setDraftFilters((f) => ({ ...f, penyakit_rumor: v || '' }))}
-                    />
-                  </div>
-                  <TtdkButton
-                    type="button"
-                    variant="primary"
-                    appearance="outline"
-                    size="sm"
-                    rounded="md"
-                    disabled={!draftFilters.penyakit_rumor}
-                    onClick={() => setSopPenyakit(draftFilters.penyakit_rumor)}
-                    iconLeft={<BookOpen className="h-3.5 w-3.5" />}
-                  >
-                    SOP
-                  </TtdkButton>
-                </div>
-              </div>
-              <div className="ttdk-form-item">
-                <label className="ttdk-form-label">Penyakit Terverifikasi</label>
-                <SearchSelect
-                  options={penyakitOpts}
-                  value={draftFilters.penyakit_terverifikasi || null}
-                  placeholder={`Cari dari ${penyakitOpts.length} penyakit…`}
-                  onChange={(v) => setDraftFilters((f) => ({ ...f, penyakit_terverifikasi: v || '' }))}
-                />
-              </div>
+            )}
+
+            <div className="ttdk-form-item">
+              <label className="ttdk-form-label">Provinsi</label>
+              <SearchSelect
+                options={geo.provinces || []}
+                loading={!geo.provinces && geo.loading('prov')}
+                value={draftFilters.provinsi_id || null}
+                placeholder="Cari dari 38 provinsi…"
+                onOpen={geo.loadProvinces}
+                onChange={(v) =>
+                  setDraftFilters((f) => ({
+                    ...f,
+                    provinsi_id: v || '',
+                    kabkota_id: '',
+                    kecamatan: '',
+                    unit: '',
+                  }))
+                }
+              />
             </div>
 
+            <div className="ttdk-form-item">
+              <label className="ttdk-form-label">Kab/Kota</label>
+              <SearchSelect
+                options={geo.kab[draftFilters.provinsi_id || 'all'] || []}
+                loading={geo.loading(`kab:${draftFilters.provinsi_id || 'all'}`)}
+                value={draftFilters.kabkota_id || null}
+                placeholder={draftFilters.provinsi_id ? 'Cari kab/kota…' : 'Cari langsung dari 514 kab/kota…'}
+                onOpen={() => geo.loadKab(draftFilters.provinsi_id || 'all')}
+                onChange={(v, o) =>
+                  setDraftFilters((f) => ({
+                    ...f,
+                    provinsi_id: f.provinsi_id || (o && 'province_id' in o ? String((o as any).province_id) : ''),
+                    kabkota_id: v || '',
+                    kecamatan: '',
+                    unit: '',
+                  }))
+                }
+              />
+            </div>
+
+            <div className="ttdk-form-item">
+              <label className="ttdk-form-label">Kecamatan</label>
+              <SearchSelect
+                options={draftFilters.kabkota_id ? geo.kec[draftFilters.kabkota_id] || [] : []}
+                loading={!!draftFilters.kabkota_id && geo.loading(`kec:${draftFilters.kabkota_id}`)}
+                disabled={!draftFilters.kabkota_id}
+                disabledHint="Pilih Kab/Kota dulu"
+                value={draftFilters.kecamatan || null}
+                placeholder="Cari kecamatan…"
+                onOpen={() => draftFilters.kabkota_id && geo.loadKec(draftFilters.kabkota_id)}
+                onChange={(v) => setDraftFilters((f) => ({ ...f, kecamatan: v || '', unit: '' }))}
+              />
+            </div>
+
+            <div className="ttdk-form-item">
+              <TtdkInput
+                type="text"
+                label="Puskesmas / Unit Pelapor"
+                size="sm"
+                rounded="lg"
+                block
+                value={draftFilters.unit}
+                placeholder="Ketik nama unit / puskesmas / RS…"
+                onChange={(e: any) => setDraftFilters((f) => ({ ...f, unit: e.target.value }))}
+              />
+            </div>
+
+            {ind && (
+              <>
+                <div className="ttdk-form-item">
+                  <label className="ttdk-form-label">Status Akhir Pasien</label>
+                  <SearchSelect
+                    options={statusAkhirOpts}
+                    value={draftFilters.status_akhir || null}
+                    placeholder="Semua status akhir…"
+                    onChange={(v) => setDraftFilters((f) => ({ ...f, status_akhir: v || '' }))}
+                  />
+                </div>
+                <div className="ttdk-form-item">
+                  <label className="ttdk-form-label">Status Sinkronisasi</label>
+                  <SearchSelect
+                    options={[
+                      { value: '1', label: 'Tersinkron ke Agregat' },
+                      { value: '0', label: 'Belum Sinkron' },
+                    ]}
+                    value={draftFilters.synced || null}
+                    placeholder="Semua status sinkron…"
+                    onChange={(v) => setDraftFilters((f) => ({ ...f, synced: v || '' }))}
+                  />
+                </div>
+              </>
+            )}
+
+            {ebs && (
+              <>
+                <div className="ttdk-form-item">
+                  <label className="ttdk-form-label">Penyakit Rumor</label>
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <SearchSelect
+                        options={penyakitOpts}
+                        value={draftFilters.penyakit_rumor || null}
+                        placeholder={`Cari dari ${penyakitOpts.length} penyakit…`}
+                        onChange={(v) => setDraftFilters((f) => ({ ...f, penyakit_rumor: v || '' }))}
+                      />
+                    </div>
+                    <TtdkButton
+                      type="button"
+                      variant="primary"
+                      appearance="outline"
+                      size="sm"
+                      rounded="md"
+                      disabled={!draftFilters.penyakit_rumor}
+                      onClick={() => setSopPenyakit(draftFilters.penyakit_rumor)}
+                      iconLeft={<BookOpen className="h-3.5 w-3.5" />}
+                    >
+                      SOP
+                    </TtdkButton>
+                  </div>
+                </div>
+                <div className="ttdk-form-item">
+                  <label className="ttdk-form-label">Penyakit Terverifikasi</label>
+                  <SearchSelect
+                    options={penyakitOpts}
+                    value={draftFilters.penyakit_terverifikasi || null}
+                    placeholder={`Cari dari ${penyakitOpts.length} penyakit…`}
+                    onChange={(v) => setDraftFilters((f) => ({ ...f, penyakit_terverifikasi: v || '' }))}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+
+          {ebs && (
             <TtdkAlert
               variant="info"
               appearance="soft"
               rounded="md"
               description="Catatan: Untuk export Excel dengan filter Tanggal, maksimal rentang adalah 1 bulan (31 hari)."
             />
+          )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ttdk-stroke-subtle)] pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ttdk-stroke-subtle)] pt-3">
+            <TtdkButton
+              type="button"
+              variant="neutral"
+              appearance="outline"
+              size="sm"
+              rounded="md"
+              onClick={() => setDraftFilters(EMPTY_FILTERS)}
+              iconLeft={<RotateCcw className="h-3.5 w-3.5" />}
+            >
+              Bersihkan Filter
+            </TtdkButton>
+            <div className="flex items-center gap-2">
               <TtdkButton
                 type="button"
                 variant="neutral"
                 appearance="outline"
                 size="sm"
                 rounded="md"
-                onClick={() => setDraftFilters(EMPTY_FILTERS)}
-                iconLeft={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={() => setFilterOpen(false)}
               >
-                Bersihkan Filter
+                Tutup
               </TtdkButton>
-              <div className="flex items-center gap-2">
-                <TtdkButton
-                  type="button"
-                  variant="neutral"
-                  appearance="outline"
-                  size="sm"
-                  rounded="md"
-                  onClick={() => setFilterOpen(false)}
-                >
-                  Tutup
-                </TtdkButton>
-                <TtdkButton
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  rounded="md"
-                  onClick={() => {
-                    setFilters(draftFilters)
-                    setPage(1)
-                    setFilterOpen(false)
-                  }}
-                >
-                  Terapkan Filter
-                </TtdkButton>
-              </div>
+              <TtdkButton
+                type="button"
+                variant="primary"
+                size="sm"
+                rounded="md"
+                onClick={() => {
+                  setFilters(draftFilters)
+                  setPage(1)
+                  setFilterOpen(false)
+                }}
+              >
+                Terapkan Filter
+              </TtdkButton>
             </div>
           </div>
-        </Modal>
-      )}
+        </div>
+      </Modal>
 
       <EbsSopModal open={!!sopPenyakit} penyakit={sopPenyakit} onClose={() => setSopPenyakit(null)} />
+
+      {ind && (
+        <>
+          <UploadEpuskModal open={uploadOpen} onClose={() => setUploadOpen(false)} onImported={load} />
+          <SyncAgregatModal open={syncOpen} onClose={() => setSyncOpen(false)} onSynced={load} />
+          <DiagramAlurModal open={diagramOpen} onClose={() => setDiagramOpen(false)} />
+        </>
+      )}
 
       {/* Single Delete Modal */}
       <Modal open={!!del} title="Hapus laporan" onClose={() => !deleting && setDel(null)}>
@@ -1395,7 +1923,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
             variant="danger"
             appearance="soft"
             rounded="md"
-            title={`Hapus ${selectedIds.size} laporan EBS yang dipilih?`}
+            title={`Hapus ${selectedIds.size} laporan ${def.short} yang dipilih?`}
             description="Laporan yang dihapus disembunyikan dari daftar (soft delete) dan tercatat di riwayat."
           />
           <div className="flex justify-end gap-2">

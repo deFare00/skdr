@@ -10,7 +10,7 @@ export type FieldType =
   | 'info' | 'text' | 'tel' | 'textarea' | 'richtext' | 'number' | 'date' | 'select' | 'multiselect' | 'yatidak'
   | 'province' | 'kabkota' | 'kecamatan' | 'unit' | 'agegrid' | 'ibsgrid' | 'lampiran' | 'epiweek' | 'tahun' | 'check' | 'domsama'
   // PR 031: decimal measurement ("36,5"), age in tahun/bulan/hari (three inputs, empty = not filled)
-  | 'decimal' | 'umur'
+  | 'decimal' | 'umur' | 'location'
   // PR 033: custom renderer supplied by the module (Pengawasan Gizi MBG checklist rows, grids, uploads)
   | 'mbg'
 
@@ -49,7 +49,7 @@ export interface FieldDef {
   /** info chip renderer */
   info?: (d: Data, ctx: { no: string | null }) => string
   /** PR 033: type 'mbg' — renderer kind + parameters (see components/pengawasan-gizi/MbgFields.tsx) */
-  mbg?: { kind: string; [k: string]: any }
+  mbg?: { kind: string;[k: string]: any }
 }
 
 export interface SectionDef { id: string; title: string; desc?: string; fields: FieldDef[]; visible?: (d: Data) => boolean; tone?: 'accent' }
@@ -118,7 +118,7 @@ export function validHp(x: string): boolean {
 export class Collector {
   errors: Issue[] = []
   warnings: Issue[] = []
-  constructor(private d: Data) {}
+  constructor(private d: Data) { }
   e(step: string, key: string, msg: string) { this.errors.push({ step, key, msg }) }
   w(step: string, key: string, msg: string) { this.warnings.push({ step, key, msg }) }
   req(step: string, key: string, label: string) {

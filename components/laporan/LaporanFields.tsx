@@ -7,9 +7,10 @@ import SearchSelect, { type SelectOption } from '@/components/ui/SearchSelect'
 import { addDays, epiLabel, isReq, toNum, weeksOf, type Data, type FieldDef, type Jenis, type Refs } from '@/lib/laporan/engine'
 import { SEXES, USIA_BANDS, usiaTotals } from '@/lib/laporan/ebs'
 import { IBS_COLS, ibsTotals } from '@/lib/laporan/ibs'
-import { UMUR_PARTS } from '@/lib/laporan/individu'
+import { suggestIbsFromIcdx, UMUR_PARTS } from '@/lib/laporan/individu'
 import { lampiranUrl, uploadLampiran, type Geo, type Lampiran } from '@/lib/laporan/api'
 import EbsSopModal from './EbsSopModal'
+import LocationPickerField from './LocationPickerField'
 import RichText from './RichText'
 
 export interface FieldCtx {
@@ -63,7 +64,7 @@ export function FieldView({ f, ctx }: { f: FieldDef; ctx: FieldCtx }) {
   const warns = keys.flatMap((k) => ctx.warns[k] || [])
   const invalid = errs.length > 0
   const id = `lf-${f.key}`
-  const wide = f.wide || ['agegrid', 'ibsgrid', 'lampiran', 'richtext', 'textarea', 'domsama', 'check'].includes(f.type)
+  const wide = f.wide || ['agegrid', 'ibsgrid', 'lampiran', 'richtext', 'textarea', 'domsama', 'check', 'location'].includes(f.type)
   return (
     <div
       data-field={f.key}
@@ -116,21 +117,48 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
         </div>
       )
     }
-    case 'text': case 'tel':
+    case 'text': case 'tel': {
+      const suggestedKode = f.key === 'icdx' ? suggestIbsFromIcdx(v) : null
+      const suggestedDis = suggestedKode ? ctx.refs.ibs_penyakit.find((p) => p.kode === suggestedKode) : null
       return (
-        <TtdkInput
-          id={id}
-          type={f.type === 'tel' ? 'tel' : 'text'}
-          size="sm"
-          rounded="lg"
-          block
-          error={invalid}
-          value={v ?? ''}
+        <div>
+          <TtdkInput
+            id={id}
+            type={f.type === 'tel' ? 'tel' : 'text'}
+            size="sm"
+            rounded="lg"
+            block
+            error={invalid}
+            value={v ?? ''}
+            disabled={ro}
+            placeholder={f.placeholder}
+            maxLength={f.maxLen}
+            onChange={(e: any) => ctx.set(f, e.target.value)}
+            onBlur={blur}
+          />
+          {suggestedDis && data.penyakit !== suggestedDis.kode && !ro && (
+            <button
+              type="button"
+              onClick={() => ctx.patch({ penyakit: suggestedDis.kode })}
+              className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ttdk-brand-strong)] hover:underline"
+            >
+              <Wand2 size={11} /> Cocok dengan {suggestedDis.kode_sms} — {suggestedDis.nama} (terapkan)
+            </button>
+          )}
+        </div>
+      )
+    }
+    case 'location':
+      return (
+        <LocationPickerField
+          lat={data.lat}
+          lng={data.lng}
           disabled={ro}
-          placeholder={f.placeholder}
-          maxLength={f.maxLen}
-          onChange={(e: any) => ctx.set(f, e.target.value)}
-          onBlur={blur}
+          invalid={invalid}
+          onChange={({ lat, lng }) => {
+            ctx.patch({ lat, lng })
+            ctx.touch('lokasi')
+          }}
         />
       )
     case 'textarea':
@@ -377,7 +405,7 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
     case 'ibsgrid': return <IbsGrid ctx={ctx} />
     case 'lampiran': return <LampiranBox ctx={ctx} />
     case 'tahun': {
-      const y = Number(ctx.refs.today.slice(0, 4))
+      const y = Number(ctx.refs.today.slice(0, 4)) + 1
       const opts = Array.from({ length: y - 2011 }, (_, i) => ({ value: String(y - i), label: String(y - i) }))
       return <SearchSelect id={id} options={opts} value={v != null ? String(v) : null} disabled={ro} invalid={invalid} ariaLabel={f.label} clearable={false}
         onChange={(x) => ctx.set(f, x ? Number(x) : null)} onBlur={blur} testId={`ss-${f.key}`} />
@@ -586,8 +614,8 @@ function IbsGrid({ ctx }: { ctx: FieldCtx }) {
     )
   }
   return (
-    <div className="rounded-xl border border-slate-200">
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
+    <div className="overflow-hidden rounded-[var(--ttdk-radius-md)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)]">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-secondary)] px-3 py-2">
         <div className="relative min-w-[200px] flex-1">
           <TtdkInput
             size="sm"
@@ -600,7 +628,7 @@ function IbsGrid({ ctx }: { ctx: FieldCtx }) {
           />
         </div>
         <TtdkCheckbox size="sm" checked={onlyFilled} onChange={(checked) => setOnlyFilled(checked)} label={`Hanya yang terisi (${filledCount})`} />
-        <span className="text-[11px] text-slate-400">Enter / ↑ ↓ pindah baris · Tab pindah kolom · kosong = 0 · cari juga dengan Kode SMS (mis. "A")</span>
+        <span className="text-[11px] text-[var(--ttdk-text-icon-secondary)]">Enter / ↑ ↓ pindah baris · Tab pindah kolom · kosong = 0 · cari Kode SMS (mis. &quot;A&quot;)</span>
       </div>
       {/* PR 031: kolom mengikuti tabel resmi (No · Kode SMS · Kode Penyakit · Nama Penyakit · Jumlah Kasus/Kematian/Lab);
           kolom identitas menempel di kiri saat tabel digulir ke samping, header & total menempel atas/bawah. */}
