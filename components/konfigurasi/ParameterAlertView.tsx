@@ -47,9 +47,14 @@ import {
 } from '@/lib/parameter-alert-type'
 import { loadParameterTypeRows, type AlertParameterTypeRow } from '@/lib/parameter-type'
 import {
+  buildSeedJenisUnitPelaporRows,
+  loadJenisUnitPelaporRows,
+  toJenisUnitSelectOptions,
+  type JenisUnitPelaporRow,
+} from '@/lib/parameter-jenis-unit-pelapor'
+import {
   buildParameterAlertRuleId,
   formatParameterAlertScopeLabel,
-  JENIS_UNIT_PELAPOR_OPTIONS,
   loadParameterAlertRules,
   saveParameterAlertRules,
   type ParameterAlertRule,
@@ -101,6 +106,9 @@ export default function ParameterAlertView() {
   const [penyakitRows, setPenyakitRows] = useState<PenyakitParameterRow[]>([])
   const [alertTypeRows, setAlertTypeRows] = useState<AlertTypeParameterRow[]>([])
   const [paramTypeRows, setParamTypeRows] = useState<AlertParameterTypeRow[]>([])
+  const [jenisUnitRows, setJenisUnitRows] = useState<JenisUnitPelaporRow[]>(() =>
+    buildSeedJenisUnitPelaporRows()
+  )
   const [savedRules, setSavedRules] = useState<ParameterAlertRule[]>([])
   const [initialLoading, setInitialLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -140,13 +148,15 @@ export default function ParameterAlertView() {
     setLoadError(null)
     setGeoLoading((s) => ({ ...s, prov: true }))
     try {
-      const [disRes, alertTypeRes, paramTypeRes, rulesRes, provRes] = await Promise.allSettled([
-        loadPenyakitParameterRows(false),
-        loadAlertTypeParameterRows(false),
-        loadParameterTypeRows(false),
-        loadParameterAlertRules(),
-        peFetch<{ data?: { id: number; name: string }[] }>('/api/v1/master/provinces'),
-      ])
+      const [disRes, alertTypeRes, paramTypeRes, jenisUnitRes, rulesRes, provRes] =
+        await Promise.allSettled([
+          loadPenyakitParameterRows(false),
+          loadAlertTypeParameterRows(false),
+          loadParameterTypeRows(false),
+          loadJenisUnitPelaporRows(false),
+          loadParameterAlertRules(),
+          peFetch<{ data?: { id: number; name: string }[] }>('/api/v1/master/provinces'),
+        ])
 
       if (disRes.status === 'fulfilled') {
         const list = disRes.value.filter((d) => !d.is_total)
@@ -157,6 +167,9 @@ export default function ParameterAlertView() {
       }
       if (paramTypeRes.status === 'fulfilled') {
         setParamTypeRows(paramTypeRes.value)
+      }
+      if (jenisUnitRes.status === 'fulfilled') {
+        setJenisUnitRows(jenisUnitRes.value)
       }
       if (rulesRes.status === 'fulfilled') {
         setSavedRules(rulesRes.value)
@@ -347,6 +360,9 @@ export default function ParameterAlertView() {
       Klinik: ['klinik'],
       Laboratorium: ['lab', 'btkl', 'bblkm'],
       BKK: ['kkp', 'bkk', 'karantina'],
+      PHEOC: ['pheoc'],
+      'Dinas Kesehatan Provinsi': ['dinas', 'dinkes'],
+      'Dinas Kesehatan Kabupaten': ['dinas', 'dinkes'],
       'Dinas Kesehatan': ['dinas', 'dinkes'],
     }
     const kws = kwMap[jenisUnit] || []
@@ -625,7 +641,7 @@ export default function ParameterAlertView() {
                 rounded="md"
                 block
                 placeholder="Pilih jenis unit pelapor"
-                options={[...JENIS_UNIT_PELAPOR_OPTIONS]}
+                options={toJenisUnitSelectOptions(jenisUnitRows, jenisUnit)}
                 value={jenisUnit}
                 onChange={(val) => {
                   setJenisUnit(val ? String(val) : '')
