@@ -423,7 +423,7 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
     }
     case 'check':
       return (
-        <div className={`rounded-lg border px-3 py-2.5 ${invalid ? 'border-red-300 bg-red-50/40' : 'border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)]'}`}>
+        <div className={`rounded-[var(--ttdk-radius-sm)] border px-3 py-2.5 ${invalid ? 'border-[var(--ttdk-color-red-400)] bg-[var(--ttdk-color-red-100)]/40' : 'border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)]'}`}>
           <TtdkCheckbox
             id={id}
             size="sm"
@@ -524,48 +524,50 @@ function AgeGrid({ ctx }: { ctx: FieldCtx }) {
   const cell = (s: string, b: string, label: string) => (
     <input aria-label={label} type="text" inputMode="numeric" disabled={ro} value={u[s]?.[b] ?? ''} placeholder="0" onFocus={(e) => e.target.select()}
       onChange={(e) => setCell(s, b, parseNum(e.target.value))} onBlur={() => ctx.touch('usia')}
-      className="w-full min-w-[3rem] rounded-md border border-slate-200 bg-white px-1.5 py-1.5 text-center text-sm tabular-nums focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30 disabled:bg-slate-50" />
+      className="w-full min-w-[3rem] rounded-[var(--ttdk-radius-sm)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] px-1.5 py-1.5 text-center text-sm tabular-nums text-[var(--ttdk-text-icon-primary)] focus:border-[var(--ttdk-brand-strong)] focus:outline-none focus:ring-2 focus:ring-[var(--ttdk-brand-100)] disabled:bg-[var(--ttdk-bg-secondary-disabled)]" />
   )
   return (
-    <div className="rounded-xl border border-slate-200">
+    <div className="overflow-hidden rounded-[var(--ttdk-radius-md)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)]">
       <div className="hidden overflow-x-auto md:block">
         <table className="w-full text-xs">
-          <thead className="bg-slate-50 text-slate-500"><tr>
+          <thead className="bg-[var(--ttdk-bg-base-secondary)] text-[var(--ttdk-text-icon-secondary)]"><tr>
             <th className="px-2 py-2 text-left font-semibold">Jenis Kelamin</th>
             {USIA_BANDS.map((b) => <th key={b.key} className="px-1 py-2 text-center font-semibold">{b.label}</th>)}
             <th className="px-2 py-2 text-center font-semibold">Total</th>
           </tr></thead>
           <tbody>
             {SEXES.map((s) => (
-              <tr key={s.key} className="border-t border-slate-100">
-                <td className="px-2 py-1.5 font-medium text-slate-700">{s.label}</td>
+              <tr key={s.key} className="border-t border-[var(--ttdk-stroke-subtle)]">
+                <td className="px-2 py-1.5 font-medium text-[var(--ttdk-text-icon-primary)]">{s.label}</td>
                 {USIA_BANDS.map((b) => <td key={b.key} className="px-0.5 py-1">{cell(s.key, b.key, `${s.label} ${b.label}`)}</td>)}
-                <td className="px-2 text-center font-semibold tabular-nums text-slate-700">{s.key === 'pria' ? t.pria : t.wanita}</td>
+                <td className="px-2 text-center font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">{s.key === 'pria' ? t.pria : t.wanita}</td>
               </tr>
             ))}
-            <tr className="border-t border-slate-200 bg-slate-50/70 font-semibold text-slate-700">
+            <tr className="border-t border-[var(--ttdk-stroke-divider)] bg-[var(--ttdk-bg-base-secondary)] font-semibold text-[var(--ttdk-text-icon-primary)]">
               <td className="px-2 py-1.5">Total</td>
               {USIA_BANDS.map((b) => <td key={b.key} className="text-center tabular-nums">{t.col(b.key)}</td>)}
-              <td className="text-center tabular-nums text-primary">{t.total}</td>
+              <td className="text-center tabular-nums text-[var(--ttdk-brand-strong)]">{t.total}</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <div className="divide-y divide-slate-100 md:hidden">
-        <div className="grid grid-cols-[1fr_4.5rem_4.5rem] gap-2 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-500"><span>Usia</span><span className="text-center">Laki-laki</span><span className="text-center">Perempuan</span></div>
+      <div className="divide-y divide-[var(--ttdk-stroke-subtle)] md:hidden">
+        <div className="grid grid-cols-[1fr_4.5rem_4.5rem] gap-2 bg-[var(--ttdk-bg-base-secondary)] px-3 py-2 text-[11px] font-semibold text-[var(--ttdk-text-icon-secondary)]"><span>Usia</span><span className="text-center">Laki-laki</span><span className="text-center">Perempuan</span></div>
         {USIA_BANDS.map((b) => (
           <div key={b.key} className="grid grid-cols-[1fr_4.5rem_4.5rem] items-center gap-2 px-3 py-1.5 text-sm">
-            <span className="text-slate-600">{b.label}</span>{cell('pria', b.key, `Laki-laki ${b.label}`)}{cell('wanita', b.key, `Perempuan ${b.label}`)}
+            <span className="text-[var(--ttdk-text-icon-secondary)]">{b.label}</span>{cell('pria', b.key, `Laki-laki ${b.label}`)}{cell('wanita', b.key, `Perempuan ${b.label}`)}
           </div>
         ))}
-        <div className="grid grid-cols-[1fr_4.5rem_4.5rem] gap-2 px-3 py-2 text-sm font-semibold"><span>Total ({t.total})</span><span className="text-center">{t.pria}</span><span className="text-center">{t.wanita}</span></div>
+        <div className="grid grid-cols-[1fr_4.5rem_4.5rem] gap-2 px-3 py-2 text-sm font-semibold text-[var(--ttdk-text-icon-primary)]"><span>Total ({t.total})</span><span className="text-center">{t.pria}</span><span className="text-center">{t.wanita}</span></div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">
-        <span>Total tabel: <b className="tabular-nums text-slate-700">{t.total}</b> · Jumlah Kasus: <b className="tabular-nums text-slate-700">{kasus ?? '–'}</b></span>
+      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--ttdk-stroke-subtle)] px-3 py-2 text-[11px] text-[var(--ttdk-text-icon-secondary)]">
+        <span>Total tabel: <b className="tabular-nums text-[var(--ttdk-text-icon-primary)]">{t.total}</b> · Jumlah Kasus: <b className="tabular-nums text-[var(--ttdk-text-icon-primary)]">{kasus ?? '–'}</b></span>
         {t.total > 0 && t.total !== kasus && !ro && (
-          <button type="button" onClick={() => ctx.patch({ jml_kasus: t.total })} className="rounded-full border border-primary/30 px-2 py-0.5 font-semibold text-primary hover:bg-primary/5">Isi Jumlah Kasus = {t.total}</button>
+          <TtdkButton type="button" variant="primary" appearance="soft" size="sm" rounded="full" onClick={() => ctx.patch({ jml_kasus: t.total })}>
+            Isi Jumlah Kasus = {t.total}
+          </TtdkButton>
         )}
-        <span className="ml-auto text-slate-400">Opsional, tetapi sebaiknya total = Jumlah Kasus.</span>
+        <span className="ml-auto text-[var(--ttdk-text-icon-disabled)]">Opsional, tetapi sebaiknya total = Jumlah Kasus.</span>
       </div>
     </div>
   )
@@ -610,7 +612,13 @@ function IbsGrid({ ctx }: { ctx: FieldCtx }) {
       <input data-cell={mobile ? undefined : `${kode}:${col}`} aria-label={`${label} ${nama}`} title={issues.join('\n') || undefined} type="text" inputMode="numeric" disabled={ro}
         value={r[kode]?.[col] ?? ''} placeholder="0" onFocus={(e) => e.target.select()} onChange={(e) => setCell(kode, col, parseNum(e.target.value))}
         onKeyDown={mobile ? undefined : (e) => move(e, kode, col)} onBlur={() => ctx.touch('rows')}
-        className={`w-full min-w-[3.5rem] rounded-md border px-1.5 py-1.5 text-center text-sm tabular-nums focus:outline-none focus:ring-1 disabled:bg-slate-50 ${isErr ? 'border-red-300 bg-red-50 focus:ring-red-200' : issues.length ? 'border-amber-300 bg-amber-50 focus:ring-amber-200' : 'border-slate-200 bg-white focus:border-primary focus:ring-primary/30'}`} />
+        className={`w-full min-w-[3.5rem] rounded-[var(--ttdk-radius-sm)] border px-1.5 py-1.5 text-center text-sm tabular-nums text-[var(--ttdk-text-icon-primary)] focus:outline-none focus:ring-2 disabled:bg-[var(--ttdk-bg-secondary-disabled)] ${
+          isErr
+            ? 'border-[var(--ttdk-color-red-400)] bg-[var(--ttdk-color-red-100)]/40 focus:ring-[var(--ttdk-color-red-200)]'
+            : issues.length
+              ? 'border-[var(--ttdk-color-yellow-400)] bg-[var(--ttdk-color-yellow-100)]/40 focus:ring-[var(--ttdk-color-yellow-200)]'
+              : 'border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] focus:border-[var(--ttdk-brand-strong)] focus:ring-[var(--ttdk-brand-100)]'
+        }`} />
     )
   }
   return (
@@ -634,53 +642,53 @@ function IbsGrid({ ctx }: { ctx: FieldCtx }) {
           kolom identitas menempel di kiri saat tabel digulir ke samping, header & total menempel atas/bawah. */}
       <div ref={tableRef} className="hidden max-h-[60vh] overflow-auto md:block">
         <table className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 text-xs">
-          <thead className="sticky top-0 z-20 text-slate-500"><tr className="[&>th]:border-b [&>th]:border-slate-200 [&>th]:bg-slate-50">
+          <thead className="sticky top-0 z-20 text-[var(--ttdk-text-icon-secondary)]"><tr className="[&>th]:border-b [&>th]:border-[var(--ttdk-stroke-divider)] [&>th]:bg-[var(--ttdk-bg-base-secondary)]">
             <th className="sticky left-0 z-10 w-10 px-2 py-2 text-left font-semibold">No</th>
             <th className="sticky left-10 z-10 w-16 px-1 py-2 text-center font-semibold" title="Kode SMS (huruf pelaporan SMS)">Kode SMS</th>
             <th className="sticky left-[6.5rem] z-10 w-20 px-2 py-2 text-left font-semibold">Kode Penyakit</th>
-            <th className="sticky left-[11.5rem] z-10 px-2 py-2 text-left font-semibold shadow-[1px_0_0_#e2e8f0]">Nama Penyakit</th>
+            <th className="sticky left-[11.5rem] z-10 border-r border-[var(--ttdk-stroke-subtle)] px-2 py-2 text-left font-semibold">Nama Penyakit</th>
             {IBS_COLS.map((c) => <th key={c.key} className="w-28 px-1 py-2 text-center font-semibold" title={c.hint}>{c.label}</th>)}
           </tr></thead>
           <tbody>
             {visible.map((x) => {
               const filled = IBS_COLS.some((c) => Number(r[x.kode]?.[c.key]) > 0)
-              const bg = filled ? 'bg-sky-50' : 'bg-white'
+              const bg = filled ? 'bg-[var(--ttdk-brand-subtle)]/50' : 'bg-[var(--ttdk-bg-card)]'
               return (
-                <tr key={x.kode} className={`[&>td]:border-t [&>td]:border-slate-100 ${filled ? '[&>td]:bg-sky-50' : ''}`} data-filled={filled || undefined}>
-                  <td className={`sticky left-0 z-[1] px-2 py-1 tabular-nums text-slate-400 ${bg}`}>{x.urutan}</td>
+                <tr key={x.kode} className={`[&>td]:border-t [&>td]:border-[var(--ttdk-stroke-subtle)] ${filled ? '[&>td]:bg-[var(--ttdk-brand-subtle)]/50' : ''}`} data-filled={filled || undefined}>
+                  <td className={`sticky left-0 z-[1] px-2 py-1 tabular-nums text-[var(--ttdk-text-icon-disabled)] ${bg}`}>{x.urutan}</td>
                   <td className={`sticky left-10 z-[1] px-1 py-1 text-center ${bg}`}>
-                    <span className={`inline-flex min-w-[1.75rem] justify-center rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold ${filled ? 'bg-primary text-white' : 'bg-primary/10 text-primary'}`}>{x.kode_sms}</span>
+                    <span className={`inline-flex min-w-[1.75rem] justify-center rounded-[var(--ttdk-radius-xs)] px-1.5 py-0.5 font-mono text-[11px] font-bold ${filled ? 'bg-[var(--ttdk-brand-default)] text-[var(--ttdk-text-icon-stay-white)]' : 'bg-[var(--ttdk-brand-subtle)] text-[var(--ttdk-brand-strong)]'}`}>{x.kode_sms}</span>
                   </td>
-                  <td className={`sticky left-[6.5rem] z-[1] px-2 py-1 font-mono text-[11px] text-slate-500 ${bg}`}>{x.kode}</td>
-                  <td className={`sticky left-[11.5rem] z-[1] px-2 py-1 shadow-[1px_0_0_#f1f5f9] ${bg}`}>
-                    <div className={`font-medium ${filled ? 'text-slate-900' : 'text-slate-700'}`}>{x.nama}</div>
-                    {x.nama_asli && x.nama_asli !== x.nama && <div className="text-[10px] text-slate-400">di form lama: {x.nama_asli}</div>}
+                  <td className={`sticky left-[6.5rem] z-[1] px-2 py-1 font-mono text-[11px] text-[var(--ttdk-text-icon-secondary)] ${bg}`}>{x.kode}</td>
+                  <td className={`sticky left-[11.5rem] z-[1] border-r border-[var(--ttdk-stroke-subtle)] px-2 py-1 ${bg}`}>
+                    <div className={`font-medium ${filled ? 'text-[var(--ttdk-text-icon-primary)]' : 'text-[var(--ttdk-text-icon-primary)]'}`}>{x.nama}</div>
+                    {x.nama_asli && x.nama_asli !== x.nama && <div className="text-[10px] text-[var(--ttdk-text-icon-disabled)]">di form lama: {x.nama_asli}</div>}
                   </td>
                   {IBS_COLS.map((c) => <td key={c.key} className="px-1 py-1">{cell(x.kode, c.key, x.nama, c.label)}</td>)}
                 </tr>
               )
             })}
-            {!visible.length && <tr><td colSpan={4 + IBS_COLS.length} className="px-3 py-6 text-center text-slate-400">Tidak ada penyakit yang cocok.</td></tr>}
+            {!visible.length && <tr><td colSpan={4 + IBS_COLS.length} className="px-3 py-6 text-center text-[var(--ttdk-text-icon-disabled)]">Tidak ada penyakit yang cocok.</td></tr>}
           </tbody>
-          <tfoot className="sticky bottom-0 z-20 font-semibold text-slate-700"><tr className="[&>td]:border-t [&>td]:border-slate-200 [&>td]:bg-slate-100">
+          <tfoot className="sticky bottom-0 z-20 font-semibold text-[var(--ttdk-text-icon-primary)]"><tr className="[&>td]:border-t [&>td]:border-[var(--ttdk-stroke-divider)] [&>td]:bg-[var(--ttdk-bg-base-secondary)]">
             <td className="sticky left-0 z-10 px-2 py-2" colSpan={4}>Total {rows.length} penyakit (otomatis · tidak termasuk Total Kunjungan)</td>
             {IBS_COLS.map((c) => <td key={c.key} className="px-1 py-2 text-center tabular-nums">{tot[c.key]}</td>)}
           </tr></tfoot>
         </table>
       </div>
-      <div className="divide-y divide-slate-100 md:hidden">
+      <div className="divide-y divide-[var(--ttdk-stroke-subtle)] md:hidden">
         {visible.map((x) => (
           <div key={x.kode} className="px-3 py-2">
-            <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-slate-700">
-              <span className="inline-flex min-w-[1.75rem] justify-center rounded-md bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-bold text-primary">{x.kode_sms}</span>
-              <span className="min-w-0 flex-1">{x.nama}</span><span className="font-mono text-[10px] font-normal text-slate-400">{x.kode}</span>
+            <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-[var(--ttdk-text-icon-primary)]">
+              <span className="inline-flex min-w-[1.75rem] justify-center rounded-[var(--ttdk-radius-xs)] bg-[var(--ttdk-brand-subtle)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--ttdk-brand-strong)]">{x.kode_sms}</span>
+              <span className="min-w-0 flex-1">{x.nama}</span><span className="font-mono text-[10px] font-normal text-[var(--ttdk-text-icon-disabled)]">{x.kode}</span>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              {IBS_COLS.map((c) => <label key={c.key} className="text-[10px] font-semibold text-slate-500">{c.short}{cell(x.kode, c.key, x.nama, c.label, true)}</label>)}
+              {IBS_COLS.map((c) => <label key={c.key} className="text-[10px] font-semibold text-[var(--ttdk-text-icon-secondary)]">{c.short}{cell(x.kode, c.key, x.nama, c.label, true)}</label>)}
             </div>
           </div>
         ))}
-        <div className="grid grid-cols-3 gap-2 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+        <div className="grid grid-cols-3 gap-2 bg-[var(--ttdk-bg-base-secondary)] px-3 py-2 text-xs font-semibold text-[var(--ttdk-text-icon-primary)]">
           {IBS_COLS.map((c) => <span key={c.key}>Total {c.short}: {tot[c.key]}</span>)}
         </div>
       </div>
@@ -762,40 +770,40 @@ function LampiranBox({ ctx }: { ctx: FieldCtx }) {
     <div>
       {!ro && (
         <div onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files) }}
-          className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors ${drag ? 'border-primary bg-primary/5' : 'border-slate-200 bg-slate-50/50'}`}>
-          <FileUp size={22} className="text-primary" />
-          <p className="text-sm text-slate-600">Tarik file ke sini atau <button type="button" className="font-semibold text-primary hover:underline" onClick={() => input.current?.click()}>pilih file</button></p>
-          <p className="text-[11px] text-slate-400">PDF, gambar (JPG/PNG/WEBP), CSV, Word, Excel · maks {fmtSize(max)} per file · judul & urutan file dapat diatur setelah unggah</p>
+          className={`flex flex-col items-center justify-center gap-1.5 rounded-[var(--ttdk-radius-md)] border-2 border-dashed px-4 py-6 text-center transition-colors ${drag ? 'border-[var(--ttdk-brand-default)] bg-[var(--ttdk-brand-subtle)]/50' : 'border-[var(--ttdk-stroke-divider)] bg-[var(--ttdk-bg-base-secondary)]'}`}>
+          <FileUp size={22} className="text-[var(--ttdk-brand-strong)]" />
+          <p className="text-sm text-[var(--ttdk-text-icon-secondary)]">Tarik file ke sini atau <button type="button" className="font-semibold text-[var(--ttdk-brand-strong)] hover:underline" onClick={() => input.current?.click()}>pilih file</button></p>
+          <p className="text-[11px] text-[var(--ttdk-text-icon-disabled)]">PDF, gambar (JPG/PNG/WEBP), CSV, Word, Excel · maks {fmtSize(max)} per file · judul &amp; urutan file dapat diatur setelah unggah</p>
           <input ref={input} type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.csv,.doc,.docx,.xls,.xlsx" onChange={(e) => { add(e.target.files); e.target.value = '' }} />
         </div>
       )}
       <ul className="mt-3 space-y-2">
         {queue.map((x) => (
-          <li key={`q-${x.name}`} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${x.err ? 'border-red-200 bg-red-50 text-red-700' : 'border-slate-200'}`}>
-            {x.err ? <Info size={13} /> : <Loader2 size={13} className="animate-spin text-primary" />}
+          <li key={`q-${x.name}`} className={`flex items-center gap-2 rounded-[var(--ttdk-radius-sm)] border px-3 py-2 text-xs ${x.err ? 'border-[var(--ttdk-color-red-200)] bg-[var(--ttdk-color-red-100)] text-[var(--ttdk-text-icon-status-error-strong)]' : 'border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] text-[var(--ttdk-text-icon-primary)]'}`}>
+            {x.err ? <Info size={13} /> : <Loader2 size={13} className="animate-spin text-[var(--ttdk-brand-strong)]" />}
             <span className="min-w-0 flex-1 truncate">{x.name}</span>
             {x.err ? <><span>{x.err}</span><button type="button" className="font-semibold underline" onClick={() => setQueue((q) => q.filter((y) => y !== x))}>Tutup</button></>
-              : <span className="w-24"><span className="block h-1.5 overflow-hidden rounded-full bg-slate-100"><span className="block h-full bg-primary transition-all" style={{ width: `${x.pct}%` }} /></span></span>}
+              : <span className="w-24"><span className="block h-1.5 overflow-hidden rounded-full bg-[var(--ttdk-color-neutral-100)]"><span className="block h-full bg-[var(--ttdk-brand-default)] transition-all" style={{ width: `${x.pct}%` }} /></span></span>}
           </li>
         ))}
         {ctx.lampiran.map((l, idx) => {
           const curTitle = editingTitles[l.id] ?? (l.judul || l.nama_file.replace(/\.[^.]+$/, ''))
           return (
-            <li key={l.id} className="flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs">
+            <li key={l.id} className="flex flex-wrap items-center gap-2.5 rounded-[var(--ttdk-radius-md)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] px-3 py-2.5 text-xs">
               <div className="flex items-center gap-1">
-                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 font-sans text-[10px] font-bold tabular-nums text-slate-600">{idx + 1}</span>
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--ttdk-bg-base-secondary)] font-sans text-[10px] font-bold tabular-nums text-[var(--ttdk-text-icon-secondary)]">{idx + 1}</span>
                 {!ro && ctx.lampiran.length > 1 && (
                   <div className="flex flex-col">
-                    <button type="button" disabled={idx === 0} onClick={() => moveItem(idx, 'up')} className="text-slate-400 hover:text-primary disabled:opacity-30" title="Naikkan urutan" aria-label="Naikkan urutan">
+                    <button type="button" disabled={idx === 0} onClick={() => moveItem(idx, 'up')} className="text-[var(--ttdk-text-icon-disabled)] hover:text-[var(--ttdk-brand-strong)] disabled:opacity-30" title="Naikkan urutan" aria-label="Naikkan urutan">
                       <ArrowUp size={11} />
                     </button>
-                    <button type="button" disabled={idx === ctx.lampiran.length - 1} onClick={() => moveItem(idx, 'down')} className="text-slate-400 hover:text-primary disabled:opacity-30" title="Turunkan urutan" aria-label="Turunkan urutan">
+                    <button type="button" disabled={idx === ctx.lampiran.length - 1} onClick={() => moveItem(idx, 'down')} className="text-[var(--ttdk-text-icon-disabled)] hover:text-[var(--ttdk-brand-strong)] disabled:opacity-30" title="Turunkan urutan" aria-label="Turunkan urutan">
                       <ArrowDown size={11} />
                     </button>
                   </div>
                 )}
               </div>
-              <Paperclip size={14} className="shrink-0 text-primary" />
+              <Paperclip size={14} className="shrink-0 text-[var(--ttdk-brand-strong)]" />
               <div className="min-w-[180px] flex-1 space-y-1">
                 {ro ? (
                   <p className="font-semibold text-[var(--ttdk-text-icon-primary)]">{l.judul || l.nama_file}</p>
@@ -812,7 +820,7 @@ function LampiranBox({ ctx }: { ctx: FieldCtx }) {
                     onKeyDown={(e: any) => { if (e.key === 'Enter') { e.currentTarget.blur() } }}
                   />
                 )}
-                <div className="flex items-center gap-2 text-[10.5px] text-slate-400">
+                <div className="flex items-center gap-2 text-[10.5px] text-[var(--ttdk-text-icon-disabled)]">
                   <span className="truncate">{l.nama_file}</span>
                   <span>·</span>
                   <span className="shrink-0">{fmtSize(l.ukuran)}</span>
@@ -820,20 +828,22 @@ function LampiranBox({ ctx }: { ctx: FieldCtx }) {
               </div>
               <div className="flex items-center gap-1.5">
                 {ctx.recordId && (
-                  <a href={lampiranUrl(ctx.jenis, ctx.recordId, l.id)} target="_blank" rel="noreferrer" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-primary hover:bg-primary/5" title="Unduh">
-                    <Download size={13} />
+                  <a href={lampiranUrl(ctx.jenis, ctx.recordId, l.id)} target="_blank" rel="noreferrer" title="Unduh">
+                    <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" rounded="md" iconOnly aria-label={`Unduh ${l.nama_file}`}>
+                      <Download size={13} />
+                    </TtdkButton>
                   </a>
                 )}
                 {!ro && (
-                  <button type="button" onClick={() => del(l)} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600" title="Hapus">
+                  <TtdkButton type="button" variant="danger" appearance="soft" size="sm" rounded="md" iconOnly onClick={() => del(l)} title="Hapus" aria-label={`Hapus ${l.nama_file}`}>
                     <Trash2 size={13} />
-                  </button>
+                  </TtdkButton>
                 )}
               </div>
             </li>
           )
         })}
-        {!ctx.lampiran.length && !queue.length && ro && <li className="text-xs text-slate-400">Tidak ada lampiran.</li>}
+        {!ctx.lampiran.length && !queue.length && ro && <li className="text-xs text-[var(--ttdk-text-icon-disabled)]">Tidak ada lampiran.</li>}
       </ul>
     </div>
   )

@@ -553,3 +553,19 @@
 .ssds-mono {
   font-family: var(--ttdk-font-mono);
 }
+
+.pe-flash {
+  animation: peFlash 1.4s ease-out;
+}
+@keyframes peFlash {
+  0%, 40% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--ttdk-color-yellow-500) 40%, transparent);
+    border-radius: var(--ttdk-radius-md);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+[data-field] {
+  scroll-margin-top: 100px;
+}

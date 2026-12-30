@@ -446,9 +446,9 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
         <div className="flex flex-wrap items-center justify-start gap-2 text-xs lg:col-span-4 lg:justify-end shrink-0">
           <span className="w-full text-left text-[var(--ttdk-text-icon-secondary)] lg:text-right" aria-live="polite">
             {saveState === 'saving' && <span className="inline-flex items-center gap-1"><Loader2 className="h-3.5 w-3.5 animate-spin" />Menyimpan…</span>}
-            {saveState === 'saved' && <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />Tersimpan {rec?.updated_at?.slice(11, 16) || ''}</span>}
+            {saveState === 'saved' && <span className="inline-flex items-center gap-1 text-[var(--ttdk-color-green-600)]"><CheckCircle2 className="h-3.5 w-3.5" />Tersimpan {rec?.updated_at?.slice(11, 16) || ''}</span>}
             {saveState === 'dirty' && 'Belum tersimpan…'}
-            {saveState === 'error' && <span className="text-rose-600">Gagal menyimpan (tersimpan sementara di perangkat)</span>}
+            {saveState === 'error' && <span className="text-[var(--ttdk-text-icon-status-error-strong)]">Gagal menyimpan (tersimpan sementara di perangkat)</span>}
             {saveState === 'idle' && !editable && 'Hanya baca'}
           </span>
           <Link href={def.listHref}>
@@ -501,13 +501,21 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
       </header>
 
       {localDraft && editable && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900">
-          <span className="inline-flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Ada isian yang belum sempat tersimpan ke server ({localDraft.at}).</span>
-          <span className="flex gap-2">
-            <TtdkButton type="button" variant="info" appearance="solid" size="sm" onClick={() => { commit({ ...localDraft.data }); setLocalDraft(null) }}>Pulihkan</TtdkButton>
-            <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" onClick={() => { clearLocal(); setLocalDraft(null) }}>Abaikan</TtdkButton>
-          </span>
-        </div>
+        <TtdkAlert
+          variant="info"
+          appearance="soft"
+          rounded="md"
+          title={`Ada isian yang belum sempat tersimpan ke server (${localDraft.at})`}
+        >
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <TtdkButton type="button" variant="info" appearance="solid" size="sm" onClick={() => { commit({ ...localDraft.data }); setLocalDraft(null) }} iconLeft={<RotateCcw className="h-3.5 w-3.5" />}>
+              Pulihkan
+            </TtdkButton>
+            <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" onClick={() => { clearLocal(); setLocalDraft(null) }}>
+              Abaikan
+            </TtdkButton>
+          </div>
+        </TtdkAlert>
       )}
       {rec && rec.status !== 'draf' && (
         <TtdkAlert
@@ -534,19 +542,12 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
         />
       )}
 
-      <style>{`
-        @keyframes peShine { 0% { background-position: 0% 50% } 100% { background-position: 200% 50% } }
-        .pe-bar { background: linear-gradient(90deg, var(--color-primary-500, #16B3AC) 0%, var(--color-brand-600, #128F8A) 35%, var(--color-info-500, #3899FE) 70%, var(--color-primary-500, #16B3AC) 100%); background-size: 200% 100%; animation: peShine 6s linear infinite; }
-        @media (prefers-reduced-motion: reduce) { .pe-bar { animation: none } }
-        .pe-flash { animation: peFlash 1.4s ease-out } @keyframes peFlash { 0%,40% { box-shadow: 0 0 0 4px rgba(245,158,11,.35); border-radius: 12px } 100% { box-shadow: 0 0 0 0 rgba(245,158,11,0) } }
-        [data-field] { scroll-margin-top: 100px }
-      `}</style>
       <div id="lap-form-top" className="scroll-mt-4" />
       <Stepper def={def} stats={stats} tot={tot} stepIdx={stepIdx} goto={goto} errorsCount={errors.length} jumpNext={jumpNext} editable={editable} />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-5 xl:col-span-9">
-          {step.desc && <p className="text-xs text-slate-500">{step.desc}</p>}
+          {step.desc && <p className="text-xs text-[var(--ttdk-text-icon-secondary)]">{step.desc}</p>}
           {jenis === 'ibs' && (step.id === 's2' || step.id === 's1') && weekPanel}
           {jenis === 'ibs' && step.id === 's3' && indInfo}
           {step.review ? (
@@ -696,7 +697,7 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
 
 /** PR 033: exported — also used by the Pengawasan Gizi MBG wizard & Keracunan Pangan MBG
  *  PR 066: Redesign compact, non-sticky (tetap di atas kanvas tanpa mengambang saat scroll),
- *  serta bar progres menggunakan palet resmi SATUSEHAT Design System (#16B3AC / #3899FE)
+ *  serta bar progres solid menggunakan token resmi SATUSEHAT Design System (--ttdk-*)
  */
 export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext, editable }: {
   def: Pick<FormDef, 'steps'>; stats: ReturnType<typeof stepStats>; tot: ReturnType<typeof overall>; stepIdx: number; goto: (i: number) => void
@@ -981,8 +982,8 @@ function Review({ def, data, ctx, stats, errors, warnings, goto, focusIssue, ext
                 if (!val && !missing) return null
                 return (
                   <div key={f.key} className={f.type === 'richtext' || f.type === 'textarea' || f.type === 'agegrid' ? 'sm:col-span-2' : ''}>
-                    <dt className="text-[11px] font-semibold text-slate-400">{f.label}</dt>
-                    <dd className={`whitespace-pre-line ${missing ? 'font-semibold text-red-600' : 'text-slate-800'}`}>{val || 'Belum diisi'}</dd>
+                    <dt className="text-[11px] font-semibold text-[var(--ttdk-text-icon-disabled)]">{f.label}</dt>
+                    <dd className={`whitespace-pre-line ${missing ? 'font-semibold text-[var(--ttdk-text-icon-status-error-strong)]' : 'text-[var(--ttdk-text-icon-primary)]'}`}>{val || 'Belum diisi'}</dd>
                   </div>
                 )
               })}
@@ -994,11 +995,11 @@ function Review({ def, data, ctx, stats, errors, warnings, goto, focusIssue, ext
                 <div className="mt-3 overflow-x-auto">
                   {filled.length ? (
                     <table className="w-full text-xs">
-                      <thead className="text-slate-400"><tr><th className="py-1 text-left font-semibold">Penyakit</th>{IBS_COLS.map((c) => <th key={c.key} className="w-20 text-center font-semibold">{c.short}</th>)}</tr></thead>
-                      <tbody>{filled.map((x) => <tr key={x.kode} className="border-t border-slate-100"><td className="py-1"><span className="mr-1.5 font-mono text-[10px] font-bold text-primary">{x.kode_sms}</span>{x.nama}</td>{IBS_COLS.map((c) => <td key={c.key} className="text-center tabular-nums">{r[x.kode]?.[c.key] ?? 0}</td>)}</tr>)}</tbody>
-                      <tfoot><tr className="border-t border-slate-200 font-semibold"><td className="py-1">Total</td>{IBS_COLS.map((c) => <td key={c.key} className="text-center tabular-nums">{t[c.key]}</td>)}</tr></tfoot>
+                      <thead className="text-[var(--ttdk-text-icon-secondary)]"><tr><th className="py-1 text-left font-semibold">Penyakit</th>{IBS_COLS.map((c) => <th key={c.key} className="w-20 text-center font-semibold">{c.short}</th>)}</tr></thead>
+                      <tbody>{filled.map((x) => <tr key={x.kode} className="border-t border-[var(--ttdk-stroke-subtle)]"><td className="py-1 text-[var(--ttdk-text-icon-primary)]"><span className="mr-1.5 font-mono text-[10px] font-bold text-[var(--ttdk-brand-strong)]">{x.kode_sms}</span>{x.nama}</td>{IBS_COLS.map((c) => <td key={c.key} className="text-center tabular-nums text-[var(--ttdk-text-icon-primary)]">{r[x.kode]?.[c.key] ?? 0}</td>)}</tr>)}</tbody>
+                      <tfoot><tr className="border-t border-[var(--ttdk-stroke-divider)] font-semibold text-[var(--ttdk-text-icon-primary)]"><td className="py-1">Total</td>{IBS_COLS.map((c) => <td key={c.key} className="text-center tabular-nums">{t[c.key]}</td>)}</tr></tfoot>
                     </table>
-                  ) : <p className="flex items-center gap-1 text-xs text-slate-500"><Info className="h-3.5 w-3.5" /> Semua penyakit 0 kasus (laporan nihil).</p>}
+                  ) : <p className="flex items-center gap-1 text-xs text-[var(--ttdk-text-icon-secondary)]"><Info className="h-3.5 w-3.5" /> Semua penyakit 0 kasus (laporan nihil).</p>}
                 </div>
               )
             })()}

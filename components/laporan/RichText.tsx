@@ -80,7 +80,7 @@ export default function RichText({
     <div
       className={`overflow-hidden rounded-[var(--ttdk-radius-sm)] border bg-[var(--ttdk-bg-card)] transition ${
         invalid
-          ? 'border-[var(--ttdk-color-red-500,#ea4335)] ring-1 ring-[var(--ttdk-color-red-200,#fad2cf)]'
+          ? 'border-[var(--ttdk-color-red-500)] ring-1 ring-[var(--ttdk-color-red-200)]'
           : 'border-[var(--ttdk-stroke-subtle)] focus-within:border-[var(--ttdk-brand-strong)] focus-within:ring-2 focus-within:ring-[var(--ttdk-brand-100)]'
       } ${disabled ? 'bg-[var(--ttdk-bg-secondary-disabled)]' : ''}`}
     >

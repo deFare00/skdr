@@ -796,7 +796,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   {
                     label: 'Sinkronkan ke Data Agregat',
                     value: 'sync',
-                    icon: <Database className="h-3.5 w-3.5 text-[var(--ttdk-color-brand-blue-600,#1e81e8)]" />,
+                    icon: <Database className="h-3.5 w-3.5 text-[var(--ttdk-color-brand-blue-500)]" />,
                     onClick: () => setSyncOpen(true),
                   },
                   {
@@ -1208,7 +1208,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                         <TtdkTableCell>
                           <div className="font-semibold text-[var(--ttdk-text-icon-primary)]">{r.unit || '—'}</div>
                           {r.jenis_unit && (
-                            <span className="block text-[10.5px] font-medium text-[var(--ttdk-brand-700,#0d6b67)]">
+                            <span className="block text-[10.5px] font-medium text-[var(--ttdk-brand-strong)]">
                               {r.jenis_unit}
                             </span>
                           )}
@@ -1229,7 +1229,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                         <TtdkTableCell>
                           <div className="font-semibold text-[var(--ttdk-text-icon-primary)]">{r.penyakit || '—'}</div>
                           {r.penyakit_terverifikasi && r.penyakit_terverifikasi !== r.penyakit && (
-                            <span className="block text-[10.5px] text-[var(--ttdk-color-brand-blue-600,#1e81e8)]">
+                            <span className="block text-[10.5px] text-[var(--ttdk-color-brand-blue-500)]">
                               Verif: {r.penyakit_terverifikasi}
                             </span>
                           )}
@@ -1341,7 +1341,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                         <TtdkTableCell>
                           <div className="font-semibold text-[var(--ttdk-text-icon-primary)]">{r.unit || '—'}</div>
                           {r.jenis_unit && (
-                            <span className="block text-[10.5px] font-medium text-[var(--ttdk-brand-700,#0d6b67)]">
+                            <span className="block text-[10.5px] font-medium text-[var(--ttdk-brand-strong)]">
                               {r.jenis_unit}
                             </span>
                           )}
@@ -1381,7 +1381,7 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                         <TtdkTableCell>
                           <div className="font-semibold text-[var(--ttdk-text-icon-primary)]">{r.unit || '—'}</div>
                           {(r.jenis_unit || r.kelompok) && (
-                            <span className="block text-[10.5px] font-medium text-[var(--ttdk-brand-700,#0d6b67)]">
+                            <span className="block text-[10.5px] font-medium text-[var(--ttdk-brand-strong)]">
                               {[r.jenis_unit, r.kelompok].filter(Boolean).join(' · ')}
                             </span>
                           )}
