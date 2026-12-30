@@ -2,8 +2,7 @@
 // PR 030: field renderers for the EBS/IBS wizards. Every choice field uses <SearchSelect>.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, BookOpen, CalendarDays, Download, FileUp, Info, Loader2, Minus, Paperclip, Plus, Search, Sparkles, Trash2, Wand2 } from 'lucide-react'
-import { TtdkButton, TtdkCheckbox, ttdkToast } from '@/components/ui/Satusehat'
-import { inputCls } from '@/components/master/MasterUi'
+import { TtdkBadge, TtdkButton, TtdkCheckbox, TtdkChip, TtdkInput, TtdkTextarea, ttdkToast } from '@/components/ui/Satusehat'
 import SearchSelect, { type SelectOption } from '@/components/ui/SearchSelect'
 import { addDays, epiLabel, isReq, toNum, weeksOf, type Data, type FieldDef, type Jenis, type Refs } from '@/lib/laporan/engine'
 import { SEXES, USIA_BANDS, usiaTotals } from '@/lib/laporan/ebs'
@@ -35,7 +34,6 @@ export interface FieldCtx {
   reported: { id: number; no: string; status: string; minggu: number }[]
 }
 
-const numCls = `${inputCls} tabular-nums`
 const yaTidak: SelectOption[] = [{ value: 'Ya', label: 'Ya' }, { value: 'Tidak', label: 'Tidak' }]
 const fmtSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
@@ -67,17 +65,36 @@ export function FieldView({ f, ctx }: { f: FieldDef; ctx: FieldCtx }) {
   const id = `lf-${f.key}`
   const wide = f.wide || ['agegrid', 'ibsgrid', 'lampiran', 'richtext', 'textarea', 'domsama', 'check'].includes(f.type)
   return (
-    <div data-field={f.key} className={`${wide ? 'sm:col-span-2' : ''} ${f.child ? 'border-l-2 border-primary/15 pl-3' : ''} min-w-0 rounded-lg transition-colors`}>
+    <div
+      data-field={f.key}
+      data-error={invalid ? 'true' : undefined}
+      className={`ttdk-form-item ${wide ? 'sm:col-span-2' : ''} ${f.child ? 'border-l-2 border-[var(--ttdk-brand-200)] pl-3' : ''} min-w-0 transition-colors`}
+    >
       {f.type !== 'check' && f.type !== 'domsama' && (
-        <label htmlFor={id} className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-600">
-          <span>{f.label}{req && <span className="ml-0.5 text-red-500">*</span>}</span>
-          {ctx.auto[f.key] && <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-50 px-1.5 py-px text-[10px] font-semibold text-sky-700" title={ctx.auto[f.key]}><Sparkles size={9} /> Otomatis</span>}
+        <label htmlFor={id} className="ttdk-form-label flex-wrap">
+          <span>{f.label}</span>
+          {req ? (
+            <span className="ttdk-form-required" aria-hidden="true">*</span>
+          ) : f.type !== 'info' ? (
+            <span className="ttdk-form-optional">(Opsional)</span>
+          ) : null}
+          {ctx.auto[f.key] && (
+            <TtdkBadge variant="info" appearance="soft" size="sm" rounded="full">
+              <span className="inline-flex items-center gap-1" title={ctx.auto[f.key]}>
+                <Sparkles size={10} /> Otomatis
+              </span>
+            </TtdkBadge>
+          )}
         </label>
       )}
       <Control f={f} ctx={ctx} id={id} invalid={invalid} />
-      {f.hint && !invalid && <p className="mt-1 text-[11px] leading-snug text-slate-400">{f.hint}</p>}
-      {errs.map((m, i) => <p key={`e${i}`} className="mt-1 text-[11px] font-medium text-red-600" role="alert">{m}</p>)}
-      {warns.map((m, i) => <p key={`w${i}`} className="mt-1 text-[11px] font-medium text-amber-700">⚠ {m}</p>)}
+      {f.hint && !invalid && <p className="ttdk-form-helper-text">{f.hint}</p>}
+      {errs.map((m, i) => <p key={`e${i}`} className="ttdk-form-error-msg" role="alert">{m}</p>)}
+      {warns.map((m, i) => (
+        <p key={`w${i}`} className="ttdk-form-helper-text font-medium text-[var(--ttdk-text-icon-status-warning-strong)]">
+          ⚠ {m}
+        </p>
+      ))}
     </div>
   )
 }
@@ -87,33 +104,73 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
   const [sopOpen, setSopOpen] = useState(false)
   const v = data[f.key]
   const blur = () => ctx.touch(f.key)
-  const bad = invalid ? 'border-red-300 ring-1 ring-red-200' : ''
   switch (f.type) {
     case 'info': {
       const t = f.info ? f.info(data, { no: ctx.no }) : String(v ?? '')
-      return <div id={id} className="flex min-h-[38px] items-center rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">{t}</div>
+      return (
+        <div
+          id={id}
+          className="flex min-h-[36px] items-center rounded-[var(--ttdk-radius-input-lg)] border border-dashed border-[var(--ttdk-stroke-divider)] bg-[var(--ttdk-bg-secondary-disabled)] px-3 py-1.5 text-xs text-[var(--ttdk-text-icon-secondary)]"
+        >
+          {t}
+        </div>
+      )
     }
     case 'text': case 'tel':
-      return <input id={id} type={f.type === 'tel' ? 'tel' : 'text'} inputMode={f.type === 'tel' ? 'tel' : undefined} className={`${inputCls} ${bad}`} value={v ?? ''} disabled={ro}
-        placeholder={f.placeholder} maxLength={f.maxLen} onChange={(e) => ctx.set(f, e.target.value)} onBlur={blur} />
+      return (
+        <TtdkInput
+          id={id}
+          type={f.type === 'tel' ? 'tel' : 'text'}
+          size="sm"
+          rounded="lg"
+          block
+          error={invalid}
+          value={v ?? ''}
+          disabled={ro}
+          placeholder={f.placeholder}
+          maxLength={f.maxLen}
+          onChange={(e: any) => ctx.set(f, e.target.value)}
+          onBlur={blur}
+        />
+      )
     case 'textarea':
       return (
-        <div>
-          <textarea id={id} rows={3} className={`${inputCls} ${bad} min-h-[84px]`} value={v ?? ''} disabled={ro} placeholder={f.placeholder} maxLength={f.maxLen}
-            onChange={(e) => ctx.set(f, e.target.value)} onBlur={blur} />
-          {f.maxLen && <p className="mt-0.5 text-right text-[10px] text-slate-400">{String(v ?? '').length}/{f.maxLen}</p>}
-        </div>
+        <TtdkTextarea
+          id={id}
+          rows={3}
+          size="sm"
+          rounded="md"
+          block
+          error={invalid}
+          value={v ?? ''}
+          disabled={ro}
+          placeholder={f.placeholder}
+          maxLength={f.maxLen}
+          showCount={Boolean(f.maxLen)}
+          onChange={(e: any) => ctx.set(f, e.target.value)}
+          onBlur={blur}
+        />
       )
     case 'richtext':
       return <RichText id={id} value={v ?? ''} disabled={ro} placeholder={f.placeholder} invalid={invalid} onChange={(html) => ctx.set(f, html)} onBlur={blur} />
     case 'decimal': {
       const lock = f.locked?.(data) || null
       return (
-        <div className="flex items-stretch">
-          <input id={id} type="text" inputMode="decimal" className={`${numCls} ${bad} ${f.unit ? 'rounded-r-none' : ''} ${lock ? 'bg-slate-50 font-semibold text-primary' : ''}`} value={v ?? ''}
-            disabled={ro || !!lock} title={lock || undefined} placeholder={f.placeholder || '—'} onChange={(e) => ctx.set(f, parseDec(e.target.value))} onBlur={blur} />
-          {f.unit && <span className="inline-flex items-center rounded-r-lg border border-l-0 border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-500">{f.unit}</span>}
-        </div>
+        <TtdkInput
+          id={id}
+          type="text"
+          size="sm"
+          rounded="lg"
+          block
+          error={invalid}
+          value={v ?? ''}
+          disabled={ro || !!lock}
+          placeholder={f.placeholder || '—'}
+          addonRight={f.unit}
+          inputClass="tabular-nums"
+          onChange={(e: any) => ctx.set(f, parseDec(e.target.value))}
+          onBlur={blur}
+        />
       )
     }
     case 'umur':
@@ -123,11 +180,23 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
             const pv = data[p.key]
             const pe = ctx.show(f.key) && (ctx.errs[p.key] || []).length > 0
             return (
-              <div key={p.key} data-field={p.key} className="flex items-stretch">
-                <input id={p.key === 'umur_tahun' ? id : `lf-${p.key}`} type="text" inputMode="numeric" aria-label={p.label} disabled={ro} value={pv ?? ''} placeholder="—"
-                  onChange={(e) => ctx.set({ ...f, key: p.key, type: 'number' }, parseNum(e.target.value))} onBlur={blur} onFocus={(e) => e.target.select()}
-                  className={`${numCls} min-w-0 rounded-r-none text-center ${pe ? 'border-red-300 ring-1 ring-red-200' : ''}`} />
-                <span className="inline-flex items-center rounded-r-lg border border-l-0 border-slate-200 bg-slate-50 px-2 text-xs text-slate-500">{p.key === 'umur_tahun' ? 'tahun' : p.key === 'umur_bulan' ? 'bulan' : 'hari'}</span>
+              <div key={p.key} data-field={p.key}>
+                <TtdkInput
+                  id={p.key === 'umur_tahun' ? id : `lf-${p.key}`}
+                  type="text"
+                  size="sm"
+                  rounded="lg"
+                  block
+                  error={pe}
+                  disabled={ro}
+                  value={pv ?? ''}
+                  placeholder="—"
+                  addonRight={p.key === 'umur_tahun' ? 'thn' : p.key === 'umur_bulan' ? 'bln' : 'hr'}
+                  inputClass="text-center tabular-nums"
+                  onChange={(e: any) => ctx.set({ ...f, key: p.key, type: 'number' }, parseNum(e.target.value))}
+                  onBlur={blur}
+                  onFocus={(e: any) => e.target?.select?.()}
+                />
               </div>
             )
           })}
@@ -137,11 +206,34 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
       const n = toNum(v)
       const step = (d: number) => ctx.set(f, Math.max(0, (n && !Number.isNaN(n) ? n : 0) + d))
       return (
-        <div className="flex items-stretch gap-1">
-          {f.stepper && !ro && <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" iconOnly aria-label={`Kurangi ${f.label}`} onClick={() => step(-1)}><Minus size={14} /></TtdkButton>}
-          <input id={id} type="text" inputMode="numeric" pattern="[0-9]*" className={`${numCls} ${bad} ${f.stepper ? 'max-w-[140px] text-center' : ''}`} value={v ?? ''} disabled={ro}
-            placeholder={f.placeholder || '0'} onChange={(e) => ctx.set(f, parseNum(e.target.value))} onBlur={blur} onFocus={(e) => e.target.select()} />
-          {f.stepper && !ro && <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" iconOnly aria-label={`Tambah ${f.label}`} onClick={() => step(1)}><Plus size={14} /></TtdkButton>}
+        <div className="flex items-center gap-1.5">
+          {f.stepper && !ro && (
+            <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" rounded="md" iconOnly aria-label={`Kurangi ${f.label}`} onClick={() => step(-1)}>
+              <Minus size={14} />
+            </TtdkButton>
+          )}
+          <div className={f.stepper ? 'w-32' : 'w-full'}>
+            <TtdkInput
+              id={id}
+              type="text"
+              size="sm"
+              rounded="lg"
+              block
+              error={invalid}
+              value={v ?? ''}
+              disabled={ro}
+              placeholder={f.placeholder || '0'}
+              inputClass={f.stepper ? 'text-center tabular-nums' : 'tabular-nums'}
+              onChange={(e: any) => ctx.set(f, parseNum(e.target.value))}
+              onBlur={blur}
+              onFocus={(e: any) => e.target?.select?.()}
+            />
+          </div>
+          {f.stepper && !ro && (
+            <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" rounded="md" iconOnly aria-label={`Tambah ${f.label}`} onClick={() => step(1)}>
+              <Plus size={14} />
+            </TtdkButton>
+          )}
         </div>
       )
     }
@@ -150,14 +242,42 @@ function Control({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: stri
       const max = data.tgl_laporan && data.tgl_laporan < today ? data.tgl_laporan : today
       const epi = f.epi && v ? epiLabel(v) : null
       return (
-        <div>
-          <input id={id} type="date" className={`${inputCls} ${bad}`} value={v ?? ''} max={max} disabled={ro} onChange={(e) => ctx.set(f, e.target.value || null)} onBlur={blur} />
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            {f.shortcuts && !ro && [['Hari ini', 0], ['Kemarin', -1], ['2 hari lalu', -2]].map(([l, d]) => (
-              <button key={l as string} type="button" onClick={() => ctx.set(f, addDays(max, d as number))} className="rounded-full border border-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-500 hover:border-primary/40 hover:text-primary">{l}</button>
-            ))}
-            {epi && <span className="inline-flex items-center gap-1 rounded-full bg-primary/[0.06] px-2 py-0.5 text-[10px] font-semibold text-primary"><CalendarDays size={10} /> {epi}</span>}
-          </div>
+        <div className="space-y-1.5">
+          <TtdkInput
+            id={id}
+            type="date"
+            size="sm"
+            rounded="lg"
+            block
+            error={invalid}
+            value={v ?? ''}
+            max={max}
+            disabled={ro}
+            onChange={(e: any) => ctx.set(f, e.target.value || null)}
+            onBlur={blur}
+          />
+          {(f.shortcuts || epi) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {f.shortcuts && !ro && [['Hari ini', 0], ['Kemarin', -1], ['2 hari lalu', -2]].map(([l, d]) => (
+                <TtdkChip
+                  key={l as string}
+                  size="sm"
+                  variant="neutral"
+                  appearance="outline"
+                  rounded="full"
+                  label={l as string}
+                  onClick={() => ctx.set(f, addDays(max, d as number))}
+                />
+              ))}
+              {epi && (
+                <TtdkBadge variant="primary" appearance="soft" size="sm" rounded="full">
+                  <span className="inline-flex items-center gap-1">
+                    <CalendarDays size={11} /> {epi}
+                  </span>
+                </TtdkBadge>
+              )}
+            </div>
+          )}
         </div>
       )
     }
@@ -336,11 +456,21 @@ function UnitControl({ f, ctx, id, invalid }: { f: FieldDef; ctx: FieldCtx; id: 
   if (showManual && !ctx.readOnly) {
     return (
       <div>
-        <input id={id} className={`${inputCls} ${invalid ? 'border-red-300' : ''}`} value={v ?? ''} placeholder="Ketik nama unit pelapor" maxLength={200}
-          onChange={(e) => ctx.set(f, e.target.value, { unit_kode: null })} onBlur={() => ctx.touch(f.key)} />
-        <p className="mt-1 text-[11px] text-slate-400">
+        <TtdkInput
+          id={id}
+          size="sm"
+          rounded="lg"
+          block
+          error={invalid}
+          value={v ?? ''}
+          placeholder="Ketik nama unit pelapor"
+          maxLength={200}
+          onChange={(e: any) => ctx.set(f, e.target.value, { unit_kode: null })}
+          onBlur={() => ctx.touch(f.key)}
+        />
+        <p className="ttdk-form-helper-text mt-1">
           {loaded && !opts.length ? 'Belum ada daftar unit untuk wilayah ini — ketik nama unit.' : 'Isian manual.'}
-          {opts.length > 0 && <button type="button" className="ml-1 font-semibold text-primary hover:underline" onClick={() => { setManual(false); ctx.set(f, null, { unit_kode: null }) }}>Pilih dari daftar</button>}
+          {opts.length > 0 && <button type="button" className="ml-1 font-semibold text-[var(--ttdk-brand-strong)] hover:underline" onClick={() => { setManual(false); ctx.set(f, null, { unit_kode: null }) }}>Pilih dari daftar</button>}
         </p>
       </div>
     )
@@ -459,8 +589,15 @@ function IbsGrid({ ctx }: { ctx: FieldCtx }) {
     <div className="rounded-xl border border-slate-200">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
         <div className="relative min-w-[200px] flex-1">
-          <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari penyakit / kode…" className={`${inputCls} py-1.5 pl-8 text-xs`} aria-label="Cari penyakit" />
+          <TtdkInput
+            size="sm"
+            rounded="lg"
+            block
+            iconLeft={<Search size={14} />}
+            value={q}
+            onChange={(e: any) => setQ(e.target.value)}
+            placeholder="Cari penyakit / kode…"
+          />
         </div>
         <TtdkCheckbox size="sm" checked={onlyFilled} onChange={(checked) => setOnlyFilled(checked)} label={`Hanya yang terisi (${filledCount})`} />
         <span className="text-[11px] text-slate-400">Enter / ↑ ↓ pindah baris · Tab pindah kolom · kosong = 0 · cari juga dengan Kode SMS (mis. "A")</span>
@@ -633,17 +770,18 @@ function LampiranBox({ ctx }: { ctx: FieldCtx }) {
               <Paperclip size={14} className="shrink-0 text-primary" />
               <div className="min-w-[180px] flex-1 space-y-1">
                 {ro ? (
-                  <p className="font-semibold text-slate-800">{l.judul || l.nama_file}</p>
+                  <p className="font-semibold text-[var(--ttdk-text-icon-primary)]">{l.judul || l.nama_file}</p>
                 ) : (
-                  <input
+                  <TtdkInput
                     type="text"
+                    size="sm"
+                    rounded="md"
+                    block
                     value={curTitle}
                     placeholder="Judul lampiran…"
-                    aria-label={`Judul lampiran ${l.nama_file}`}
-                    onChange={(e) => setEditingTitles((m) => ({ ...m, [l.id]: e.target.value }))}
+                    onChange={(e: any) => setEditingTitles((m) => ({ ...m, [l.id]: e.target.value }))}
                     onBlur={() => saveJudul(l, curTitle)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur() } }}
-                    className="h-7 w-full rounded-md border border-slate-200 bg-slate-50/60 px-2 text-xs font-semibold text-slate-800 outline-none focus:border-primary focus:bg-white"
+                    onKeyDown={(e: any) => { if (e.key === 'Enter') { e.currentTarget.blur() } }}
                   />
                 )}
                 <div className="flex items-center gap-2 text-[10.5px] text-slate-400">

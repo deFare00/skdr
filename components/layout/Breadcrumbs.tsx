@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import Breadcrumb, { type BreadcrumbItem } from '@ttdk-design-system/library-react/web/breadcrumb'
 import '@ttdk-design-system/library-react/web/breadcrumb/breadcrumb.css'
@@ -31,6 +31,17 @@ const SPECIAL_TITLES: Record<string, string> = {
 
 type Crumb = { label: string; route?: string; current?: boolean }
 
+export const BREADCRUMB_LABEL_EVENT = 'skdr:breadcrumb-label'
+
+export function setBreadcrumbLeafLabel(label: string | null) {
+  if (typeof window === 'undefined') return
+  ;(window as unknown as { __skdrBreadcrumbLeaf?: { path: string; label: string | null } }).__skdrBreadcrumbLeaf = {
+    path: window.location.pathname,
+    label,
+  }
+  window.dispatchEvent(new CustomEvent(BREADCRUMB_LABEL_EVENT, { detail: { path: window.location.pathname, label } }))
+}
+
 function pushUnique(list: Crumb[], next: Crumb) {
   const cleanLabel = next.label.trim()
   if (!cleanLabel) return
@@ -48,6 +59,26 @@ export default function Breadcrumbs({ inline = false }: { inline?: boolean }) {
   const groups = useNavGroups()
   const match = useNavMatch(groups)
   const area = routeArea(pathname)
+  const [dynamicLeaf, setDynamicLeaf] = useState<{ path: string; label: string } | null>(null)
+
+  useEffect(() => {
+    const readCurrent = () => {
+      const saved = (window as unknown as { __skdrBreadcrumbLeaf?: { path: string; label: string | null } }).__skdrBreadcrumbLeaf
+      if (saved?.label && saved.path === window.location.pathname) {
+        setDynamicLeaf({ path: saved.path, label: saved.label })
+      } else {
+        setDynamicLeaf(null)
+      }
+    }
+    readCurrent()
+    const onCustom = (e: Event) => {
+      const detail = (e as CustomEvent<{ path: string; label: string | null }>).detail
+      if (detail?.label) setDynamicLeaf({ path: detail.path, label: detail.label })
+      else setDynamicLeaf(null)
+    }
+    window.addEventListener(BREADCRUMB_LABEL_EVENT, onCustom)
+    return () => window.removeEventListener(BREADCRUMB_LABEL_EVENT, onCustom)
+  }, [pathname])
 
   const items = useMemo(() => {
     const out: Crumb[] = []
@@ -109,10 +140,21 @@ export default function Breadcrumbs({ inline = false }: { inline?: boolean }) {
 
       trailingSub.forEach((seg, idx) => {
         const isLast = idx === trailingSub.length - 1
+        const fullPath = `${PUBLIC_BASE_PATH}${pathname}`
+        const overrideLabel =
+          isLast &&
+          dynamicLeaf &&
+          (dynamicLeaf.path === fullPath ||
+            dynamicLeaf.path === pathname ||
+            (leafHref && dynamicLeaf.path.startsWith(`${PUBLIC_BASE_PATH}${leafHref}/`)))
+            ? dynamicLeaf.label
+            : null
         pushUnique(out, {
-          label: decodeURIComponent(seg)
-            .replace(/[-_]/g, ' ')
-            .replace(/\b\w/g, (c) => c.toUpperCase()),
+          label:
+            overrideLabel ||
+            decodeURIComponent(seg)
+              .replace(/[-_]/g, ' ')
+              .replace(/\b\w/g, (c) => c.toUpperCase()),
           current: isLast,
         })
       })
@@ -149,7 +191,7 @@ export default function Breadcrumbs({ inline = false }: { inline?: boolean }) {
     }
 
     return out
-  }, [area, match, pathname])
+  }, [area, dynamicLeaf, match, pathname])
 
   const breadcrumbItems: BreadcrumbItem[] = useMemo(
     () =>

@@ -38,6 +38,8 @@
 :root {
   --ttdk-font-sans: var(--font-manrope), "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-weight-black: 700;
+  --ttdk-bg-base-secondary: var(--ttdk-color-neutral-50);
+  --ttdk-brand-50: var(--ttdk-brand-100);
 
   /* Default Kemenkes / SATUSEHAT teal channels (can be refined via DB theme_palette) */
   --brand-50: 243 250 250;

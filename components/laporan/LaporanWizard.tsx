@@ -9,6 +9,7 @@ import {
   TtdkAlert,
   TtdkBadge,
   TtdkButton,
+  TtdkCard,
   ttdkToast,
 } from '@/components/ui/Satusehat'
 import { ApiError } from '@/lib/pe-api'
@@ -24,8 +25,9 @@ import { computeResponAwal } from '@/lib/laporan/local-store'
 import { FieldView, optionsFor, type FieldCtx } from './LaporanFields'
 import EbsSopModal from './EbsSopModal'
 import { ResponAwalBadges } from './ResponAwalBadges'
+import { setBreadcrumbLeafLabel } from '@/components/layout/Breadcrumbs'
 
-const card = 'rounded-xl border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] shadow-[0_1px_2px_rgba(20,19,19,0.04)]'
+const card = 'skdr-card'
 type BadgeVariant = 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral' | 'disabled'
 const lapStatusVariant = (st?: string): BadgeVariant => (st === 'dikirim' ? 'success' : st === 'draf' ? 'neutral' : 'info')
 const SERVER_KEYS = ['tgl_laporan', 'tgl_entri', 'tgl_formulir']
@@ -129,6 +131,12 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
     })()
     return () => { off = true }
   }, [jenis, id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sync breadcrumb leaf label with human-readable report number (e.g. No. EBS) instead of raw numeric DB ID
+  useEffect(() => {
+    setBreadcrumbLeafLabel(rec?.no_laporan || null)
+    return () => setBreadcrumbLeafLabel(null)
+  }, [rec?.no_laporan])
 
   // labels for the current wilayah values (SearchSelect needs the options to show the picked label)
   useEffect(() => {
@@ -361,34 +369,66 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
   const dupCount = (dup?.lokal.length || 0) + (dup?.ebs.length || 0)
 
   const dupPanel = dup && dupCount > 0 && (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800" data-testid="lap-duplikat">
-      <div className="mb-1.5 flex items-center gap-2 font-bold uppercase tracking-wider text-amber-700"><Copy className="h-4 w-4" /> Kemungkinan laporan ganda ({dupCount})</div>
-      <p className="mb-2">Sudah ada laporan <b>{data.penyakit_rumor}</b> di kab/kota yang sama dalam ±7 hari dari tanggal rumor. Periksa dulu sebelum mengirim.</p>
-      <ul className="space-y-1">
-        {dup.lokal.map((x) => <li key={`l${x.id}`}>• <Link className="font-semibold underline" href={`${def.listHref}/${x.id}?mode=lihat`} target="_blank">{x.no}</Link> · {STATUS_LABEL[x.status] || x.status} · {x.tgl || '-'} · {x.unit || '-'} · {x.kasus ?? '-'} kasus</li>)}
-        {dup.ebs.map((x, i) => <li key={`e${i}`}>• {x.no || 'EBS Kemkes'} (data tersinkron) · {x.tgl || '-'} · {x.unit || '-'} · {x.kasus} kasus{x.status ? ` · ${x.status}` : ''}</li>)}
-      </ul>
+    <div data-testid="lap-duplikat">
+      <TtdkAlert
+        variant="warning"
+        appearance="soft"
+        rounded="md"
+        title={`Kemungkinan laporan ganda (${dupCount})`}
+        description={`Sudah ada laporan ${data.penyakit_rumor} di kab/kota yang sama dalam ±7 hari dari tanggal rumor. Periksa dulu sebelum mengirim.`}
+      >
+        <ul className="mt-2 space-y-1 text-xs">
+          {dup.lokal.map((x) => <li key={`l${x.id}`}>• <Link className="font-semibold underline" href={`${def.listHref}/${x.id}?mode=lihat`} target="_blank">{x.no}</Link> · {STATUS_LABEL[x.status] || x.status} · {x.tgl || '-'} · {x.unit || '-'} · {x.kasus ?? '-'} kasus</li>)}
+          {dup.ebs.map((x, i) => <li key={`e${i}`}>• {x.no || 'EBS Kemkes'} (data tersinkron) · {x.tgl || '-'} · {x.unit || '-'} · {x.kasus} kasus{x.status ? ` · ${x.status}` : ''}</li>)}
+        </ul>
+      </TtdkAlert>
     </div>
   )
   const indPanel = jenis === 'individu' && dupInd && dupInd.sama.length > 0 && (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800" data-testid="lap-duplikat">
-      <div className="mb-1.5 flex items-center gap-2 font-bold uppercase tracking-wider text-amber-700"><Copy className="h-4 w-4" /> Kemungkinan data ganda ({dupInd.sama.length})</div>
-      <p className="mb-2">Sudah ada data pasien <b>{data.nama_pasien}</b> di unit yang sama dengan Tanggal Pemeriksaan {data.tgl_periksa}. Periksa dulu sebelum mengirim (tetap boleh dikirim).</p>
-      <ul className="space-y-1">{dupInd.sama.map((x) => <li key={x.id}>• <Link className="font-semibold underline" href={`${def.listHref}/${x.id}?mode=lihat`} target="_blank">{x.no}</Link> · {STATUS_LABEL[x.status] || x.status}</li>)}</ul>
+    <div data-testid="lap-duplikat">
+      <TtdkAlert
+        variant="warning"
+        appearance="soft"
+        rounded="md"
+        title={`Kemungkinan data ganda (${dupInd.sama.length})`}
+        description={`Sudah ada data pasien ${data.nama_pasien} di unit yang sama dengan Tanggal Pemeriksaan ${data.tgl_periksa}. Periksa dulu sebelum mengirim (tetap boleh dikirim).`}
+      >
+        <ul className="mt-2 space-y-1 text-xs">{dupInd.sama.map((x) => <li key={x.id}>• <Link className="font-semibold underline" href={`${def.listHref}/${x.id}?mode=lihat`} target="_blank">{x.no}</Link> · {STATUS_LABEL[x.status] || x.status}</li>)}</ul>
+      </TtdkAlert>
     </div>
   )
   const indInfo = jenis === 'ibs' && dupInd && dupInd.periode > 0 && (
-    <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-800" data-testid="lap-info-individu">
-      <Info className="mt-0.5 h-4 w-4 shrink-0" />
-      <span>Terdapat <b>{dupInd.periode}</b> data Laporan Individu IBS untuk unit ini pada Minggu {data.minggu}/{data.tahun}. Angka agregat tetap diisi manual (aturan sinkronisasi Individu → Agregat belum dipastikan). <Link href="/ibs/individu" className="font-semibold underline">Lihat Laporan Individu IBS</Link></span>
+    <div data-testid="lap-info-individu">
+      <TtdkAlert
+        variant="info"
+        appearance="soft"
+        rounded="md"
+        title={`Terdapat ${dupInd.periode} data Laporan Individu IBS pada Minggu ${data.minggu}/${data.tahun}`}
+      >
+        <p className="mt-1 text-xs">
+          Angka agregat tetap diisi manual (aturan sinkronisasi Individu → Agregat belum dipastikan).{' '}
+          <Link href="/ibs/individu" className="font-semibold underline">Lihat Laporan Individu IBS</Link>
+        </p>
+      </TtdkAlert>
     </div>
   )
   const weekPanel = weekDup && (
-    <div className={`rounded-xl border p-4 text-xs ${weekDup.status === 'dikirim' ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`} data-testid="lap-duplikat">
-      <div className="flex items-center gap-2 font-bold"><Copy className="h-4 w-4" />
-        {weekDup.status === 'dikirim' ? `Unit ini sudah melaporkan Minggu ${weekDup.minggu}/${data.tahun}` : `Ada draf lain untuk Minggu ${weekDup.minggu}/${data.tahun}`}
-      </div>
-      <p className="mt-1">Laporan <Link className="font-semibold underline" href={`${def.listHref}/${weekDup.id}`}>{weekDup.no}</Link> ({STATUS_LABEL[weekDup.status]}). {weekDup.status === 'dikirim' ? 'Pilih minggu lain atau buka laporan tersebut.' : 'Lanjutkan draf itu agar tidak ganda.'}</p>
+    <div data-testid="lap-duplikat">
+      <TtdkAlert
+        variant={weekDup.status === 'dikirim' ? 'danger' : 'warning'}
+        appearance="soft"
+        rounded="md"
+        title={
+          weekDup.status === 'dikirim'
+            ? `Unit ini sudah melaporkan Minggu ${weekDup.minggu}/${data.tahun}`
+            : `Ada draf lain untuk Minggu ${weekDup.minggu}/${data.tahun}`
+        }
+      >
+        <p className="mt-1 text-xs">
+          Laporan <Link className="font-semibold underline" href={`${def.listHref}/${weekDup.id}`}>{weekDup.no}</Link> ({STATUS_LABEL[weekDup.status]}).{' '}
+          {weekDup.status === 'dikirim' ? 'Pilih minggu lain atau buka laporan tersebut.' : 'Lanjutkan draf itu agar tidak ganda.'}
+        </p>
+      </TtdkAlert>
     </div>
   )
 
@@ -512,12 +552,20 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
           {step.review ? (
             <Review def={def} data={data} ctx={ctx} stats={stats} errors={errors} warnings={warnings} goto={goto} focusIssue={focusIssue} extra={<>{dupPanel}{weekPanel}{indPanel}{indInfo}</>} />
           ) : sections.map((se) => (
-            <section key={se.id} className={`${se.tone === 'accent' ? 'rounded-xl border border-primary/30 bg-primary/[0.03] shadow-xs' : card} p-4 sm:p-5`} data-section={se.id}>
-              <div className="skdr-section-head"><h2 className="skdr-section-title">{se.title}</h2>{se.desc && <p className="skdr-section-desc">{se.desc}</p>}</div>
-              <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-                {se.fields.filter((f) => isVisible(f, data)).map((f) => <FieldView key={f.key} f={f} ctx={ctx} />)}
-              </div>
-            </section>
+            <div key={se.id} data-section={se.id}>
+              <TtdkCard
+                variant="bordered"
+                size="md"
+                rounded="md"
+                title={se.title}
+                subtitle={se.desc}
+                className={se.tone === 'accent' ? 'border-[var(--ttdk-brand-300)] bg-[var(--ttdk-brand-subtle)]/40' : ''}
+              >
+                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                  {se.fields.filter((f) => isVisible(f, data)).map((f) => <FieldView key={f.key} f={f} ctx={ctx} />)}
+                </div>
+              </TtdkCard>
+            </div>
           ))}
           {!step.review && (step.id === 's2' || step.id === 's3') && dupPanel}
           {!step.review && (step.id === 's2' || step.id === 's3') && indPanel}
@@ -539,9 +587,9 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
           </div>
         </div>
 
-        <aside className="space-y-5 xl:col-span-3">
-          <div className={`${card} p-4`}>
-            <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]"><ClipboardList className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Status laporan</div>
+        <aside className="space-y-4 xl:col-span-3">
+          <TtdkCard variant="bordered" size="sm" rounded="md">
+            <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]"><ClipboardList className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Status laporan</div>
             <dl className="space-y-1.5 text-xs text-[var(--ttdk-text-icon-secondary)]">
               <div className="flex justify-between gap-2"><dt>Nomor</dt><dd className="font-sans font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">{rec?.no_laporan || '—'}</dd></div>
               <div className="flex justify-between gap-2"><dt>Status</dt><dd>{rec ? <TtdkBadge variant={lapStatusVariant(rec.status)} appearance="soft" size="sm" rounded="full" dot>{STATUS_LABEL[rec.status]}</TtdkBadge> : 'Belum tersimpan'}</dd></div>
@@ -562,44 +610,50 @@ export default function LaporanWizard({ def, id, viewOnly = false }: { def: Form
                 {errors.length} isian belum valid — lompat
               </TtdkButton>
             )}
-          </div>
+          </TtdkCard>
           {jenis === 'ebs' && (
-            <div className={`${card} p-4`}>
-              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]">
-                <ShieldCheck className="h-4 w-4 text-[var(--ttdk-brand-strong,#16B3AC)]" /> Respon Awal (7 Komponen)
+            <TtdkCard variant="bordered" size="sm" rounded="md">
+              <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]">
+                <ShieldCheck className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Respon Awal (7 Komponen)
               </div>
               <ResponAwalBadges flags={computeResponAwal(data)} compact={false} showCount />
-            </div>
+            </TtdkCard>
           )}
           {warnings.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-700"><TriangleAlert className="h-4 w-4" /> Peringatan</div>
-              <ul className="space-y-1 text-xs text-amber-800">{Array.from(new Set(warnings.map((w) => w.msg))).map((m) => <li key={m}>• {m}</li>)}</ul>
-              <p className="mt-2 text-[10px] text-amber-600">Peringatan tidak menghalangi pengiriman.</p>
-            </div>
+            <TtdkAlert
+              variant="warning"
+              appearance="soft"
+              rounded="md"
+              title="Peringatan"
+            >
+              <ul className="mt-1 space-y-1 text-xs">{Array.from(new Set(warnings.map((w) => w.msg))).map((m) => <li key={m}>• {m}</li>)}</ul>
+              <p className="mt-1.5 text-[11px] opacity-80">Peringatan tidak menghalangi pengiriman.</p>
+            </TtdkAlert>
           )}
           {penyakit && (penyakit.symptoms || penyakit.transmission || penyakit.disease_name) && (
-            <div className={`${card} p-4 text-xs text-slate-600`} data-testid="lap-info-penyakit">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-slate-500"><Stethoscope className="h-4 w-4" /> Info penyakit</div>
-                <button type="button" onClick={() => setSidebarSopOpen(true)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
-                  <BookOpen className="h-3 w-3" /> SOP Lengkap
-                </button>
-              </div>
-              <p className="font-semibold text-slate-800">{penyakit.disease_name || penyakit.label}</p>
-              {penyakit.symptoms && <p className="mt-1"><b>Gejala umum:</b> {penyakit.symptoms}</p>}
-              {penyakit.transmission && <p className="mt-1"><b>Penularan:</b> {penyakit.transmission}</p>}
-              <p className="mt-2 text-[10px] text-slate-400">Dari Pedoman SOP SKDR — sebagai pengingat, bukan diagnosis.</p>
-              <EbsSopModal open={sidebarSopOpen} penyakit={penyakit.value} sopOverride={penyakit.sop ?? null} onClose={() => setSidebarSopOpen(false)} />
+            <div data-testid="lap-info-penyakit">
+              <TtdkCard variant="bordered" size="sm" rounded="md">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]"><Stethoscope className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Info penyakit</div>
+                  <button type="button" onClick={() => setSidebarSopOpen(true)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ttdk-brand-strong)] hover:underline">
+                    <BookOpen className="h-3 w-3" /> SOP Lengkap
+                  </button>
+                </div>
+                <p className="text-xs font-semibold text-[var(--ttdk-text-icon-primary)]">{penyakit.disease_name || penyakit.label}</p>
+                {penyakit.symptoms && <p className="mt-1 text-xs text-[var(--ttdk-text-icon-secondary)]"><b>Gejala umum:</b> {penyakit.symptoms}</p>}
+                {penyakit.transmission && <p className="mt-1 text-xs text-[var(--ttdk-text-icon-secondary)]"><b>Penularan:</b> {penyakit.transmission}</p>}
+                <p className="mt-2 text-[10.5px] text-[var(--ttdk-text-icon-disabled)]">Dari Pedoman SOP SKDR — sebagai pengingat, bukan diagnosis.</p>
+                <EbsSopModal open={sidebarSopOpen} penyakit={penyakit.value} sopOverride={penyakit.sop ?? null} onClose={() => setSidebarSopOpen(false)} />
+              </TtdkCard>
             </div>
           )}
           {rec && rec.events.length > 0 && (
-            <div className={`${card} p-4`}>
+            <TtdkCard variant="bordered" size="sm" rounded="md">
               <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]"><History className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Riwayat</div>
               <ul className="space-y-2 text-[11px] text-[var(--ttdk-text-icon-secondary)]">
-                {rec.events.map((e, i) => <li key={i} className="border-l-2 border-[var(--ttdk-stroke-subtle)] pl-2"><span className="font-sans text-[10.5px] tabular-nums text-slate-400">{e.at} WIB</span><br /><span className="font-medium text-[var(--ttdk-text-icon-primary)]">{EVENT_LABEL[e.event] || e.event}</span>{e.actor ? ` · ${e.actor}` : ''}</li>)}
+                {rec.events.map((e, i) => <li key={i} className="border-l-2 border-[var(--ttdk-stroke-subtle)] pl-2"><span className="font-sans text-[10.5px] tabular-nums text-[var(--ttdk-text-icon-disabled)]">{e.at} WIB</span><br /><span className="font-medium text-[var(--ttdk-text-icon-primary)]">{EVENT_LABEL[e.event] || e.event}</span>{e.actor ? ` · ${e.actor}` : ''}</li>)}
               </ul>
-            </div>
+            </TtdkCard>
           )}
         </aside>
       </div>
@@ -618,7 +672,7 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
   const steps = def.steps
   return (
     <div
-      className={`${card} relative overflow-visible p-3.5 sm:px-5 sm:py-4`}
+      className="skdr-card relative overflow-visible p-3.5 sm:px-5 sm:py-4"
       data-testid="lap-stepper"
     >
       {/* Baris 1: Status kemajuan ringkas & tombol pintas validasi */}
@@ -627,43 +681,33 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
           <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]">
             Kemajuan
           </span>
-          <span
-            className="rounded-full border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-secondary)] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[var(--ttdk-text-icon-primary)]"
-            data-testid="lap-progress-text"
-          >
-            {tot.done}/{tot.total} wajib terisi <span className="font-normal text-slate-400">·</span> {tot.pct}%
-          </span>
+          <TtdkBadge variant="neutral" appearance="soft" size="sm" rounded="full">
+            <span className="tabular-nums" data-testid="lap-progress-text">
+              {tot.done}/{tot.total} wajib terisi · {tot.pct}%
+            </span>
+          </TtdkBadge>
         </div>
         {editable && (
-          <button
+          <TtdkButton
             type="button"
+            variant={errorsCount ? 'warning' : 'primary'}
+            appearance="soft"
+            size="sm"
+            rounded="md"
             onClick={jumpNext}
-            data-testid="lap-jump-invalid"
             disabled={!errorsCount}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-700"
+            data-testid="lap-jump-invalid"
+            iconLeft={errorsCount ? <ChevronsRight className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
           >
-            {errorsCount ? (
-              <>
-                <ChevronsRight className="h-3.5 w-3.5 text-amber-600" />
-                <span className="hidden sm:inline">Lompat ke isian belum valid</span>
-                <span className="sm:hidden">Belum valid</span>
-                <span className="ml-0.5 rounded-full bg-amber-200/90 px-1.5 text-[10px] font-bold tabular-nums text-amber-900">
-                  {errorsCount}
-                </span>
-              </>
-            ) : (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-600" /> Semua isian valid
-              </>
-            )}
-          </button>
+            {errorsCount ? `Lompat ke isian belum valid (${errorsCount})` : 'Semua isian valid'}
+          </TtdkButton>
         )}
       </div>
 
       {/* Baris 2: Slim progress bar solid SATUSEHAT */}
       <div className="my-2.5 flex items-center gap-2.5">
         <div
-          className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"
+          className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--ttdk-color-neutral-100)]"
           role="progressbar"
           aria-valuenow={tot.pct}
           aria-valuemin={0}
@@ -671,7 +715,7 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
           aria-label="Kemajuan pengisian"
         >
           <div
-            className="h-full rounded-full bg-[var(--ttdk-brand-strong,#16B3AC)] transition-[width] duration-500 ease-out"
+            className="h-full rounded-full bg-[var(--ttdk-brand-default)] transition-[width] duration-500 ease-out"
             style={{ width: `${tot.pct}%` }}
           />
         </div>
@@ -691,10 +735,10 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
                 aria-label={`Langkah ${i + 1}: ${s.title}`}
                 className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold tabular-nums transition-colors ${
                   i === stepIdx
-                    ? 'bg-[var(--ttdk-brand-strong,#16B3AC)] text-white ring-2 ring-[#16B3AC]/30'
+                    ? 'bg-[var(--ttdk-brand-default)] text-[var(--ttdk-text-icon-stay-white)] ring-2 ring-[var(--ttdk-brand-200)]'
                     : done
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-white text-slate-600 ring-1 ring-amber-300'
+                      ? 'bg-[var(--ttdk-color-green-500)] text-[var(--ttdk-text-icon-stay-white)]'
+                      : 'bg-[var(--ttdk-bg-card)] text-[var(--ttdk-text-icon-secondary)] ring-1 ring-[var(--ttdk-color-yellow-400)]'
                 }`}
               >
                 {done && i !== stepIdx ? <Check className="h-3 w-3" strokeWidth={3} /> : i + 1}
@@ -703,14 +747,14 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
           })}
         </div>
         <div className="min-w-0 text-[11px] leading-tight">
-          <p className="truncate font-semibold text-[var(--ttdk-brand-700,#0D6B67)]">{steps[stepIdx].title}</p>
-          <p className={stats[stepIdx].errs.length ? 'text-amber-600' : 'text-emerald-600'}>
+          <p className="truncate font-semibold text-[var(--ttdk-brand-700)]">{steps[stepIdx].title}</p>
+          <p className={stats[stepIdx].errs.length ? 'text-[var(--ttdk-color-coral-600)]' : 'text-[var(--ttdk-color-green-600)]'}>
             {stats[stepIdx].total ? `${stats[stepIdx].done}/${stats[stepIdx].total} wajib` : 'tanpa isian wajib'}
           </p>
         </div>
       </div>
 
-      {/* Tablet & Desktop: connected compact steps (solid SATUSEHAT colors, no clipped tooltip) */}
+      {/* Tablet & Desktop: connected compact steps (official SATUSEHAT tokens, no clipped tooltip) */}
       <ol className="-mx-1 hidden snap-x gap-1 overflow-x-auto px-1 sm:flex xl:overflow-visible">
         {steps.map((s, i) => {
           const st = stats[i]
@@ -721,9 +765,9 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
           return (
             <li key={s.id} className="group relative flex min-w-[110px] flex-1 snap-start items-start">
               {i > 0 && (
-                <span aria-hidden className="pointer-events-none absolute right-1/2 top-[23px] z-0 h-0.5 w-full overflow-hidden bg-slate-200">
+                <span aria-hidden className="pointer-events-none absolute right-1/2 top-[23px] z-0 h-0.5 w-full overflow-hidden bg-[var(--ttdk-color-neutral-100)]">
                   <span
-                    className="block h-full bg-[var(--ttdk-brand-strong,#16B3AC)] transition-[width] duration-500"
+                    className="block h-full bg-[var(--ttdk-brand-default)] transition-[width] duration-500"
                     style={{ width: `${Math.round(stats[i - 1].pct * 100)}%` }}
                   />
                 </span>
@@ -734,15 +778,15 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
                 aria-current={active ? 'step' : undefined}
                 data-testid={`lap-step-${i + 1}`}
                 aria-label={`Langkah ${i + 1}: ${s.title}. ${done ? 'Lengkap' : `${n} isian belum valid`}`}
-                className={`relative z-10 mx-auto flex w-full flex-col items-center gap-1 rounded-xl px-2 py-2 text-center transition duration-150 ${
+                className={`relative z-10 mx-auto flex w-full flex-col items-center gap-1 rounded-[var(--ttdk-radius-md)] px-2 py-2 text-center transition duration-150 ${
                   active
-                    ? 'border border-[var(--ttdk-brand-300,#84e0dc)] bg-[var(--ttdk-brand-50,#f3fafa)]'
-                    : 'border border-transparent hover:bg-[var(--ttdk-bg-base-secondary)]'
+                    ? 'border border-[var(--ttdk-brand-300)] bg-[var(--ttdk-brand-subtle)]'
+                    : 'border border-transparent hover:bg-[var(--ttdk-bg-secondary-disabled)]'
                 }`}
               >
                 <span className="relative flex h-8 w-8 items-center justify-center">
                   <svg viewBox="0 0 24 24" className="absolute inset-0 h-8 w-8 -rotate-90" aria-hidden>
-                    <circle cx="12" cy="12" r={R} fill="none" strokeWidth="2" className="stroke-slate-200" />
+                    <circle cx="12" cy="12" r={R} fill="none" strokeWidth="2" stroke="var(--ttdk-color-neutral-100)" />
                     <circle
                       cx="12"
                       cy="12"
@@ -752,23 +796,24 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
                       strokeLinecap="round"
                       strokeDasharray={C}
                       strokeDashoffset={C * (1 - st.pct)}
-                      className={`transition-[stroke-dashoffset] duration-500 ${done ? 'stroke-emerald-500' : 'stroke-[#16B3AC]'}`}
+                      stroke={done ? 'var(--ttdk-color-green-500)' : 'var(--ttdk-brand-default)'}
+                      className="transition-[stroke-dashoffset] duration-500"
                     />
                   </svg>
                   <span
                     className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold tabular-nums transition-colors ${
                       done
-                        ? 'bg-emerald-500 text-white'
+                        ? 'bg-[var(--ttdk-color-green-500)] text-[var(--ttdk-text-icon-stay-white)]'
                         : active
-                          ? 'bg-[var(--ttdk-brand-strong,#16B3AC)] text-white'
-                          : 'bg-white text-slate-600 ring-1 ring-slate-200'
+                          ? 'bg-[var(--ttdk-brand-default)] text-[var(--ttdk-text-icon-stay-white)]'
+                          : 'bg-[var(--ttdk-bg-card)] text-[var(--ttdk-text-icon-secondary)] ring-1 ring-[var(--ttdk-stroke-divider)]'
                     }`}
                   >
                     {done ? <Check className="h-3 w-3" strokeWidth={3} /> : i + 1}
                   </span>
                   {!done && n > 0 && (
                     <span
-                      className="absolute -right-1 -top-1 inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-1 text-[8px] font-bold tabular-nums leading-3.5 text-white shadow"
+                      className="absolute -right-1 -top-1 inline-flex items-center gap-0.5 rounded-full bg-[var(--ttdk-color-coral-500)] px-1 text-[8px] font-bold tabular-nums leading-3.5 text-[var(--ttdk-text-icon-stay-white)] shadow"
                       title={`${n} isian belum valid`}
                     >
                       <TriangleAlert className="h-2 w-2" />
@@ -776,19 +821,23 @@ export function Stepper({ def, stats, tot, stepIdx, goto, errorsCount, jumpNext,
                     </span>
                   )}
                 </span>
-                <span className={`line-clamp-1 truncate text-[11px] leading-tight ${active ? 'font-bold text-[var(--ttdk-brand-700,#0D6B67)]' : 'font-semibold text-[var(--ttdk-text-icon-primary)]'}`}>
+                <span className={`line-clamp-1 truncate text-[11px] leading-tight ${active ? 'font-bold text-[var(--ttdk-brand-700)]' : 'font-semibold text-[var(--ttdk-text-icon-primary)]'}`}>
                   {s.title}
                 </span>
-                <span className={`text-[10px] font-medium tabular-nums leading-tight ${done ? 'text-emerald-600' : 'text-amber-600'}`}>
+                <span className={`text-[10px] font-medium tabular-nums leading-tight ${done ? 'text-[var(--ttdk-color-green-600)]' : 'text-[var(--ttdk-color-coral-600)]'}`}>
                   {s.review ? (done ? 'siap dikirim' : 'periksa') : st.total ? `${st.done}/${st.total} wajib` : 'tanpa wajib'}
                 </span>
               </button>
-              <div role="tooltip" className="pointer-events-none invisible absolute left-1/2 top-full z-50 mt-1.5 w-64 -translate-x-1/2 rounded-xl border border-[var(--ttdk-stroke-subtle)] bg-white p-3 text-left text-[11px] opacity-0 shadow-lg transition duration-150 group-hover:visible group-hover:opacity-100">
+              <div
+                role="tooltip"
+                style={{ boxShadow: 'var(--ttdk-shadow-md)' }}
+                className="pointer-events-none invisible absolute left-1/2 top-full z-50 mt-1.5 w-64 -translate-x-1/2 rounded-[var(--ttdk-radius-md)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] p-3 text-left text-[11px] opacity-0 transition duration-150 group-hover:visible group-hover:opacity-100"
+              >
                 <p className="mb-1 font-bold text-[var(--ttdk-text-icon-primary)]">{s.title}</p>
-                {done ? <p className="text-emerald-600">{s.review ? 'Laporan siap dikirim.' : 'Semua isian di bagian ini sudah valid.'}</p> : s.review ? <p className="text-amber-700">{n} isian di langkah lain belum valid.</p> : (
+                {done ? <p className="text-[var(--ttdk-color-green-600)]">{s.review ? 'Laporan siap dikirim.' : 'Semua isian di bagian ini sudah valid.'}</p> : s.review ? <p className="text-[var(--ttdk-text-icon-status-warning-strong)]">{n} isian di langkah lain belum valid.</p> : (
                   <ul className="space-y-0.5 text-[var(--ttdk-text-icon-secondary)]">
-                    {st.errs.slice(0, 6).map((e) => <li key={e.key + e.msg} className="flex gap-1"><span className="text-amber-500">•</span><span>{e.msg}</span></li>)}
-                    {n > 6 && <li className="text-slate-400">+{n - 6} isian lainnya</li>}
+                    {st.errs.slice(0, 6).map((e) => <li key={e.key + e.msg} className="flex gap-1"><span className="text-[var(--ttdk-color-coral-500)]">•</span><span>{e.msg}</span></li>)}
+                    {n > 6 && <li className="text-[var(--ttdk-text-icon-disabled)]">+{n - 6} isian lainnya</li>}
                   </ul>
                 )}
               </div>
@@ -847,22 +896,25 @@ function Review({ def, data, ctx, stats, errors, warnings, goto, focusIssue, ext
   return (
     <div className="space-y-4" data-testid="lap-review">
       {errors.length > 0 ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
-          <div className="mb-2 flex items-center gap-2 font-bold"><CircleAlert className="h-4 w-4" /> {errors.length} isian perlu diperbaiki sebelum dikirim</div>
-          <ul className="space-y-1">
+        <TtdkAlert
+          variant="warning"
+          appearance="soft"
+          rounded="md"
+          title={`${errors.length} isian perlu diperbaiki sebelum dikirim`}
+        >
+          <ul className="mt-1.5 space-y-1 text-xs">
             {errors.map((e) => (
               <li key={e.key + e.msg}><button type="button" onClick={() => focusIssue(e)} className="text-left hover:underline">• <b>{def.steps.find((s) => s.id === e.step)?.title}:</b> {e.msg}</button></li>
             ))}
           </ul>
-        </div>
+        </TtdkAlert>
       ) : (
-        <TtdkAlert variant="success" appearance="soft" title="Semua isian wajib lengkap & valid — laporan siap dikirim." />
+        <TtdkAlert variant="success" appearance="soft" rounded="md" title="Semua isian wajib lengkap & valid — laporan siap dikirim." />
       )}
       {warnings.length > 0 && (
-        <div className="rounded-xl border border-amber-100 bg-white p-4 text-xs text-amber-800">
-          <div className="mb-1 flex items-center gap-2 font-bold"><TriangleAlert className="h-4 w-4" /> Peringatan (boleh tetap dikirim)</div>
-          <ul className="space-y-0.5">{Array.from(new Set(warnings.map((w) => w.msg))).map((m) => <li key={m}>• {m}</li>)}</ul>
-        </div>
+        <TtdkAlert variant="warning" appearance="outline" rounded="md" title="Peringatan (boleh tetap dikirim)">
+          <ul className="mt-1 space-y-0.5 text-xs">{Array.from(new Set(warnings.map((w) => w.msg))).map((m) => <li key={m}>• {m}</li>)}</ul>
+        </TtdkAlert>
       )}
       {extra}
       {def.steps.map((st: StepDef, i) => {
@@ -870,14 +922,23 @@ function Review({ def, data, ctx, stats, errors, warnings, goto, focusIssue, ext
         const fields = visibleFields(st, data).filter((f) => f.type !== 'ibsgrid')
         const n = stats[i].errs.length
         return (
-          <section key={st.id} className={`${card} p-4 sm:p-5`}>
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] ${n ? 'bg-amber-500 text-white' : 'bg-emerald-500 text-white'}`}>{n ? n : <Check className="h-3.5 w-3.5" strokeWidth={3} />}</span>
+          <TtdkCard
+            key={st.id}
+            variant="bordered"
+            size="md"
+            rounded="md"
+            title={
+              <span className="inline-flex items-center gap-2 text-sm font-bold text-[var(--ttdk-text-icon-primary)]">
+                <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold text-[var(--ttdk-text-icon-stay-white)] ${n ? 'bg-[var(--ttdk-color-coral-500)]' : 'bg-[var(--ttdk-color-green-500)]'}`}>{n ? n : <Check className="h-3.5 w-3.5" strokeWidth={3} />}</span>
                 {i + 1}. {st.title}
-              </h2>
-              {!ctx.readOnly && <button type="button" onClick={() => goto(i)} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"><Pencil className="h-3 w-3" /> Ubah</button>}
-            </div>
+              </span>
+            }
+            extra={!ctx.readOnly ? (
+              <TtdkButton type="button" variant="primary" appearance="ghost" size="sm" rounded="md" onClick={() => goto(i)} iconLeft={<Pencil className="h-3 w-3" />}>
+                Ubah
+              </TtdkButton>
+            ) : undefined}
+          >
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
               {fields.map((f) => {
                 const val = display(f, ctx)
@@ -907,7 +968,7 @@ function Review({ def, data, ctx, stats, errors, warnings, goto, focusIssue, ext
                 </div>
               )
             })()}
-          </section>
+          </TtdkCard>
         )
       })}
     </div>

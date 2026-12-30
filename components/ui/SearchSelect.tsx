@@ -285,17 +285,17 @@ export default function SearchSelect(props: SearchSelectProps) {
   }, [disabled, disabledHint, selected, placeholder, props.multiple, byValue])
 
   const panelBody = (
-    <div className="flex max-h-[320px] flex-col">
+    <div className="flex max-h-[320px] flex-col font-sans">
       <div className="border-b border-[var(--ttdk-stroke-subtle)] p-2">
         <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--ttdk-text-icon-secondary)]" />
+          <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--ttdk-text-icon-disabled)]" />
           <input
             ref={input}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onInputKey}
             placeholder="Ketik untuk mencari..."
-            className="h-8 w-full rounded-[var(--ttdk-radius-xs)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-primary)] pl-8 pr-7 text-xs font-medium text-[var(--ttdk-text-icon-primary)] outline-none focus:border-[var(--ttdk-brand-strong)]"
+            className="h-8 w-full rounded-[var(--ttdk-radius-input-md)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-primary)] pl-8 pr-7 text-xs font-normal text-[var(--ttdk-text-icon-primary)] placeholder:text-[var(--ttdk-text-icon-disabled)] outline-none focus:border-[var(--ttdk-stroke-border-focus)]"
             aria-label="Cari pilihan"
           />
           {q && (
@@ -312,7 +312,7 @@ export default function SearchSelect(props: SearchSelectProps) {
       </div>
 
       {props.multiple && options.length > 0 && (
-        <div className="flex items-center justify-between border-b border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-secondary)] px-3 py-1.5 text-[11px] font-semibold">
+        <div className="flex items-center justify-between border-b border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-secondary-disabled)] px-3 py-1.5 text-[11px] font-semibold">
           <button
             type="button"
             className="text-[var(--ttdk-brand-strong)] hover:underline"
@@ -342,7 +342,7 @@ export default function SearchSelect(props: SearchSelectProps) {
       >
         {loading ? (
           <li className="flex items-center justify-center gap-2 px-3 py-6 text-xs text-[var(--ttdk-text-icon-secondary)]">
-            <Loader2 className="h-4 w-4 animate-spin text-[var(--ttdk-brand-strong)]" />
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--ttdk-brand-default)]" />
             <span>Memuat data...</span>
           </li>
         ) : list.length === 0 ? (
@@ -370,14 +370,14 @@ export default function SearchSelect(props: SearchSelectProps) {
                   disabled={opt.disabled}
                   onMouseEnter={() => setActive(idx)}
                   onClick={() => pick(opt)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-[var(--ttdk-radius-xs)] px-2.5 py-2 text-left text-xs transition ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-[var(--ttdk-radius-input-md)] px-2.5 py-2 text-left text-xs transition ${
                     opt.disabled
                       ? 'cursor-not-allowed opacity-45'
                       : isSel
                         ? 'bg-[var(--ttdk-brand-subtle)] font-semibold text-[var(--ttdk-brand-700)]'
                         : isAct
-                          ? 'bg-[var(--ttdk-bg-base-secondary)] text-[var(--ttdk-text-icon-primary)]'
-                          : 'text-[var(--ttdk-text-icon-primary)] hover:bg-[var(--ttdk-bg-base-secondary)]'
+                          ? 'bg-[var(--ttdk-bg-secondary-disabled)] text-[var(--ttdk-text-icon-primary)]'
+                          : 'text-[var(--ttdk-text-icon-primary)] hover:bg-[var(--ttdk-bg-secondary-disabled)]'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
@@ -390,11 +390,11 @@ export default function SearchSelect(props: SearchSelectProps) {
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {opt.badge && (
-                      <span className="rounded-full bg-[var(--ttdk-bg-base-secondary)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ttdk-text-icon-secondary)]">
+                      <span className="rounded-full bg-[var(--ttdk-bg-secondary-disabled)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ttdk-text-icon-secondary)]">
                         {opt.badge}
                       </span>
                     )}
-                    {isSel && <Check className="h-3.5 w-3.5 text-[var(--ttdk-brand-strong)]" />}
+                    {isSel && <Check className="h-3.5 w-3.5 text-[var(--ttdk-brand-default)]" />}
                   </div>
                 </button>
               </li>
@@ -409,7 +409,7 @@ export default function SearchSelect(props: SearchSelectProps) {
       </ul>
 
       {props.footer && (
-        <div className="border-t border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-secondary)] p-2">
+        <div className="border-t border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-secondary-disabled)] p-2">
           {props.footer}
         </div>
       )}
@@ -430,19 +430,20 @@ export default function SearchSelect(props: SearchSelectProps) {
         aria-describedby={props.ariaDescribedBy}
         onClick={() => (open ? close(true) : openPanel(''))}
         onKeyDown={onTriggerKey}
-        className={`flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-[var(--ttdk-radius-sm)] border bg-[var(--ttdk-bg-card)] px-3 text-left text-xs font-semibold transition outline-none ${
-          disabled
-            ? 'cursor-not-allowed border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-secondary-disabled)] text-[var(--ttdk-text-icon-secondary)]'
-            : invalid
-              ? 'border-[var(--ttdk-color-red-500,#ea4335)] ring-1 ring-[var(--ttdk-color-red-200,#fad2cf)]'
-              : open
-                ? 'border-[var(--ttdk-brand-strong)] ring-2 ring-[var(--ttdk-brand-100)]'
-                : 'border-[var(--ttdk-stroke-subtle)] hover:border-[var(--ttdk-brand-300)]'
+        data-size="sm"
+        data-rounded="lg"
+        data-error={invalid ? 'true' : undefined}
+        data-disabled={disabled ? 'true' : undefined}
+        data-filled={selected.length > 0 && !disabled && !invalid ? 'true' : undefined}
+        className={`ttdk-input-wrapper flex h-9 w-full min-w-0 !items-center justify-between gap-2 px-3 text-left font-sans text-xs transition outline-none ${
+          open ? '!border-[var(--ttdk-stroke-border-focus)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--ttdk-stroke-border-focus)_15%,transparent)]' : ''
         }`}
       >
         <span
           className={`min-w-0 flex-1 truncate ${
-            selected.length === 0 ? 'font-medium text-[var(--ttdk-text-icon-secondary)]' : 'text-[var(--ttdk-text-icon-primary)]'
+            selected.length === 0
+              ? 'font-normal text-[var(--ttdk-text-icon-disabled)]'
+              : 'font-normal text-[var(--ttdk-text-icon-primary)]'
           }`}
         >
           {summary}
@@ -454,13 +455,13 @@ export default function SearchSelect(props: SearchSelectProps) {
               tabIndex={-1}
               aria-label="Hapus pilihan"
               onClick={clear}
-              className="rounded-full p-0.5 text-[var(--ttdk-text-icon-secondary)] hover:bg-[var(--ttdk-bg-base-secondary)] hover:text-[var(--ttdk-text-icon-primary)]"
+              className="rounded-full p-0.5 text-[var(--ttdk-text-icon-secondary)] hover:bg-[var(--ttdk-bg-secondary-disabled)] hover:text-[var(--ttdk-text-icon-primary)]"
             >
               <X className="h-3.5 w-3.5" />
             </span>
           )}
           <ChevronDown
-            className={`h-3.5 w-3.5 text-[var(--ttdk-text-icon-secondary)] transition-transform ${open ? 'rotate-180' : ''}`}
+            className={`h-3.5 w-3.5 text-[var(--ttdk-text-icon-disabled)] transition-transform ${open ? 'rotate-180' : ''}`}
           />
         </span>
       </button>
@@ -476,8 +477,9 @@ export default function SearchSelect(props: SearchSelectProps) {
               left: pos.left,
               width: pos.width,
               zIndex: 80,
+              boxShadow: 'var(--ttdk-shadow-md)',
             }}
-            className="overflow-hidden rounded-[var(--ttdk-radius-md)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] shadow-xl"
+            className="overflow-hidden rounded-[var(--ttdk-radius-input-lg)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-base-primary)]"
           >
             {panelBody}
           </div>,

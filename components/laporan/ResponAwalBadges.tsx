@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, CheckCircle2, Circle } from 'lucide-react'
+import { TtdkBadge, TtdkText } from '@/components/ui/Satusehat'
 import type { ResponAwalFlags } from '@/lib/laporan/local-store'
 
 export const RESPON_AWAL_ITEMS: { key: keyof ResponAwalFlags; code: string; short: string; label: string }[] = [
@@ -34,7 +35,7 @@ export function ResponAwalBadges({
     const update = () => {
       if (!triggerRef.current) return
       const r = triggerRef.current.getBoundingClientRect()
-      const popW = 272
+      const popW = 276
       const spaceBelow = window.innerHeight - r.bottom
       const up = spaceBelow < 260 && r.top > spaceBelow
       const next = {
@@ -78,39 +79,33 @@ export function ResponAwalBadges({
   const isComplete = done === total
   const isNone = done === 0
 
-  const statusTone = isComplete
-    ? {
-        text: 'text-emerald-700',
-        pill: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        bar: 'bg-emerald-500',
-        label: 'Lengkap',
-      }
+  const badgeVariant: 'success' | 'primary' | 'neutral' = isComplete
+    ? 'success'
     : isNone
-      ? {
-          text: 'text-slate-500',
-          pill: 'bg-slate-100 text-slate-600 border-slate-200',
-          bar: 'bg-slate-300',
-          label: 'Belum',
-        }
-      : {
-          text: 'text-[#0D6B67]',
-          pill: 'bg-[#f0fbfa] text-[#0D6B67] border-[#b6eae7]',
-          bar: 'bg-[#16B3AC]',
-          label: 'Sebagian',
-        }
+      ? 'neutral'
+      : 'primary'
+  const statusLabel = isComplete ? 'Lengkap' : isNone ? 'Belum' : 'Sebagian'
+  const barActiveColor = isComplete
+    ? 'bg-[var(--ttdk-color-green-500)]'
+    : 'bg-[var(--ttdk-brand-default)]'
+  const countColor = isComplete
+    ? 'text-[var(--ttdk-color-green-600)]'
+    : isNone
+      ? 'text-[var(--ttdk-text-icon-secondary)]'
+      : 'text-[var(--ttdk-brand-700)]'
 
-  // Sidebar / full mode: clean vertical checklist with readable labels + 7-segment progress bar
+  // Sidebar / full mode: clean vertical checklist using official TTDK tokens & TtdkBadge
   if (!compact) {
     return (
       <div className="space-y-3 font-sans">
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">
+          <div className="flex items-center justify-between gap-2">
+            <TtdkText as="span" size="xs" weight="semibold" className="tabular-nums text-[var(--ttdk-text-icon-primary)]">
               {done}/{total} komponen
-            </span>
-            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusTone.pill}`}>
-              {statusTone.label}
-            </span>
+            </TtdkText>
+            <TtdkBadge variant={badgeVariant} appearance="soft" size="sm" rounded="full">
+              {statusLabel}
+            </TtdkBadge>
           </div>
           <div className="grid grid-cols-7 gap-1" aria-label={`Respon awal ${done} dari ${total}`}>
             {RESPON_AWAL_ITEMS.map((it) => {
@@ -119,7 +114,7 @@ export function ResponAwalBadges({
                 <span
                   key={it.key}
                   title={`${it.label}: ${ok ? 'Sudah' : 'Belum'}`}
-                  className={`h-1.5 rounded-full transition-colors ${ok ? statusTone.bar : 'bg-slate-200'}`}
+                  className={`h-1.5 rounded-full transition-colors ${ok ? barActiveColor : 'bg-[var(--ttdk-color-neutral-100)]'}`}
                 />
               )
             })}
@@ -130,18 +125,18 @@ export function ResponAwalBadges({
           {RESPON_AWAL_ITEMS.map((it) => {
             const ok = Boolean(f[it.key])
             return (
-              <li key={it.key} className="flex items-center justify-between gap-2 text-[11.5px]">
+              <li key={it.key} className="flex items-center justify-between gap-2 text-xs">
                 <span className="flex min-w-0 items-center gap-2">
                   {ok ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--ttdk-color-green-600)]" />
                   ) : (
-                    <Circle className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                    <Circle className="h-3.5 w-3.5 shrink-0 text-[var(--ttdk-color-neutral-200)]" />
                   )}
                   <span className={`truncate ${ok ? 'font-medium text-[var(--ttdk-text-icon-primary)]' : 'text-[var(--ttdk-text-icon-secondary)]'}`}>
                     {it.label}
                   </span>
                 </span>
-                <span className={`shrink-0 text-[10px] font-semibold ${ok ? 'text-emerald-700' : 'text-slate-400'}`}>
+                <span className={`shrink-0 text-[10px] font-semibold ${ok ? 'text-[var(--ttdk-color-green-600)]' : 'text-[var(--ttdk-text-icon-disabled)]'}`}>
                   {it.code}
                 </span>
               </li>
@@ -150,7 +145,7 @@ export function ResponAwalBadges({
         </ul>
 
         {showCount && (
-          <p className="text-[10.5px] text-[var(--ttdk-text-icon-secondary)]">
+          <p className="ttdk-form-helper-text">
             Terisi otomatis dari isian Lab, Tata Laksana, PE, TGC, dan Tindakan.
           </p>
         )}
@@ -158,7 +153,7 @@ export function ResponAwalBadges({
     )
   }
 
-  // Table compact mode: clean 7-segment micro-progress + concise count + interactive checklist popover
+  // Table compact mode: 7-segment progress indicator + TtdkBadge + interactive checklist popover
   const activeSummary =
     done === 0
       ? 'Belum ada tindakan'
@@ -176,15 +171,15 @@ export function ResponAwalBadges({
         onMouseLeave={() => setOpen(false)}
         aria-expanded={open}
         aria-label={`Respon awal: ${done} dari ${total} komponen terlaksana`}
-        className="group flex w-[138px] flex-col gap-1.5 rounded-lg border border-transparent px-2 py-1.5 text-left transition hover:border-[var(--ttdk-stroke-subtle)] hover:bg-[var(--ttdk-bg-base-secondary)]"
+        className="group flex w-[144px] flex-col gap-1.5 rounded-[var(--ttdk-radius-sm)] border border-transparent px-2 py-1.5 text-left transition hover:border-[var(--ttdk-stroke-subtle)] hover:bg-[var(--ttdk-bg-secondary-disabled)]"
       >
         <div className="flex items-center justify-between gap-2">
-          <span className={`text-xs font-bold tabular-nums leading-none ${statusTone.text}`}>
+          <span className={`text-xs font-bold tabular-nums leading-none ${countColor}`}>
             {done}/{total}
           </span>
-          <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${statusTone.pill}`}>
-            {statusTone.label}
-          </span>
+          <TtdkBadge variant={badgeVariant} appearance="soft" size="sm" rounded="full">
+            {statusLabel}
+          </TtdkBadge>
         </div>
 
         <div className="grid w-full grid-cols-7 gap-1">
@@ -193,13 +188,13 @@ export function ResponAwalBadges({
             return (
               <span
                 key={it.key}
-                className={`h-1.5 rounded-full transition-colors ${ok ? statusTone.bar : 'bg-slate-200/90'}`}
+                className={`h-1.5 rounded-full transition-colors ${ok ? barActiveColor : 'bg-[var(--ttdk-color-neutral-100)]'}`}
               />
             )
           })}
         </div>
 
-        <span className="truncate text-[10.5px] leading-tight text-[var(--ttdk-text-icon-secondary)]">
+        <span className="truncate text-[11px] leading-tight text-[var(--ttdk-text-icon-secondary)]">
           {activeSummary}
         </span>
       </button>
@@ -216,18 +211,19 @@ export function ResponAwalBadges({
               top: pos.up ? undefined : pos.top,
               bottom: pos.up ? window.innerHeight - pos.top : undefined,
               left: pos.left,
-              width: 272,
+              width: 276,
               zIndex: 90,
+              boxShadow: 'var(--ttdk-shadow-md)',
             }}
-            className="rounded-xl border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] p-3 font-sans shadow-xl"
+            className="rounded-[var(--ttdk-radius-md)] border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] p-3 font-sans"
           >
             <div className="mb-2 flex items-center justify-between border-b border-[var(--ttdk-stroke-subtle)] pb-2">
-              <span className="text-xs font-bold text-[var(--ttdk-text-icon-primary)]">
+              <TtdkText as="span" size="xs" weight="bold" className="text-[var(--ttdk-text-icon-primary)]">
                 Respon Awal ({done}/{total})
-              </span>
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusTone.pill}`}>
-                {statusTone.label}
-              </span>
+              </TtdkText>
+              <TtdkBadge variant={badgeVariant} appearance="soft" size="sm" rounded="full">
+                {statusLabel}
+              </TtdkBadge>
             </div>
             <ul className="space-y-1.5">
               {RESPON_AWAL_ITEMS.map((it) => {
@@ -237,7 +233,9 @@ export function ResponAwalBadges({
                     <span className="flex min-w-0 items-center gap-2">
                       <span
                         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${
-                          ok ? 'bg-emerald-500 text-white' : 'border border-slate-300 bg-white text-transparent'
+                          ok
+                            ? 'bg-[var(--ttdk-color-green-500)] text-[var(--ttdk-text-icon-stay-white)]'
+                            : 'border border-[var(--ttdk-stroke-divider)] bg-[var(--ttdk-bg-base-primary)] text-transparent'
                         }`}
                       >
                         <Check className="h-2.5 w-2.5" strokeWidth={3} />
@@ -246,7 +244,7 @@ export function ResponAwalBadges({
                         {it.label}
                       </span>
                     </span>
-                    <span className={`shrink-0 text-[10px] font-semibold ${ok ? 'text-emerald-700' : 'text-slate-400'}`}>
+                    <span className={`shrink-0 text-[10px] font-semibold ${ok ? 'text-[var(--ttdk-color-green-600)]' : 'text-[var(--ttdk-text-icon-disabled)]'}`}>
                       {ok ? 'Sudah' : 'Belum'}
                     </span>
                   </li>

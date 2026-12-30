@@ -5,6 +5,7 @@ import Link from 'next/link'
 import {
   ArrowUpDown,
   BookOpen,
+  CalendarDays,
   Download,
   Eye,
   FilePlus2,
@@ -17,14 +18,13 @@ import {
   RotateCcw,
   ShieldAlert,
   Trash2,
-  X,
 } from 'lucide-react'
 import PageHeader from '@/components/PageHeader'
 import Modal from '@/components/Modal'
 import Pagination from '@/components/Pagination'
 import SearchInput from '@/components/SearchInput'
 import SearchSelect from '@/components/ui/SearchSelect'
-import { inputCls, TableState } from '@/components/master/MasterUi'
+import { TableState } from '@/components/master/MasterUi'
 import { useAuth } from '@/lib/skdr-auth'
 import type { FormDef, Refs } from '@/lib/laporan/engine'
 import { weeksOf } from '@/lib/laporan/engine'
@@ -37,7 +37,11 @@ import {
   TtdkAlert,
   TtdkBadge,
   TtdkButton,
+  TtdkCalendar,
   TtdkCheckbox,
+  TtdkChip,
+  TtdkDropdown,
+  TtdkInput,
   TtdkTable,
   TtdkTableBody,
   TtdkTableCell,
@@ -147,6 +151,13 @@ function csvEscape(v: unknown): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
+function toIsoDate(v: string | Date | null | undefined): string {
+  if (!v) return ''
+  if (typeof v === 'string') return v.slice(0, 10)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`
+}
+
 export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?: string }) {
   const { can } = useAuth()
   const ebs = def.jenis === 'ebs'
@@ -180,7 +191,6 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
   const [del, setDel] = useState<Row | null>(null)
   const [bulkDelOpen, setBulkDelOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [exportMenuOpen, setExportMenuOpen] = useState(false)
 
   // Load reference options once for EBS advanced filter
   useEffect(() => {
@@ -322,7 +332,6 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
   }
 
   const exportExcelCsv = async () => {
-    setExportMenuOpen(false)
     if (filters.tgl_dari && filters.tgl_sampai) {
       const diffDays =
         (Date.parse(`${filters.tgl_sampai}T00:00:00Z`) - Date.parse(`${filters.tgl_dari}T00:00:00Z`)) / 86400000
@@ -412,7 +421,6 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
   }
 
   const printTablePdf = () => {
-    setExportMenuOpen(false)
     if (typeof window === 'undefined') return
     window.print()
   }
@@ -593,39 +601,34 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
             </TtdkButton>
             {ebs && (
               <>
-                <div className="relative">
+                <TtdkDropdown
+                  placement="bottom-end"
+                  options={[
+                    {
+                      label: 'MS-Excel (.csv)',
+                      value: 'csv',
+                      icon: <FileSpreadsheet className="h-3.5 w-3.5 text-[var(--ttdk-color-green-600)]" />,
+                      onClick: () => exportExcelCsv(),
+                    },
+                    {
+                      label: 'Cetak / PDF',
+                      value: 'pdf',
+                      icon: <Printer className="h-3.5 w-3.5 text-[var(--ttdk-color-red-500)]" />,
+                      onClick: () => printTablePdf(),
+                    },
+                  ]}
+                >
                   <TtdkButton
                     type="button"
                     variant="neutral"
                     appearance="outline"
                     size="sm"
                     rounded="md"
-                    onClick={() => setExportMenuOpen((o) => !o)}
+                    iconLeft={<Download className="h-3.5 w-3.5" />}
                   >
-                    <Download className="mr-1.5 h-3.5 w-3.5" />
                     Cetak / Export
                   </TtdkButton>
-                  {exportMenuOpen && (
-                    <div className="absolute right-0 z-40 mt-1.5 w-44 overflow-hidden rounded-xl border border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] py-1 shadow-xl">
-                      <button
-                        type="button"
-                        onClick={exportExcelCsv}
-                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--ttdk-text-icon-primary)] hover:bg-[var(--ttdk-bg-base-secondary)]"
-                      >
-                        <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
-                        MS-Excel (.csv)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={printTablePdf}
-                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-[var(--ttdk-text-icon-primary)] hover:bg-[var(--ttdk-bg-base-secondary)]"
-                      >
-                        <Printer className="h-3.5 w-3.5 text-rose-600" />
-                        Cetak / PDF
-                      </button>
-                    </div>
-                  )}
-                </div>
+                </TtdkDropdown>
                 <TtdkButton
                   type="button"
                   variant={activeFilterCount > 0 ? 'primary' : 'neutral'}
@@ -681,95 +684,96 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
 
           <div className="flex flex-wrap gap-1.5">
             {['all', 'draf', 'dikirim'].map((s) => (
-              <button
+              <TtdkChip
                 key={s}
-                type="button"
+                size="sm"
+                rounded="full"
+                variant={status === s ? 'primary' : 'neutral'}
+                appearance={status === s ? 'solid' : 'outline'}
+                selected={status === s}
+                label={`${s === 'all' ? 'Semua' : STATUS_LABEL[s]} ${s === 'all' ? allCount : byStatus[s] || 0}`}
                 onClick={() => {
                   setStatus(s)
                   setPage(1)
                 }}
-                className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${status === s
-                  ? 'border-[var(--ttdk-brand-strong)] bg-[var(--ttdk-brand-strong)] text-white'
-                  : 'border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] text-[var(--ttdk-text-icon-secondary)] hover:bg-[var(--ttdk-brand-50)]'
-                  }`}
-              >
-                {s === 'all' ? 'Semua' : STATUS_LABEL[s]} {s === 'all' ? allCount : byStatus[s] || 0}
-              </button>
+              />
             ))}
           </div>
 
           {ebs && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setAdaKematian((v) => !v)
-                  setPage(1)
-                }}
-                data-testid="ebs-filter-kematian"
-                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${adaKematian
-                  ? 'border-rose-500 bg-rose-50 text-rose-700 ring-1 ring-rose-200'
-                  : 'border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] text-[var(--ttdk-text-icon-secondary)] hover:border-rose-300 hover:text-rose-700'
-                  }`}
-              >
-                <HeartPulse className="h-3.5 w-3.5" />
-                Ada Kematian
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOnlyKlb((v) => !v)
-                  setPage(1)
-                }}
-                data-testid="ebs-filter-klb"
-                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${onlyKlb
-                  ? 'border-amber-500 bg-amber-50 text-amber-800 ring-1 ring-amber-200'
-                  : 'border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)] text-[var(--ttdk-text-icon-secondary)] hover:border-amber-300 hover:text-amber-700'
-                  }`}
-              >
-                <ShieldAlert className="h-3.5 w-3.5" />
-                Status KLB
-              </button>
+              <span data-testid="ebs-filter-kematian" className="inline-flex">
+                <TtdkChip
+                  size="sm"
+                  rounded="full"
+                  variant={adaKematian ? 'danger' : 'neutral'}
+                  appearance={adaKematian ? 'soft' : 'outline'}
+                  selected={adaKematian}
+                  label="Ada Kematian"
+                  onClick={() => {
+                    setAdaKematian((v) => !v)
+                    setPage(1)
+                  }}
+                >
+                  <HeartPulse className="h-3.5 w-3.5" />
+                </TtdkChip>
+              </span>
+              <span data-testid="ebs-filter-klb" className="inline-flex">
+                <TtdkChip
+                  size="sm"
+                  rounded="full"
+                  variant={onlyKlb ? 'warning' : 'neutral'}
+                  appearance={onlyKlb ? 'soft' : 'outline'}
+                  selected={onlyKlb}
+                  label="Status KLB"
+                  onClick={() => {
+                    setOnlyKlb((v) => !v)
+                    setPage(1)
+                  }}
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                </TtdkChip>
+              </span>
             </div>
           )}
 
           <div className="ml-auto text-xs font-medium text-[var(--ttdk-text-icon-secondary)]">
-            Total: <span className="font-bold text-[var(--ttdk-text-icon-primary)]">{total.toLocaleString('id-ID')}</span>
+            Total: <span className="font-bold tabular-nums text-[var(--ttdk-text-icon-primary)]">{total.toLocaleString('id-ID')}</span>
           </div>
         </div>
 
         {ebs && (filterChips.length > 0 || adaKematian || onlyKlb) && (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--ttdk-stroke-subtle)] pt-2">
-            <span className="text-[11px] font-semibold text-[var(--ttdk-text-icon-secondary)]">Filter aktif:</span>
+            <span className="text-xs font-semibold text-[var(--ttdk-text-icon-secondary)]">Filter aktif:</span>
             {filterChips.map((c) => (
-              <span
+              <TtdkChip
                 key={c.key}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--ttdk-brand-200,#99e1dc)] bg-[var(--ttdk-brand-50,#f0fbfa)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ttdk-brand-700,#0d6b67)]"
-              >
-                {c.label}
-                <button
-                  type="button"
-                  onClick={() => clearOneChip(c.key)}
-                  className="rounded-full p-0.5 hover:bg-black/5"
-                  aria-label={`Hapus filter ${c.label}`}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
+                size="sm"
+                rounded="full"
+                variant="primary"
+                appearance="soft"
+                closable
+                label={c.label}
+                onClose={() => clearOneChip(c.key)}
+              />
             ))}
-            <button
+            <TtdkButton
               type="button"
+              variant="danger"
+              appearance="ghost"
+              size="sm"
+              rounded="md"
               onClick={resetAllFilters}
-              className="ml-1 inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
+              iconLeft={<RotateCcw className="h-3 w-3" />}
             >
-              <RotateCcw className="h-3 w-3" /> Reset semua
-            </button>
+              Reset semua
+            </TtdkButton>
           </div>
         )}
 
         {ebs && input && selectedIds.size > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
-            <span className="font-semibold">{selectedIds.size} laporan dipilih</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--ttdk-radius-sm)] border border-[var(--ttdk-color-red-200)] bg-[var(--ttdk-color-red-100)] px-3 py-2 text-xs text-[var(--ttdk-text-icon-status-error-strong)]">
+            <span className="font-semibold tabular-nums">{selectedIds.size} laporan dipilih</span>
             <div className="flex items-center gap-2">
               <TtdkButton
                 type="button"
@@ -1025,15 +1029,14 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                             {STATUS_LABEL[r.status] || r.status}
                           </TtdkBadge>
                           {ebs && (
-                            <span
-                              className={`rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold tabular-nums ${(r.update_count ?? 0) > 0
-                                ? 'bg-sky-50 text-sky-700'
-                                : 'bg-slate-100 text-slate-500'
-                                }`}
-                              title={(r.update_count ?? 0) > 0 ? `Diperbarui ${r.update_count} kali` : 'Belum diupdate'}
+                            <TtdkBadge
+                              variant={(r.update_count ?? 0) > 0 ? 'info' : 'neutral'}
+                              appearance="soft"
+                              size="sm"
+                              rounded="full"
                             >
                               {(r.update_count ?? 0) > 0 ? `U${r.update_count}` : 'Baru'}
-                            </span>
+                            </TtdkBadge>
                           )}
                         </div>
                         <span className={`text-[10.5px] ${r.error_count === 0 ? 'font-medium text-emerald-700' : 'text-amber-700'}`}>
@@ -1121,26 +1124,47 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
         <Modal open={filterOpen} title="Filter Lanjutan — Formulir EBS" onClose={() => setFilterOpen(false)} maxW="max-w-3xl">
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Tanggal Laporan (Dari)</label>
-                <input
-                  type="date"
-                  className={inputCls}
-                  value={draftFilters.tgl_dari}
-                  onChange={(e) => setDraftFilters((f) => ({ ...f, tgl_dari: e.target.value }))}
+              <div className="ttdk-form-item sm:col-span-2">
+                <TtdkDropdown
+                  size="sm"
+                  rounded="md"
+                  block
+                  clearable
+                  label="Rentang Tanggal Laporan"
+                  optional
+                  placeholder="Pilih rentang tanggal (Dari s/d Sampai)…"
+                  icon={<CalendarDays className="h-4 w-4 text-[var(--ttdk-text-icon-disabled)]" />}
+                  value={draftFilters.tgl_dari || draftFilters.tgl_sampai || undefined}
+                  displayValue={
+                    draftFilters.tgl_dari || draftFilters.tgl_sampai
+                      ? `${draftFilters.tgl_dari || '…'} s/d ${draftFilters.tgl_sampai || '…'}`
+                      : undefined
+                  }
+                  onChange={(val: any) => {
+                    if (!val) setDraftFilters((f) => ({ ...f, tgl_dari: '', tgl_sampai: '' }))
+                  }}
+                  panelContent={({ close }: { close?: () => void }) => (
+                    <div className="p-2">
+                      <TtdkCalendar
+                        range
+                        numberOfMonths={2}
+                        value={{
+                          start: draftFilters.tgl_dari || null,
+                          end: draftFilters.tgl_sampai || null,
+                        }}
+                        onValueChange={(next: any) => {
+                          const start = toIsoDate(next?.start)
+                          const end = toIsoDate(next?.end)
+                          setDraftFilters((f) => ({ ...f, tgl_dari: start, tgl_sampai: end }))
+                          if (start && end) close?.()
+                        }}
+                      />
+                    </div>
+                  )}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Tanggal Laporan (Sampai)</label>
-                <input
-                  type="date"
-                  className={inputCls}
-                  value={draftFilters.tgl_sampai}
-                  onChange={(e) => setDraftFilters((f) => ({ ...f, tgl_sampai: e.target.value }))}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Tahun Laporan</label>
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Tahun Laporan</label>
                 <SearchSelect
                   options={tahunOpts}
                   value={draftFilters.tahun || null}
@@ -1148,8 +1172,8 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   onChange={(v) => setDraftFilters((f) => ({ ...f, tahun: v || '' }))}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Bulan Laporan</label>
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Bulan Laporan</label>
                 <SearchSelect
                   options={BULAN_OPTIONS}
                   value={draftFilters.bulan || null}
@@ -1157,8 +1181,8 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   onChange={(v) => setDraftFilters((f) => ({ ...f, bulan: v || '' }))}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Jenis Unit Pelapor</label>
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Jenis Unit Pelapor</label>
                 <SearchSelect
                   options={jenisUnitOpts}
                   value={draftFilters.jenis_unit || null}
@@ -1166,8 +1190,8 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   onChange={(v) => setDraftFilters((f) => ({ ...f, jenis_unit: v || '', unit: '' }))}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Status Kejadian</label>
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Status Kejadian</label>
                 <SearchSelect
                   options={statusKejadianOpts}
                   value={draftFilters.status_kejadian || null}
@@ -1175,8 +1199,8 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   onChange={(v) => setDraftFilters((f) => ({ ...f, status_kejadian: v || '' }))}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Provinsi</label>
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Provinsi</label>
                 <SearchSelect
                   options={geo.provinces || []}
                   loading={!geo.provinces && geo.loading('prov')}
@@ -1194,8 +1218,8 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   }
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Kab/Kota</label>
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Kab/Kota</label>
                 <SearchSelect
                   options={geo.kab[draftFilters.provinsi_id || 'all'] || []}
                   loading={geo.loading(`kab:${draftFilters.provinsi_id || 'all'}`)}
@@ -1213,8 +1237,8 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   }
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Kecamatan</label>
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Kecamatan</label>
                 <SearchSelect
                   options={draftFilters.kabkota_id ? geo.kec[draftFilters.kabkota_id] || [] : []}
                   loading={!!draftFilters.kabkota_id && geo.loading(`kec:${draftFilters.kabkota_id}`)}
@@ -1226,18 +1250,20 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   onChange={(v) => setDraftFilters((f) => ({ ...f, kecamatan: v || '', unit: '' }))}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Unit Pelapor</label>
-                <input
+              <div className="ttdk-form-item">
+                <TtdkInput
                   type="text"
-                  className={inputCls}
+                  label="Unit Pelapor"
+                  size="sm"
+                  rounded="lg"
+                  block
                   value={draftFilters.unit}
                   placeholder="Ketik nama unit / puskesmas / RS…"
-                  onChange={(e) => setDraftFilters((f) => ({ ...f, unit: e.target.value }))}
+                  onChange={(e: any) => setDraftFilters((f) => ({ ...f, unit: e.target.value }))}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Penyakit Rumor</label>
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Penyakit Rumor</label>
                 <div className="flex items-center gap-2">
                   <div className="min-w-0 flex-1">
                     <SearchSelect
@@ -1261,8 +1287,8 @@ export default function LaporanList({ def, subtitle }: { def: FormDef; subtitle?
                   </TtdkButton>
                 </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Penyakit Terverifikasi</label>
+              <div className="ttdk-form-item">
+                <label className="ttdk-form-label">Penyakit Terverifikasi</label>
                 <SearchSelect
                   options={penyakitOpts}
                   value={draftFilters.penyakit_terverifikasi || null}

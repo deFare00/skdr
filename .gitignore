@@ -6,6 +6,7 @@ out/
 .env.*.local
 .env.yosua
 /api/
+/docs/
 *.tsbuildinfo
 next-env.d.ts
 .DS_Store
