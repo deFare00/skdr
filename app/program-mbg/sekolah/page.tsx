@@ -1,5 +1,5 @@
-import MbgDirectoryViews from '@/components/program-mbg/MbgDirectoryViews'
+import SekolahManager from '@/components/program-mbg/SekolahManager'
 
 export default function SekolahMbgPage() {
-  return <MbgDirectoryViews kind="sekolah" />
+  return <SekolahManager />
 }

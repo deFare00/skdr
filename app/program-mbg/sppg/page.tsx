@@ -1,5 +1,5 @@
-import MbgDirectoryViews from '@/components/program-mbg/MbgDirectoryViews'
+import SppgManager from '@/components/program-mbg/SppgManager'
 
 export default function SppgPage() {
-  return <MbgDirectoryViews kind="sppg" />
+  return <SppgManager />
 }

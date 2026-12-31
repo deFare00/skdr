@@ -1,5 +1,5 @@
-import MbgDirectoryViews from '@/components/program-mbg/MbgDirectoryViews'
+import SlhsList from '@/components/program-mbg/SlhsList'
 
 export default function LabSlhsPage() {
-  return <MbgDirectoryViews kind="lab-slhs" />
+  return <SlhsList />
 }

@@ -1,14 +1,10 @@
-﻿'use client'
-// PR 034: wizard Keracunan Pangan MBG — 6 langkah (Laporan Cepat → Kasus & Gejala → Menu & Penanganan → Kesehatan Lingkungan →
-// Laboratorium → Lampiran & Kirim). Pola sama dengan Pengawasan Gizi: stepper "n/m wajib" + lompat ke isian belum valid, autosave 1,5 dtk,
-// cadangan lokal, konfirmasi tinggalkan halaman. Laporan cepat: cukup 4 isian wajib lalu "Kirim Laporan Cepat" dari langkah 1.
+'use client'
+// Wizard Keracunan Pangan MBG — 6 langkah terpandu, 100% SATUSEHAT Design System (0 raw Tailwind palette, 0 <style> tags)
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, CircleAlert, ClipboardList, Loader2, Pencil, RotateCcw, Save, Send, TriangleAlert, Zap } from 'lucide-react'
-import { TtdkAlert, TtdkBadge, TtdkButton, ttdkToast } from '@/components/ui/Satusehat'
-type KpBadgeVariant = 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral' | 'disabled'
-const kpStatusVariant = (st?: string): KpBadgeVariant => (st === 'ditutup' ? 'neutral' : st === 'dilaporkan' ? 'info' : st === 'draf' ? 'warning' : 'success')
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, CircleAlert, ClipboardList, FilePlus2, History, Loader2, LogOut, Pencil, Printer, RotateCcw, Save, Send, Zap } from 'lucide-react'
+import { TtdkAlert, TtdkBadge, TtdkButton, TtdkCard, ttdkToast } from '@/components/ui/Satusehat'
 import { ApiError } from '@/lib/pe-api'
 import { PUBLIC_BASE_PATH } from '@/lib/public-path'
 import { useAuth } from '@/lib/skdr-auth'
@@ -17,18 +13,18 @@ import { isFilled, isVisible, overall, stepStats, visibleFields, type Data, type
 import { lapFetch, useGeo } from '@/lib/laporan/api'
 import type { FieldCtx } from '@/components/laporan/LaporanFields'
 import { Stepper } from '@/components/laporan/LaporanWizard'
+import { setBreadcrumbLeafLabel } from '@/components/layout/Breadcrumbs'
 import { KP_STEPS } from '@/lib/keracunan-mbg/def'
 import { hasil, quickErrors, validate } from '@/lib/keracunan-mbg/rules'
 import { EVENT_LABEL, KP_API, KP_HREF, kpFetch, STATUS_LABEL, viewStatus, type KpLampiran, type KpRecord } from '@/lib/keracunan-mbg/api'
 import { HasilPanel, KpFieldView, type KpCtx } from './KpFields'
 
-const card = 'rounded-xl border border-slate-200 bg-white shadow-xs'
-const badge = (cls: string) => `inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${cls}`
+type KpBadgeVariant = 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral' | 'disabled'
+const kpStatusVariant = (st?: string): KpBadgeVariant => (st === 'ditutup' ? 'neutral' : st === 'dilaporkan' ? 'info' : st === 'draf' ? 'warning' : 'success')
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'blocked'
 const localKey = (id: number | null) => `skdr-kpm-local:${id ?? 'baru'}`
 const PREFILL_KEYS = ['pelapor_hp', 'pelapor_email', 'provinsi_id', 'kabkota_id', 'kecamatan', 'kecamatan_nama']
 
-/** drop computed / pseudo keys and values of hidden fields before sending */
 function prune(d: Data): Data {
   const out: Data = {}
   Object.entries(d).forEach(([k, v]) => { if (!k.startsWith('_')) out[k] = v })
@@ -76,7 +72,6 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
   const editable = !viewOnly && can('pe_input') && status !== 'ditutup'
   const today = refs?.today || '9999-12-31'
 
-  // ── load ──────────────────────────────────────────────────────────────────
   useEffect(() => {
     let off = false
     ;(async () => {
@@ -100,7 +95,7 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
         } else {
           const j = await kpFetch<{ data: KpRecord }>(`${KP_API}/${rid}`)
           if (off) return
-          setRec(j.data); setLampiran(j.data.lampiran)
+          setRec(j.data); setLampiran(j.data.lampiran || [])
           d = { ...j.data.data }
           if (local && j.data.status !== 'ditutup' && (!j.data.updated_at || local.at > j.data.updated_at)) setLocalDraft(local)
         }
@@ -114,22 +109,24 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
   }, [rid]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    const curStepTitle = steps[stepIdx]?.title
+    setBreadcrumbLeafLabel(rec?.no_laporan ? `${rec.no_laporan}${curStepTitle ? ` · ${curStepTitle}` : ''}` : null)
+    return () => setBreadcrumbLeafLabel(null)
+  }, [rec?.no_laporan, stepIdx, steps])
+
+  useEffect(() => {
     if (data.provinsi_id) geo.loadKab(String(data.provinsi_id))
     if (data.kabkota_id) geo.loadKec(String(data.kabkota_id))
   }, [data.provinsi_id, data.kabkota_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── validation ────────────────────────────────────────────────────────────
   const ev = useMemo(() => validate(data, today), [data, today])
 
-  // ── save ──────────────────────────────────────────────────────────────────
   const writeLocal = () => { try { localStorage.setItem(localKey(ridRef.current), JSON.stringify({ data: dataRef.current, at: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 19).replace('T', ' ') })) } catch {} }
   const clearLocal = () => { try { localStorage.removeItem(localKey(ridRef.current)); localStorage.removeItem(localKey(null)) } catch {} }
 
   const save = useCallback(async (force = false): Promise<number | null> => {
     if (inflight.current) { await inflight.current; if (!dirty.current) return ridRef.current }
-    // new report: create the draft once the 4 required fields are valid (or the user explicitly saves)
     if (!ridRef.current && !force && quickErrors(dataRef.current, today).length) { writeLocal(); setSaveState('dirty'); return null }
-    // already reported: the server only accepts valid data — keep it local until the errors are fixed
     if (statusRef.current === 'dilaporkan' && validate(dataRef.current, today).errors.length) { writeLocal(); setSaveState('blocked'); return null }
     const run = (async () => {
       dirty.current = false
@@ -189,7 +186,6 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
     return () => { window.removeEventListener('beforeunload', before); document.removeEventListener('click', click, true) }
   }, [])
 
-  // ── progress ──────────────────────────────────────────────────────────────
   const errors = useMemo(() => [...ev.errors, ...serverErrs.filter((s) => !ev.errors.some((e) => e.key === s.key && e.msg === s.msg))], [ev, serverErrs])
   const warnings = ev.warnings
   const stats = useMemo(() => stepStats({ steps }, data, errors), [steps, data, errors])
@@ -234,6 +230,14 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
     const last = order.findIndex((i) => i.key === lastJump.current)
     const after = order.filter((i, n) => (last >= 0 ? n > last : i.si >= stepIdx))
     focusIssue(after.find((i) => i.key !== lastJump.current) || order[0])
+  }
+
+  const saveAndExit = async () => {
+    const id = await flush(true)
+    if (id || !dirty.current) {
+      ttdkToast.success('Laporan tersimpan')
+      router.push(KP_HREF)
+    }
   }
 
   const kirim = async (cepat: boolean) => {
@@ -288,26 +292,47 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
   return (
     <div className="w-full space-y-5 bg-page px-3 py-5 pb-24 sm:px-6 sm:py-6 md:pb-6 lg:px-8">
       <header className="skdr-section-head grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-center lg:gap-6" data-testid="page-header">
-        <div className="min-w-0 lg:col-span-8">
-          <h1 className="skdr-section-title text-xl sm:text-2xl font-bold tracking-tight text-slate-900">{rec ? (data.nama_sppg || 'Laporan Kejadian') : 'Laporan Kejadian Baru'}</h1>
-          <p className="skdr-section-desc mt-1.5 flex flex-wrap items-center gap-2 text-xs sm:text-sm leading-relaxed text-[var(--color-text-secondary)]">
-            {rec ? <>{[rec.kabkota, rec.provinsi].filter(Boolean).join(', ') || 'Wilayah belum diisi'}{data.tgl_kejadian ? ` · ${String(data.tgl_kejadian).replace('T', ' ')}` : ''}</> : 'Draf dibuat otomatis setelah 4 isian wajib terisi'}
+        <div className="min-w-0 lg:col-span-7">
+          <h1 className="skdr-section-title">{rec ? (data.nama_sppg || 'Laporan Kejadian MBG') : 'Laporan Keracunan Pangan MBG Baru'}</h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[var(--ttdk-text-icon-secondary)]">
+            <span className="font-sans font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">
+              {rec ? rec.no_laporan : 'Draf baru (nomor otomatis saat pertama tersimpan)'}
+            </span>
+            {rec && (
+              <span>· {[rec.kabkota, rec.provinsi].filter(Boolean).join(', ') || 'Wilayah belum diisi'}</span>
+            )}
             <TtdkBadge variant={kpStatusVariant(vs)} appearance="soft" size="sm" rounded="full" dot>{STATUS_LABEL[vs] || vs}</TtdkBadge>
-          </p>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center justify-start gap-3 text-xs lg:col-span-4 lg:justify-end shrink-0">
-          <span className="text-[var(--color-text-secondary)]" aria-live="polite">
+        <div className="flex flex-wrap items-center justify-start gap-2 text-xs lg:col-span-5 lg:justify-end shrink-0">
+          <span className="w-full text-left text-[var(--ttdk-text-icon-secondary)] lg:text-right" aria-live="polite">
             {saveState === 'saving' && <span className="inline-flex items-center gap-1"><Loader2 className="h-3.5 w-3.5 animate-spin" />Menyimpan…</span>}
-            {saveState === 'saved' && <span className="inline-flex items-center gap-1 text-[var(--color-success-600)]"><CheckCircle2 className="h-3.5 w-3.5" />{isDraf ? 'Draf tersimpan' : 'Tersimpan'}</span>}
+            {saveState === 'saved' && <span className="inline-flex items-center gap-1 text-[var(--ttdk-color-green-600)]"><CheckCircle2 className="h-3.5 w-3.5" />{isDraf ? 'Draf tersimpan' : 'Tersimpan'}</span>}
             {saveState === 'dirty' && (!ridRef.current ? 'Lengkapi 4 isian wajib — draf belum dibuat' : 'Belum tersimpan…')}
-            {saveState === 'blocked' && <span className="text-[var(--color-warning-700)]">Belum tersimpan — perbaiki isian yang belum valid</span>}
-            {saveState === 'error' && <span className="text-[var(--color-danger-600)]">Gagal menyimpan (tersimpan sementara di perangkat)</span>}
+            {saveState === 'blocked' && <span className="text-[var(--ttdk-text-icon-status-warning-strong)]">Belum tersimpan — perbaiki isian belum valid</span>}
+            {saveState === 'error' && <span className="text-[var(--ttdk-text-icon-status-error-strong)]">Gagal menyimpan (tersimpan sementara di perangkat)</span>}
             {saveState === 'idle' && !editable && 'Hanya baca'}
           </span>
+          <Link href={KP_HREF}>
+            <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" iconLeft={<ArrowLeft className="h-3.5 w-3.5" />}>Daftar</TtdkButton>
+          </Link>
+          {rec && (
+            <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" onClick={() => window.print()} iconLeft={<Printer className="h-3.5 w-3.5" />}>Cetak</TtdkButton>
+          )}
+          {rec && can('pe_input') && (
+            <Link href={`${KP_HREF}/baru`}>
+              <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" iconLeft={<FilePlus2 className="h-3.5 w-3.5" />}>Baru</TtdkButton>
+            </Link>
+          )}
           {editable && (
-            <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" onClick={() => flush(true)} disabled={saveState === 'saving'} loading={saveState === 'saving'} iconLeft={<Save className="h-3.5 w-3.5" />} data-testid="kp-save">
-              {isDraf ? 'Simpan Draf' : 'Simpan'}
-            </TtdkButton>
+            <>
+              <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" onClick={() => flush(true)} disabled={saveState === 'saving'} loading={saveState === 'saving'} iconLeft={<Save className="h-3.5 w-3.5" />} data-testid="kp-save">
+                Simpan
+              </TtdkButton>
+              <TtdkButton type="button" variant="primary" appearance="soft" size="sm" onClick={saveAndExit} disabled={saveState === 'saving'} iconLeft={<LogOut className="h-3.5 w-3.5" />}>
+                Simpan &amp; Keluar
+              </TtdkButton>
+            </>
           )}
           {viewOnly && rec && rec.status !== 'ditutup' && can('pe_input') && (
             <Link href={`${KP_HREF}/${rec.id}/${step.id}`}>
@@ -318,43 +343,43 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
       </header>
 
       {localDraft && editable && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-info-200)] bg-[var(--color-info-50)] px-4 py-3 text-xs text-[var(--color-info-800)]">
-          <span className="inline-flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Ada isian yang belum sempat tersimpan ke server ({localDraft.at}).</span>
-          <span className="flex gap-2">
-            <TtdkButton type="button" variant="info" appearance="solid" size="sm" onClick={() => { commit({ ...localDraft.data }); setLocalDraft(null) }}>Pulihkan</TtdkButton>
+        <TtdkAlert variant="info" appearance="soft" rounded="md" title={`Ada isian yang belum sempat tersimpan ke server (${localDraft.at})`}>
+          <div className="mt-2 flex gap-2">
+            <TtdkButton type="button" variant="info" appearance="solid" size="sm" onClick={() => { commit({ ...localDraft.data }); setLocalDraft(null) }} iconLeft={<RotateCcw className="h-3.5 w-3.5" />}>Pulihkan</TtdkButton>
             <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" onClick={() => { clearLocal(); setLocalDraft(null) }}>Abaikan</TtdkButton>
-          </span>
-        </div>
+          </div>
+        </TtdkAlert>
       )}
       {status === 'dilaporkan' && editable && (
         <TtdkAlert
           variant="info"
           appearance="soft"
+          rounded="md"
           title={`Laporan sudah dikirim${rec?.reported_at ? ` pada ${rec.reported_at} WIB` : ''}`}
           description="Perubahan tetap tersimpan otomatis selama semua isian valid. Untuk perkembangan kasus per hari gunakan Update Harian di halaman ringkasan."
         />
       )}
       {status === 'ditutup' && (
-        <TtdkAlert
-          variant="neutral"
-          appearance="soft"
-          title={`Kejadian sudah ditutup${rec?.closed_at ? ` pada ${rec.closed_at} WIB` : ''}`}
-          description="Buka kembali dari halaman ringkasan untuk mengubah."
-        />
+        <TtdkAlert variant="neutral" appearance="soft" rounded="md" title={`Kejadian sudah ditutup${rec?.closed_at ? ` pada ${rec.closed_at} WIB` : ''}`} description="Buka kembali dari halaman ringkasan untuk mengubah." />
       )}
-      {!can('pe_input') && <TtdkAlert variant="info" appearance="soft" title="Akun Anda hanya dapat melihat" description="Input laporan butuh hak akses Input (pe_input)." />}
+      {!can('pe_input') && <TtdkAlert variant="info" appearance="soft" rounded="md" title="Akun Anda hanya dapat melihat" description="Input laporan butuh hak akses Input (pe_input)." />}
 
-      <style>{`
-        .pe-flash { animation: peFlash 1.4s ease-out } @keyframes peFlash { 0%,40% { box-shadow: 0 0 0 4px rgba(245,158,11,.35); border-radius: 12px } 100% { box-shadow: 0 0 0 0 rgba(245,158,11,0) } }
-        [data-field] { scroll-margin-top: 100px }
-      `}</style>
       <div id="kp-form-top" className="scroll-mt-4" />
       <Stepper def={{ steps }} stats={stats} tot={tot} stepIdx={stepIdx} goto={goto} errorsCount={errors.length} jumpNext={jumpNext} editable={editable} />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-5 xl:col-span-9">
-          {step.desc && <p className="text-xs text-slate-500">{step.desc}</p>}
-          {step.id === 's4' && <p className="text-[11px] text-slate-400">Bagian yang belum diisi diciutkan — klik judul bagian untuk membuka. {editable && <button type="button" className="font-semibold text-primary hover:underline" onClick={() => setOpenSec(Object.fromEntries(step.sections.map((se) => [se.id, true])))}>Buka semua</button>}</p>}
+          {step.desc && <p className="text-xs text-[var(--ttdk-text-icon-secondary)]">{step.desc}</p>}
+          {step.id === 's4' && (
+            <p className="text-xs text-[var(--ttdk-text-icon-secondary)]">
+              Bagian yang belum diisi diciutkan agar ringkas — klik judul bagian untuk membuka.{' '}
+              {editable && (
+                <button type="button" className="font-semibold text-[var(--ttdk-brand-strong)] hover:underline" onClick={() => setOpenSec(Object.fromEntries(step.sections.map((se) => [se.id, true])))}>
+                  Buka semua (10 bagian)
+                </button>
+              )}
+            </p>
+          )}
           {step.sections.filter((se) => isVisible(se, data)).map((se) => {
             const fields = se.fields.filter((f) => isVisible(f, data))
             const real = fields.filter((f) => !f.key.startsWith('_'))
@@ -363,43 +388,65 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
             const collapsible = step.id === 's4'
             const open = !collapsible || (openSec[se.id] ?? (isi > 0 || nErr > 0))
             return (
-              <section key={se.id} className={`${card} p-4 sm:p-5 ${se.tone === 'accent' ? 'border-primary/30 ring-1 ring-primary/10' : ''}`} data-section={se.id}>
-                {collapsible ? (
-                  <button type="button" onClick={() => setOpenSec((o) => ({ ...o, [se.id]: !open }))} aria-expanded={open} className="flex w-full items-center justify-between gap-2 text-left">
-                    <span className="skdr-section-head !mb-0"><span className="skdr-section-title block">{se.title}</span>{se.desc && <span className="skdr-section-desc block">{se.desc}</span>}</span>
-                    <span className="flex shrink-0 items-center gap-2 text-[11px]">
-                      {nErr > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-700">{nErr} perlu diperbaiki</span>}
-                      <span className={`rounded-full px-2 py-0.5 font-semibold ${isi ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{isi ? `${isi} terisi` : 'belum diisi'}</span>
-                      <ChevronDown className={`h-4 w-4 text-slate-400 transition ${open ? 'rotate-180' : ''}`} />
-                    </span>
-                  </button>
-                ) : <div className="skdr-section-head"><h2 className="skdr-section-title">{se.title}</h2>{se.desc && <p className="skdr-section-desc">{se.desc}</p>}</div>}
-                {open && (
-                  <div className={`grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2 ${collapsible ? 'mt-4' : ''}`}>
-                    {fields.map((f) => <KpFieldView key={f.key} f={f} ctx={kctx} />)}
-                  </div>
-                )}
-              </section>
+              <div key={se.id} data-section={se.id}>
+                <TtdkCard
+                  variant="bordered"
+                  size="md"
+                  rounded="md"
+                  className={se.tone === 'accent' ? 'border-[var(--ttdk-brand-300)] bg-[var(--ttdk-brand-subtle)]/35' : ''}
+                  title={
+                    collapsible ? (
+                      <button type="button" onClick={() => setOpenSec((o) => ({ ...o, [se.id]: !open }))} aria-expanded={open} className="flex w-full items-center justify-between gap-2 text-left">
+                        <span className="font-bold text-[var(--ttdk-text-icon-primary)]">{se.title}</span>
+                        <span className="flex shrink-0 items-center gap-2">
+                          {nErr > 0 && <TtdkBadge variant="warning" appearance="soft" size="sm" rounded="full">{nErr} perlu diperbaiki</TtdkBadge>}
+                          <TtdkBadge variant={isi ? 'success' : 'neutral'} appearance="soft" size="sm" rounded="full">{isi ? `${isi} terisi` : 'belum diisi'}</TtdkBadge>
+                          <ChevronDown className={`h-4 w-4 text-[var(--ttdk-text-icon-disabled)] transition ${open ? 'rotate-180' : ''}`} />
+                        </span>
+                      </button>
+                    ) : se.title
+                  }
+                  subtitle={!collapsible ? se.desc : undefined}
+                >
+                  {open && (
+                    <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                      {fields.map((f) => <KpFieldView key={f.key} f={f} ctx={kctx} />)}
+                    </div>
+                  )}
+                </TtdkCard>
+              </div>
             )
           })}
+
           {stepIdx === 0 && isDraf && editable && (
-            <div className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${quick.length ? 'border-slate-200 bg-white' : 'border-emerald-200 bg-emerald-50'}`}>
-              <div className="text-xs">
-                <p className="flex items-center gap-1.5 font-bold text-slate-800"><Zap className="h-4 w-4 text-amber-500" /> Laporan cepat</p>
-                <p className="mt-0.5 text-slate-600">{quick.length ? `Lengkapi ${quick.length} isian di atas untuk dapat mengirim laporan cepat.` : errors.length ? `Isian wajib lengkap, tetapi ada ${errors.length} isian lain yang belum valid.` : 'Isian wajib lengkap — laporan dapat dikirim sekarang dan dilengkapi kemudian.'}</p>
+            <TtdkCard
+              variant="bordered"
+              size="md"
+              rounded="md"
+              className={quick.length ? '' : 'border-[var(--ttdk-color-green-200)] bg-[var(--ttdk-color-green-100)]/40'}
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="text-xs">
+                  <p className="flex items-center gap-1.5 font-bold text-[var(--ttdk-text-icon-primary)]">
+                    <Zap className="h-4 w-4 text-[var(--ttdk-color-yellow-600)]" /> Laporan Cepat (4 Isian Wajib)
+                  </p>
+                  <p className="mt-0.5 text-[var(--ttdk-text-icon-secondary)]">
+                    {quick.length ? `Lengkapi ${quick.length} isian wajib di atas untuk dapat mengirim laporan cepat.` : errors.length ? `Isian wajib lengkap, tetapi ada ${errors.length} isian lain yang belum valid.` : 'Isian wajib lengkap — laporan dapat dikirim sekarang dan dilengkapi bertahap kemudian.'}
+                  </p>
+                </div>
+                <TtdkButton type="button" variant="warning" appearance="solid" size="sm" onClick={() => kirim(true)} disabled={busy || quick.length > 0} loading={busy} data-testid="kp-kirim-cepat" iconLeft={<Zap className="h-4 w-4" />}>
+                  Kirim Laporan Cepat
+                </TtdkButton>
               </div>
-              <TtdkButton type="button" variant="warning" appearance="solid" size="sm" onClick={() => kirim(true)} disabled={busy || quick.length > 0} loading={busy} data-testid="kp-kirim-cepat" iconLeft={<Zap className="h-4 w-4" />}>
-                Kirim Laporan Cepat
-              </TtdkButton>
-            </div>
+            </TtdkCard>
           )}
           {last && <Review data={data} stats={stats} errors={errors} warnings={warnings} editable={editable} goto={goto} focusIssue={focusIssue} />}
 
-          <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-2 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-card)]/95 px-3 py-2.5 backdrop-blur md:static md:border-0 md:bg-transparent md:p-0">
+          <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-2 border-t border-[var(--ttdk-stroke-subtle)] bg-[var(--ttdk-bg-card)]/95 px-3 py-2.5 backdrop-blur md:static md:border-0 md:bg-transparent md:p-0">
             <TtdkButton type="button" variant="neutral" appearance="outline" size="sm" disabled={stepIdx === 0} onClick={() => goto(stepIdx - 1)} iconLeft={<ArrowLeft className="h-4 w-4" />}>
               Sebelumnya
             </TtdkButton>
-            <span className="text-[11px] font-semibold text-[var(--color-text-secondary)] md:hidden">{stepIdx + 1}/{steps.length} · {tot.pct}%</span>
+            <span className="text-[11px] font-semibold tabular-nums text-[var(--ttdk-text-icon-secondary)] md:hidden">{stepIdx + 1}/{steps.length} · {tot.pct}%</span>
             {!last ? (
               <TtdkButton type="button" variant="primary" appearance="solid" size="sm" onClick={() => goto(stepIdx + 1)} data-testid="kp-next" iconRight={<ArrowRight className="h-4 w-4" />}>
                 Berikutnya
@@ -410,20 +457,22 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
               </TtdkButton>
             ) : (
               <TtdkButton type="button" variant="primary" appearance="solid" size="sm" onClick={selesai} disabled={!editable || busy} loading={busy} data-testid="kp-selesai" iconLeft={<CheckCircle2 className="h-4 w-4" />}>
-                Simpan &amp; ke ringkasan
+                Simpan &amp; ke Ringkasan
               </TtdkButton>
             )}
           </div>
         </div>
 
-        <aside className="space-y-5 xl:col-span-3">
-          <div className={`${card} p-4`}>
-            <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]"><ClipboardList className="h-4 w-4" /> Kejadian</div>
-            <dl className="space-y-1.5 text-xs text-[var(--color-text-secondary)]">
-              <div className="flex justify-between gap-2"><dt>Nomor</dt><dd className="font-mono font-semibold text-[var(--color-text-primary)]">{rec?.no_laporan || '—'}</dd></div>
+        <aside className="space-y-4 xl:col-span-3">
+          <TtdkCard variant="bordered" size="sm" rounded="md">
+            <div className="mb-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]">
+              <ClipboardList className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Status Kejadian
+            </div>
+            <dl className="space-y-1.5 text-xs text-[var(--ttdk-text-icon-secondary)]">
+              <div className="flex justify-between gap-2"><dt>Nomor</dt><dd className="font-sans font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">{rec?.no_laporan || '—'}</dd></div>
               <div className="flex justify-between gap-2"><dt>Status</dt><dd><TtdkBadge variant={kpStatusVariant(vs)} appearance="soft" size="sm" rounded="full" dot>{STATUS_LABEL[vs] || vs}</TtdkBadge></dd></div>
-              <div className="flex justify-between gap-2"><dt>Dibuat oleh</dt><dd className="text-right">{rec?.created_by_name || user?.full_name || user?.username || '—'}</dd></div>
-              <div className="flex justify-between gap-2"><dt>Kelengkapan wajib</dt><dd className="font-semibold text-[var(--color-text-primary)]">{tot.done}/{tot.total}</dd></div>
+              <div className="flex justify-between gap-2"><dt>Dibuat oleh</dt><dd className="text-right text-[var(--ttdk-text-icon-primary)]">{rec?.created_by_name || user?.full_name || user?.username || '—'}</dd></div>
+              <div className="flex justify-between gap-2"><dt>Kelengkapan wajib</dt><dd className="font-semibold tabular-nums text-[var(--ttdk-text-icon-primary)]">{tot.done}/{tot.total}</dd></div>
             </dl>
             <div className="mt-3"><HasilPanel h={hasil(data)} compact /></div>
             {errors.length > 0 && editable && (
@@ -431,21 +480,31 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
                 {errors.length} isian belum valid — lompat
               </TtdkButton>
             )}
-          </div>
+          </TtdkCard>
+
           {warnings.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-700"><TriangleAlert className="h-4 w-4" /> Cek silang</div>
-              <ul className="space-y-1 text-xs text-amber-800">{Array.from(new Set(warnings.map((w) => w.msg))).map((m) => <li key={m}>• {m}</li>)}</ul>
-              <p className="mt-2 text-[10px] text-amber-600">Peringatan tidak menghalangi pengiriman.</p>
-            </div>
+            <TtdkAlert variant="warning" appearance="soft" rounded="md" title="Cek Silang">
+              <ul className="mt-1 space-y-1 text-xs">{Array.from(new Set(warnings.map((w) => w.msg))).map((m) => <li key={m}>• {m}</li>)}</ul>
+              <p className="mt-1.5 text-[11px] opacity-80">Peringatan tidak menghalangi pengiriman.</p>
+            </TtdkAlert>
           )}
+
           {rec && rec.events.length > 0 && (
-            <div className={`${card} p-4`}>
-              <div className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Riwayat</div>
-              <ul className="space-y-2 text-[11px] text-slate-600">
-                {rec.events.slice(0, 6).map((e, i) => <li key={i} className="border-l-2 border-slate-200 pl-2"><span className="font-mono text-slate-400">{e.at} WIB</span><br />{EVENT_LABEL[e.event] || e.event}{e.note ? ` · ${e.note}` : ''}</li>)}
+            <TtdkCard variant="bordered" size="sm" rounded="md">
+              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ttdk-text-icon-secondary)]">
+                <History className="h-4 w-4 text-[var(--ttdk-brand-strong)]" /> Riwayat
+              </div>
+              <ul className="space-y-2 text-[11px] text-[var(--ttdk-text-icon-secondary)]">
+                {rec.events.slice(0, 6).map((e, i) => (
+                  <li key={i} className="border-l-2 border-[var(--ttdk-stroke-subtle)] pl-2">
+                    <span className="font-sans text-[10.5px] tabular-nums text-[var(--ttdk-text-icon-disabled)]">{e.at} WIB</span>
+                    <br />
+                    <span className="font-medium text-[var(--ttdk-text-icon-primary)]">{EVENT_LABEL[e.event] || e.event}</span>
+                    {e.note ? ` · ${e.note}` : ''}
+                  </li>
+                ))}
               </ul>
-            </div>
+            </TtdkCard>
           )}
         </aside>
       </div>
@@ -453,41 +512,59 @@ export default function KpWizard({ rid, stepId = 's1', viewOnly = false }: { rid
   )
 }
 
-// ─── Tinjau (di langkah terakhir) ────────────────────────────────────────────
 function Review({ data, stats, errors, warnings, editable, goto, focusIssue }: {
   data: Data; stats: ReturnType<typeof stepStats>; errors: Issue[]; warnings: Issue[]; editable: boolean; goto: (i: number) => void; focusIssue: (i: Issue) => void
 }) {
   return (
     <div className="space-y-4" data-testid="kp-review">
-      <h2 className="text-sm font-bold text-slate-800">Tinjau sebelum mengirim</h2>
+      <h2 className="text-sm font-bold text-[var(--ttdk-text-icon-primary)]">Tinjau sebelum mengirim</h2>
       {errors.length > 0 ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
-          <div className="mb-2 flex items-center gap-2 font-bold"><CircleAlert className="h-4 w-4" /> {errors.length} isian perlu diperbaiki</div>
-          <ul className="space-y-1">{errors.map((e) => <li key={e.key + e.msg}><button type="button" onClick={() => focusIssue(e)} className="text-left hover:underline">• <b>{KP_STEPS.find((s) => s.id === e.step)?.title}:</b> {e.msg}</button></li>)}</ul>
-        </div>
+        <TtdkAlert variant="warning" appearance="soft" rounded="md" title={`${errors.length} isian perlu diperbaiki`}>
+          <ul className="mt-1.5 space-y-1 text-xs">
+            {errors.map((e) => (
+              <li key={e.key + e.msg}>
+                <button type="button" onClick={() => focusIssue(e)} className="text-left hover:underline">
+                  • <b>{KP_STEPS.find((s) => s.id === e.step)?.title}:</b> {e.msg}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </TtdkAlert>
       ) : (
-        <TtdkAlert variant="success" appearance="soft" title="Semua isian valid — laporan siap dikirim." />
+        <TtdkAlert variant="success" appearance="soft" rounded="md" title="Semua isian valid — laporan siap dikirim." />
       )}
       {warnings.length > 0 && (
-        <div className="rounded-xl border border-amber-100 bg-white p-4 text-xs text-amber-800">
-          <div className="mb-1 flex items-center gap-2 font-bold"><TriangleAlert className="h-4 w-4" /> Cek silang (boleh tetap dikirim)</div>
-          <ul className="space-y-0.5">{Array.from(new Set(warnings.map((w) => w.msg))).map((m) => <li key={m}>• {m}</li>)}</ul>
-        </div>
+        <TtdkAlert variant="warning" appearance="outline" rounded="md" title="Cek silang (boleh tetap dikirim)">
+          <ul className="mt-1 space-y-0.5 text-xs">{Array.from(new Set(warnings.map((w) => w.msg))).map((m) => <li key={m}>• {m}</li>)}</ul>
+        </TtdkAlert>
       )}
       <HasilPanel h={hasil(data)} />
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {KP_STEPS.map((st, i) => {
           const n = stats[i].errs.length
           const fields = visibleFields(st, data).filter((f) => !f.key.startsWith('_'))
           const isi = fields.filter((f) => isFilled(data[f.key])).length
           return (
-            <div key={st.id} className={`${card} flex items-center justify-between gap-2 px-4 py-3 text-xs`}>
-              <span className="flex items-center gap-2">
-                <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold text-white ${n ? 'bg-amber-500' : isi ? 'bg-emerald-500' : 'bg-slate-300'}`}>{n || i + 1}</span>
-                <span><b className="text-slate-800">{st.title}</b><span className="block text-[10px] text-slate-400">{isi}/{fields.length} isian terisi{n ? ` · ${n} perlu diperbaiki` : ''}</span></span>
-              </span>
-              {editable && <button type="button" onClick={() => goto(i)} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"><Pencil className="h-3 w-3" /> Ubah</button>}
-            </div>
+            <TtdkCard key={st.id} variant="bordered" size="sm" rounded="md">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="flex items-center gap-2">
+                  <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold text-[var(--ttdk-text-icon-stay-white)] ${n ? 'bg-[var(--ttdk-color-coral-500)]' : isi ? 'bg-[var(--ttdk-color-green-500)]' : 'bg-[var(--ttdk-color-neutral-300)]'}`}>
+                    {n || i + 1}
+                  </span>
+                  <span>
+                    <b className="text-[var(--ttdk-text-icon-primary)]">{st.title}</b>
+                    <span className="block text-[10.5px] text-[var(--ttdk-text-icon-secondary)]">
+                      {isi}/{fields.length} isian terisi{n ? ` · ${n} perlu diperbaiki` : ''}
+                    </span>
+                  </span>
+                </span>
+                {editable && (
+                  <TtdkButton type="button" variant="primary" appearance="ghost" size="sm" rounded="md" onClick={() => goto(i)} iconLeft={<Pencil className="h-3 w-3" />}>
+                    Ubah
+                  </TtdkButton>
+                )}
+              </div>
+            </TtdkCard>
           )
         })}
       </div>

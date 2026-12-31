@@ -48,6 +48,34 @@ import {
   updateLocalIndividu,
   updateLocalLampiran,
 } from '@/lib/laporan/local-store'
+import {
+  addLocalKpHarian,
+  addLocalKpLampiran,
+  closeLocalKp,
+  createLocalKp,
+  createLocalSekolah,
+  createLocalSlhs,
+  deleteLocalKp,
+  deleteLocalKpHarian,
+  deleteLocalKpLampiran,
+  deleteLocalSekolah,
+  deleteLocalSlhs,
+  getLocalKp,
+  getLocalKpLampiranFile,
+  getLocalKpPrefill,
+  getLocalSlhs,
+  listLocalKp,
+  listLocalSekolah,
+  listLocalSlhs,
+  listLocalSppg,
+  lookupLocalSppgRef,
+  reopenLocalKp,
+  submitLocalKp,
+  updateLocalKp,
+  updateLocalSekolah,
+  updateLocalSlhs,
+  updateLocalSppg,
+} from '@/lib/program-mbg/local-store'
 import { EBS_LAMPIRAN_LIMITS, EBS_OPSI, EBS_PENYAKIT_LIST, findEbsSop } from '@/lib/laporan/ebs-reference'
 import { fetchStgJson, getStgApiBaseUrl } from '@/lib/skdr-stg-api'
 import { getPreviewZoonosisNewPayload } from '@/lib/preview-zoonosis'
@@ -860,6 +888,207 @@ async function handle(
 
   if (subPath === '/dasbor/mbg/keracunan') {
     return NextResponse.json(getPreviewMbgKeracunanPayload(scope, scopedParams))
+  }
+
+  // ── Program MBG Standalone / Preview CRUD (Keracunan Pangan, LAB SLHS, SPPG, Sekolah) ──
+  const mbgActor = previewUser?.full_name || previewUser?.username || 'Administrator'
+
+  if (subPath === '/keracunan-mbg-ref/prefill' && method === 'GET') {
+    return NextResponse.json({ success: true, preview_mode: true, data: getLocalKpPrefill(mbgActor) })
+  }
+  if (subPath === '/keracunan-mbg-ref/sppg' && method === 'GET') {
+    const q = scopedParams.get('q') || ''
+    const kab = scopedParams.get('kabkota_id')
+    return NextResponse.json({ success: true, preview_mode: true, data: lookupLocalSppgRef(q, kab) })
+  }
+  if (subPath === '/keracunan-mbg/export' && method === 'GET') {
+    const all = listLocalKp(new URLSearchParams({ ...Object.fromEntries(scopedParams), page: '1', per_page: '1000' }))
+    const esc = (v: unknown) => {
+      const s = String(v ?? '')
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    }
+    const header = ['No MBG', 'Tgl Pelaporan', 'Tgl Kejadian', 'Petugas Pelapor', 'Provinsi', 'Kab/Kota', 'Kecamatan', 'Desa', 'Sekolah', 'SPPG', 'Yayasan', 'Kasus', 'Meninggal', 'Attack Rate (%)', 'Status Lab', 'Status']
+    const lines = [
+      header.map(esc).join(','),
+      ...all.data.map((r) => [r.no_laporan, r.tgl_lapor || '', r.tgl_kejadian || '', r.pelapor_nama || '', r.provinsi || '', r.kabkota || '', r.kecamatan || '', r.desa || '', r.sekolah || '', r.nama_sppg || '', r.yayasan_sppg || '', r.kasus ?? 0, r.meninggal ?? 0, r.ar ?? '', r.lab_status, r.status].map(esc).join(',')),
+    ]
+    return new NextResponse('\uFEFF' + lines.join('\r\n'), {
+      status: 200,
+      headers: {
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="keracunan-pangan-mbg-${new Date().toISOString().slice(0, 10)}.csv"`,
+      },
+    })
+  }
+  if (subPath === '/keracunan-mbg') {
+    if (method === 'GET') {
+      const res = listLocalKp(scopedParams)
+      return NextResponse.json({ success: true, preview_mode: true, ...res })
+    }
+    if (method === 'POST') {
+      const body = await req.json().catch(() => ({}))
+      const rec = createLocalKp(body?.data || {}, mbgActor)
+      return NextResponse.json({ success: true, preview_mode: true, data: rec }, { status: 201 })
+    }
+  }
+  const kpLampMatch = subPath.match(/^\/keracunan-mbg\/(\d+)\/lampiran(?:\/(\d+))?$/)
+  if (kpLampMatch) {
+    const recId = Number(kpLampMatch[1])
+    const lid = kpLampMatch[2] ? Number(kpLampMatch[2]) : null
+    if (method === 'POST' && !lid) {
+      const kategori = (req.nextUrl.searchParams.get('kategori') || 'umum') as 'umum' | 'lab' | 'gejala'
+      const nama = req.nextUrl.searchParams.get('nama') || 'lampiran.bin'
+      const judul = req.nextUrl.searchParams.get('judul') || nama
+      const tipe = req.headers.get('content-type') || 'application/octet-stream'
+      const buf = Buffer.from(await req.arrayBuffer())
+      const item = addLocalKpLampiran(recId, kategori, nama, judul, tipe, buf.length, buf.toString('base64'))
+      if (!item) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: item }, { status: 201 })
+    }
+    if (method === 'GET' && lid) {
+      const f = getLocalKpLampiranFile(recId, lid)
+      if (!f) return NextResponse.json({ success: false, error: 'Lampiran tidak ditemukan' }, { status: 404 })
+      return new NextResponse(Buffer.from(f.content_b64, 'base64'), {
+        status: 200,
+        headers: { 'content-type': f.tipe, 'content-disposition': `inline; filename="${f.nama_file.replace(/"/g, '')}"` },
+      })
+    }
+    if (method === 'DELETE' && lid) {
+      const ok = deleteLocalKpLampiran(recId, lid)
+      if (!ok) return NextResponse.json({ success: false, error: 'Lampiran tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true })
+    }
+  }
+  const kpHarianMatch = subPath.match(/^\/keracunan-mbg\/(\d+)\/harian(?:\/(\d+))?$/)
+  if (kpHarianMatch) {
+    const recId = Number(kpHarianMatch[1])
+    const uid = kpHarianMatch[2] ? Number(kpHarianMatch[2]) : null
+    if (method === 'POST' && !uid) {
+      const body = await req.json().catch(() => ({}))
+      const rec = addLocalKpHarian(recId, body, mbgActor)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec, warnings: [] })
+    }
+    if (method === 'DELETE' && uid) {
+      const rec = deleteLocalKpHarian(recId, uid, mbgActor)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+  }
+  const kpActionMatch = subPath.match(/^\/keracunan-mbg\/(\d+)\/(kirim|tutup|buka)$/)
+  if (kpActionMatch && method === 'POST') {
+    const recId = Number(kpActionMatch[1])
+    const act = kpActionMatch[2]
+    if (act === 'kirim') {
+      const res = submitLocalKp(recId, mbgActor)
+      if (!res.rec) return NextResponse.json({ success: false, error: res.error }, { status: 404 })
+      if (!res.ok) return NextResponse.json({ success: false, error: res.error, data: res.rec }, { status: 422 })
+      return NextResponse.json({ success: true, preview_mode: true, data: res.rec })
+    }
+    if (act === 'tutup') {
+      const body = await req.json().catch(() => ({}))
+      const rec = closeLocalKp(recId, String(body?.kesimpulan || ''), body?.penyebab || null, mbgActor)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    const rec = reopenLocalKp(recId, mbgActor)
+    if (!rec) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+    return NextResponse.json({ success: true, preview_mode: true, data: rec })
+  }
+  const kpItemMatch = subPath.match(/^\/keracunan-mbg\/(\d+)$/)
+  if (kpItemMatch) {
+    const recId = Number(kpItemMatch[1])
+    if (method === 'GET') {
+      const rec = getLocalKp(recId)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'PUT') {
+      const body = await req.json().catch(() => ({}))
+      const rec = updateLocalKp(recId, body?.data || {}, mbgActor)
+      if (!rec) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'DELETE') {
+      const ok = deleteLocalKp(recId, mbgActor)
+      if (!ok) return NextResponse.json({ success: false, error: 'Laporan tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true })
+    }
+  }
+
+  // Pemeriksaan LAB SLHS
+  if (subPath === '/program-mbg/slhs') {
+    if (method === 'GET') {
+      const res = listLocalSlhs(scopedParams)
+      return NextResponse.json({ success: true, preview_mode: true, ...res })
+    }
+    if (method === 'POST') {
+      const body = await req.json().catch(() => ({}))
+      const rec = createLocalSlhs(body?.data || body || {}, mbgActor, Boolean(body?.submit))
+      return NextResponse.json({ success: true, preview_mode: true, data: rec }, { status: 201 })
+    }
+  }
+  const slhsItemMatch = subPath.match(/^\/program-mbg\/slhs\/(\d+)$/)
+  if (slhsItemMatch) {
+    const recId = Number(slhsItemMatch[1])
+    if (method === 'GET') {
+      const rec = getLocalSlhs(recId)
+      if (!rec) return NextResponse.json({ success: false, error: 'Pemeriksaan SLHS tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'PUT') {
+      const body = await req.json().catch(() => ({}))
+      const rec = updateLocalSlhs(recId, body?.data || body || {}, body?.submit)
+      if (!rec) return NextResponse.json({ success: false, error: 'Pemeriksaan SLHS tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'DELETE') {
+      const ok = deleteLocalSlhs(recId)
+      if (!ok) return NextResponse.json({ success: false, error: 'Pemeriksaan SLHS tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true })
+    }
+  }
+
+  // SPPG
+  if (subPath === '/program-mbg/sppg' && method === 'GET') {
+    const res = listLocalSppg(scopedParams)
+    return NextResponse.json({ success: true, preview_mode: true, ...res })
+  }
+  const sppgItemMatch = subPath.match(/^\/program-mbg\/sppg\/(\d+)$/)
+  if (sppgItemMatch && (method === 'PUT' || method === 'PATCH')) {
+    const recId = Number(sppgItemMatch[1])
+    const body = await req.json().catch(() => ({}))
+    const rec = updateLocalSppg(recId, body || {})
+    if (!rec) return NextResponse.json({ success: false, error: 'SPPG tidak ditemukan' }, { status: 404 })
+    return NextResponse.json({ success: true, preview_mode: true, data: rec })
+  }
+
+  // Sekolah
+  if (subPath === '/program-mbg/sekolah') {
+    if (method === 'GET') {
+      const res = listLocalSekolah(scopedParams)
+      return NextResponse.json({ success: true, preview_mode: true, ...res })
+    }
+    if (method === 'POST') {
+      const body = await req.json().catch(() => ({}))
+      const rec = createLocalSekolah(body || {}, mbgActor)
+      return NextResponse.json({ success: true, preview_mode: true, data: rec }, { status: 201 })
+    }
+  }
+  const sekolahItemMatch = subPath.match(/^\/program-mbg\/sekolah\/(\d+)$/)
+  if (sekolahItemMatch) {
+    const recId = Number(sekolahItemMatch[1])
+    if (method === 'PUT' || method === 'PATCH') {
+      const body = await req.json().catch(() => ({}))
+      const rec = updateLocalSekolah(recId, body || {})
+      if (!rec) return NextResponse.json({ success: false, error: 'Sekolah tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true, data: rec })
+    }
+    if (method === 'DELETE') {
+      const ok = deleteLocalSekolah(recId)
+      if (!ok) return NextResponse.json({ success: false, error: 'Sekolah tidak ditemukan' }, { status: 404 })
+      return NextResponse.json({ success: true, preview_mode: true })
+    }
   }
 
   if (subPath === '/dasbor/mbg/pengawasan-gizi') {

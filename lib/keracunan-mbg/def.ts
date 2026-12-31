@@ -18,8 +18,8 @@ export const KP_STEPS: StepDef[] = [
     sections: [
       sec('wajib', 'Kejadian', [
         m('tgl_kejadian', 'Tanggal & jam kejadian', 'datetime', { now: true }, { required: true }),
-        { key: 'provinsi_id', label: 'Provinsi', type: 'province', required: true, resets: ['kabkota_id', 'kecamatan', 'kecamatan_nama'] },
-        { key: 'kabkota_id', label: 'Kab/Kota', type: 'kabkota', depends: 'provinsi_id', direct: 'provinsi_id', resets: ['kecamatan', 'kecamatan_nama'], hint: 'Bisa langsung dicari — provinsi terisi otomatis' },
+        { key: 'provinsi_id', label: 'Provinsi', type: 'province', required: true, resets: ['provinsi_nama', 'kabkota_id', 'kabkota_nama', 'kecamatan', 'kecamatan_nama'] },
+        { key: 'kabkota_id', label: 'Kab/Kota', type: 'kabkota', depends: 'provinsi_id', direct: 'provinsi_id', resets: ['kabkota_nama', 'kecamatan', 'kecamatan_nama'], hint: 'Bisa langsung dicari — provinsi terisi otomatis' },
         n('jumlah_kasus', 'Jumlah kasus (sakit)', { required: true, stepper: true }),
         n('jumlah_meninggal', 'Jumlah meninggal', { required: true, stepper: true, hint: 'Isi 0 bila tidak ada' }),
         m('_ringkas', 'Dihitung otomatis', 'hasil', { compact: true }, { wide: true }),
@@ -140,7 +140,7 @@ export const KP_STEPS: StepDef[] = [
         m('lab_tgl_ambil', 'Sampel diambil', 'datetime'), m('lab_tgl_kirim', 'Sampel dikirim', 'datetime'), m('lab_tgl_hasil', 'Hasil keluar', 'datetime'),
       ]),
       sec('sampel', 'Sampel & hasil', [
-        m('sampel', 'Daftar sampel', 'rows', { cols: [{ k: 'kategori', l: 'Kategori', opt: 'sampel_kategori' }, { k: 'sampel', l: 'Sampel (mis. nasi, ayam)' }, { k: 'sumber', l: 'Asal' }, { k: 'mikro', l: 'Mikrobiologi', opt: 'hasil_lab' }, { k: 'kimia', l: 'Kimia', opt: 'hasil_lab' }], add: 'Tambah sampel', quick: 'sampel_kategori' }, { wide: true }),
+        m('sampel', 'Daftar sampel', 'rows', { cols: [{ k: 'kategori', l: 'Kategori', opt: 'sampel_kategori' }, { k: 'sampel', l: 'Sampel / Spesimen' }, { k: 'sumber', l: 'Sumber / Asal' }, { k: 'mikro', l: 'Mikrobiologi', opt: 'hasil_lab' }, { k: 'mikro_detail', l: 'Temuan Mikro (+/-)' }, { k: 'kimia', l: 'Kimia', opt: 'hasil_lab' }, { k: 'kimia_detail', l: 'Temuan Kimia (+/-)' }], add: 'Tambah sampel', quick: 'sampel_kategori' }, { wide: true }),
         m('_lamp_lab', 'File hasil laboratorium', 'lampiran', { kategori: 'lab' }, { wide: true }),
       ]),
     ],

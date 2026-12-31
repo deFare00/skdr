@@ -292,7 +292,7 @@ function s5(i: Iss, d: Data, today: string) {
     if (k === null) i.e('s5', 'sampel', `Sampel ke-${n + 1}: kategori wajib dipilih`)
     else if (!SAMPEL_KATEGORI.includes(k)) i.e('s5', 'sampel', `Sampel ke-${n + 1}: kategori tidak valid`)
     ;['mikro', 'kimia'].forEach((x) => { const v = str(o, x); if (v !== null && !HASIL_LAB.includes(v)) i.e('s5', 'sampel', `Sampel ke-${n + 1}: hasil ${x} tidak valid`) })
-    ;['sampel', 'sumber'].forEach((x) => { const v = str(o, x); if (v !== null && [...v].length > 200) i.e('s5', 'sampel', `Sampel ke-${n + 1}: isian maksimal 200 karakter`) })
+    ;['sampel', 'sumber', 'mikro_detail', 'kimia_detail'].forEach((x) => { const v = str(o, x); if (v !== null && [...v].length > 200) i.e('s5', 'sampel', `Sampel ke-${n + 1}: isian maksimal 200 karakter`) })
   })
   if (keluar !== null && !samples.length) i.w('s5', 'sampel', 'Tanggal hasil sudah diisi tetapi belum ada daftar sampel')
 }
